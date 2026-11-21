@@ -238,7 +238,8 @@ fn load_gtk() -> Result<(Gtk, Gdk), String> {
 }
 
 /// Whether WebKitGTK's DMA-BUF renderer can be trusted here: every GPU
-/// render node is driven by Intel's, AMD's or Mesa's own driver. NVIDIA's
+/// render node is driven by Intel's, AMD's or Mesa's own driver (nouveau
+/// counts when one of those is also present). NVIDIA's
 /// driver (also on hybrid PRIME laptops, where it sits next to Intel's),
 /// virtual GPUs (virtio-gpu, vmwgfx, VirtualBox) and machines without a
 /// render node (llvmpipe) show an empty window with it.
@@ -248,7 +249,10 @@ fn dmabuf_works() -> bool {
 
 fn dmabuf_drivers_work(drivers: &[String]) -> bool {
     const GOOD: [&str; 4] = ["i915", "xe", "amdgpu", "radeon"];
-    !drivers.is_empty() && drivers.iter().all(|d| GOOD.contains(&d.as_str()))
+    // A nouveau node is ignored next to a good one (an old card beside an AMD
+    // card): measured 2x the frame rate with DMA-BUF on. Alone it stays off.
+    let mut rest = drivers.iter().filter(|d| *d != "nouveau").peekable();
+    rest.peek().is_some() && rest.all(|d| GOOD.contains(&d.as_str()))
 }
 
 /// The kernel drivers of /dev/dri/renderD*, from sysfs.
@@ -1567,6 +1571,9 @@ mod tests {
         assert!(dmabuf_drivers_work(&d(&["amdgpu"])));
         assert!(dmabuf_drivers_work(&d(&["i915", "amdgpu"])));
         assert!(!dmabuf_drivers_work(&d(&[])), "no render node: llvmpipe");
+        assert!(dmabuf_drivers_work(&d(&["nouveau", "amdgpu"])), "old card beside an AMD card");
+        assert!(!dmabuf_drivers_work(&d(&["nouveau"])), "nouveau alone");
+        assert!(!dmabuf_drivers_work(&d(&["nouveau", "nvidia"])));
         assert!(!dmabuf_drivers_work(&d(&["nvidia"])));
         assert!(!dmabuf_drivers_work(&d(&["i915", "nvidia"])), "hybrid PRIME laptop");
         assert!(!dmabuf_drivers_work(&d(&["virtio_gpu"])));
