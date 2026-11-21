@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.10" date="2026-11-21">
+      <description>
+        <p>The black hole of the Dark switch and window resizing are smooth on PCs with an old nouveau graphics card next to an AMD or Intel one. Nothing else changes in how the mixer sounds or behaves.</p>
+      </description>
+    </release>
     <release version="2.9.9" date="2026-11-20">
       <description>
         <p>The black hole of the Dark switch is smooth now: it looks the same but no longer stutters. Nothing else changes in how the mixer sounds or behaves.</p>
