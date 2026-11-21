@@ -530,6 +530,10 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### What's new in 2.9.10
+
+* **Smoother black hole on PCs with an old graphics card next to a newer one** (#207): BananaSplit used to switch the window's fast graphics path (DMA-BUF) off whenever a card on the nouveau driver was present, even next to an AMD or Intel card. Every frame then went through main memory: the black hole drew about 28 frames a second with about 62 stutters per run, and resizing the window lagged. A nouveau card is now ignored when a known-good card is also present: about 57 frames a second with about 4 stutters on the test PC. A lone nouveau card, NVIDIA and virtual graphics cards keep the old safe path. Nothing else changes in how the mixer sounds or behaves.
+
 ### What's new in 2.9.9
 
 * **Smoother black hole** (#203): the Dark switch's black hole stuttered in the app window. It now only moves and fades layers, which the graphics card does without painting the page again: no blur, the room darkens with a black layer instead of a colour change, and the meters wait until the hole is gone. It looks the same. Nothing else changes in how the mixer sounds or behaves.
