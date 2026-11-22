@@ -164,6 +164,8 @@ pub struct AppBuses {
     /// The file's modification time when it was last read or written.
     stamp: Option<SystemTime>,
     done: HashSet<u32>,
+    /// Streams whose move failed and was reported: tried again, told once.
+    failed: HashSet<u32>,
 }
 
 fn mtime(path: &Path) -> Option<SystemTime> {
@@ -176,7 +178,7 @@ impl AppBuses {
         let path = config.parent().map_or_else(|| PathBuf::from(FILE), |d| d.join(FILE));
         let rules = std::fs::read_to_string(&path).map(|t| parse(&t)).unwrap_or_default();
         let stamp = mtime(&path);
-        AppBuses { path, rules, stamp, done: HashSet::new() }
+        AppBuses { path, rules, stamp, done: HashSet::new(), failed: HashSet::new() }
     }
 
     /// Read the file again if someone edited it.
@@ -227,6 +229,7 @@ impl AppBuses {
         let ours = |n: &str| set.all().any(|c| c.node_name == n);
         let p = plan(&self.rules, &info.recording, source, &buses, ours, &self.done);
         let mut notes = Vec::new();
+        let mut retry = Vec::new();
         for (id, b) in p.moves {
             let (Some(node), Some(s)) = (buses[b].as_deref(), info.recording.iter().find(|s| s.id == id)) else {
                 continue;
@@ -234,12 +237,19 @@ impl AppBuses {
             let name = names.get(NUM_STRIPS + b).map_or(String::new(), |n| format!(" ({n})"));
             match cables::pactl(&["move-source-output", &id.to_string(), node]) {
                 Ok(_) => notes.push(format!("{} is back on {}{name}", key(s), BUS_IDS[b])),
-                Err(e) => notes.push(format!("could not put {} back on {}{name}: {e}", key(s), BUS_IDS[b])),
+                Err(e) => {
+                    retry.push(id); // not done: the next report tries again
+                    if self.failed.insert(id) {
+                        notes.push(format!("could not put {} back on {}{name}: {e}", key(s), BUS_IDS[b]));
+                    }
+                }
             }
         }
-        self.done.extend(p.done);
-        // forget streams that ended, so the set stays small
-        self.done.retain(|id| info.recording.iter().any(|s| s.id == *id));
+        self.done.extend(p.done.into_iter().filter(|id| !retry.contains(id)));
+        // forget streams that ended, so the sets stay small
+        let live = |id: &u32| info.recording.iter().any(|s| s.id == *id);
+        self.done.retain(live);
+        self.failed.retain(live);
         notes
     }
 }

@@ -239,12 +239,18 @@ fn load_gtk() -> Result<(Gtk, Gdk), String> {
 
 /// Whether WebKitGTK's DMA-BUF renderer can be trusted here: every GPU
 /// render node is driven by Intel's, AMD's or Mesa's own driver (nouveau
-/// counts when one of those is also present). NVIDIA's
+/// counts when one of those is also present and the nouveau card drives a
+/// screen of its own). NVIDIA's
 /// driver (also on hybrid PRIME laptops, where it sits next to Intel's),
 /// virtual GPUs (virtio-gpu, vmwgfx, VirtualBox) and machines without a
 /// render node (llvmpipe) show an empty window with it.
 fn dmabuf_works() -> bool {
-    dmabuf_drivers_work(&render_node_drivers())
+    let drivers = render_node_drivers();
+    let ok = dmabuf_drivers_work(&drivers);
+    if !ok {
+        eprintln!("bananasplit: DMA-BUF renderer off, GPU render nodes: {drivers:?}");
+    }
+    ok
 }
 
 fn dmabuf_drivers_work(drivers: &[String]) -> bool {
@@ -266,9 +272,29 @@ fn render_node_drivers() -> Vec<String> {
             continue;
         }
         let driver = std::fs::read_link(e.path().join("device/driver")).ok();
-        v.push(driver.and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default());
+        let mut name = driver.and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default();
+        // A nouveau card without a screen is a laptop's render-offload GPU
+        // (PRIME), and DRI_PRIME sends the rendering to it: neither is the
+        // harmless old card beside a good one.
+        let prime = std::env::var("DRI_PRIME").is_ok_and(|v| !v.is_empty() && v != "0");
+        if name == "nouveau" && (prime || !drives_screen(&e.path())) {
+            name = "nouveau-offload".into();
+        }
+        v.push(name);
     }
     v
+}
+
+/// Whether the card of render node `node` (a /sys/class/drm/renderD* path)
+/// has a connected screen.
+fn drives_screen(node: &std::path::Path) -> bool {
+    let Ok(cards) = std::fs::read_dir(node.join("device/drm")) else { return false };
+    cards
+        .flatten()
+        .filter_map(|c| std::fs::read_dir(c.path()).ok())
+        .flatten()
+        .flatten()
+        .any(|o| std::fs::read_to_string(o.path().join("status")).is_ok_and(|s| s.trim() == "connected"))
 }
 
 fn load_webkit() -> Result<WebKit, String> {
@@ -1573,12 +1599,26 @@ mod tests {
         assert!(!dmabuf_drivers_work(&d(&[])), "no render node: llvmpipe");
         assert!(dmabuf_drivers_work(&d(&["nouveau", "amdgpu"])), "old card beside an AMD card");
         assert!(!dmabuf_drivers_work(&d(&["nouveau"])), "nouveau alone");
+        assert!(!dmabuf_drivers_work(&d(&["i915", "nouveau-offload"])), "hybrid laptop on nouveau");
         assert!(!dmabuf_drivers_work(&d(&["nouveau", "nvidia"])));
         assert!(!dmabuf_drivers_work(&d(&["nvidia"])));
         assert!(!dmabuf_drivers_work(&d(&["i915", "nvidia"])), "hybrid PRIME laptop");
         assert!(!dmabuf_drivers_work(&d(&["virtio_gpu"])));
         assert!(!dmabuf_drivers_work(&d(&["vmwgfx"])));
         assert!(!dmabuf_drivers_work(&d(&[""])), "a render node without a driver link");
+    }
+
+    #[test]
+    fn a_card_drives_a_screen_when_a_connector_says_connected() {
+        let node = std::env::temp_dir().join(format!("bs-drm-{}", std::process::id()));
+        let out = node.join("device/drm/card0/card0-HDMI-A-2");
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::create_dir_all(node.join("device/drm/renderD129")).unwrap();
+        std::fs::write(out.join("status"), "disconnected\n").unwrap();
+        assert!(!drives_screen(&node), "render offload GPU");
+        std::fs::write(out.join("status"), "connected\n").unwrap();
+        assert!(drives_screen(&node));
+        std::fs::remove_dir_all(&node).unwrap();
     }
 
     #[test]
