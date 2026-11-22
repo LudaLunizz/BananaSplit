@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.11" date="2026-11-22">
+      <description>
+        <p>Laptops whose NVIDIA chip runs on the nouveau driver keep the safe graphics path, so the window is not left empty. A recording app whose move to its bus failed is tried again. The Windows and macOS apps get a security update of the url library.</p>
+      </description>
+    </release>
     <release version="2.9.10" date="2026-11-21">
       <description>
         <p>The black hole of the Dark switch and window resizing are smooth on PCs with an old nouveau graphics card next to an AMD or Intel one. Nothing else changes in how the mixer sounds or behaves.</p>
