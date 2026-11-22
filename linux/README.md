@@ -530,6 +530,12 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### What's new in 2.9.11
+
+* **Laptops with an NVIDIA card on nouveau keep the safe graphics path** (#211): the 2.9.10 change also left the fast graphics path (DMA-BUF) on for a laptop whose NVIDIA chip on the nouveau driver only helps the Intel or AMD chip render, where the window can stay empty. Now a nouveau card only counts when it drives a screen of its own (and `DRI_PRIME` is not set). When DMA-BUF is switched off, the log names the graphics drivers that caused it.
+* **Recording apps get their bus even when the first move fails** (#211, Linux): if moving an app's recording stream to its bus in `app-buses` failed (the sound server busy, the bus microphone just restarting), BananaSplit gave up on that stream. It now tries again with each update and shows the error only once.
+* **Security update for the Windows and macOS apps**: the `url` library is updated to 2.5.9 (RUSTSEC-2026-0592, a stack overflow on nested `blob:` addresses).
+
 ### What's new in 2.9.10
 
 * **Smoother black hole on PCs with an old graphics card next to a newer one** (#207): BananaSplit used to switch the window's fast graphics path (DMA-BUF) off whenever a card on the nouveau driver was present, even next to an AMD or Intel card. Every frame then went through main memory: the black hole drew about 28 frames a second with about 62 stutters per run, and resizing the window lagged. A nouveau card is now ignored when a known-good card is also present: about 57 frames a second with about 4 stutters on the test PC. A lone nouveau card, NVIDIA and virtual graphics cards keep the old safe path. Nothing else changes in how the mixer sounds or behaves.
