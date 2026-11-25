@@ -3,10 +3,10 @@
 //! Signal flow (identical topology to Voicemeeter Banana, but 6 input strips):
 //!
 //! ```text
-//!  strip input (L,R) + VBAN in ─► sanitize ─► [mono] ─► gate ─► comp ─► EQ ─► gain × fader × pan, mute/solo ─► meter ─┬─► route V1 ─┐
-//!                                                                                                                    ├─► route V2  │
-//!                                                                                                                    ├─► ...       ├─► bus sum ─►
-//!                                                                                                                    └─► route B2 ─┘
+//!  strip input (L,R) + VBAN in ─► sanitize ─► [mono] ─► hum ─► denoise ─► gate ─► comp ─► EQ ─► gain × fader × pan, mute/solo ─► meter ─┬─► route V1 ─┐
+//!                                                                                                                                      ├─► route V2  │
+//!                                                                                                                                      ├─► ...       ├─► bus sum ─►
+//!                                                                                                                                      └─► route B2 ─┘
 //!  (+ player, on the buses it is routed to)
 //!  (+ other buses routed here) ─► [mono] ─► EQ ─► gain × fader × balance, mute ─► limiter ─► meter ─┬─► out
 //!                                                                                                  └─► other buses (sends)
@@ -49,6 +49,11 @@
 //! * **Gate and compressor.** Every strip has both, before its EQ
 //!   ([`crate::dynamics`]); their detectors read the level after the input
 //!   gain. Off (the default), they leave the signal bit for bit unchanged.
+//! * **Hum remover and noise suppressor.** Every strip has both, first in
+//!   line ([`crate::cleanup`]). Off (the default), bit for bit unchanged.
+//!   The noise suppressor works in 10 ms frames with a one-frame overlap: a
+//!   strip with it on is the one exception to "zero latency", it reaches the
+//!   buses 960 samples (20 ms) late.
 //! * **VBAN.** With VBAN attached ([`Engine::attach_vban`]), incoming network
 //!   streams are added to their strips' inputs at the start of `process`
 //!   and outgoing streams are fed at the end, through preallocated
@@ -64,6 +69,7 @@
 //!   after mono and the input gain), which keeps showing what comes in while
 //!   the channel is muted.
 
+use crate::cleanup::CleanRt;
 use crate::dynamics::{DynParams, DynRt};
 use crate::eq::{EqParams, EqRt};
 use crate::limiter::{LimitParams, LimitRt};
@@ -526,6 +532,8 @@ pub struct Engine {
     /// Strips 0..5, then buses.
     eq: [EqRt; NUM_STRIPS + NUM_BUSES],
     dynamics: [DynRt; NUM_STRIPS],
+    /// Hum remover and noise suppressor, before the dynamics.
+    clean: [CleanRt; NUM_STRIPS],
     limiters: [LimitRt; NUM_BUSES],
     /// The rate the EQs are tuned for.
     rate: u32,
@@ -551,6 +559,7 @@ impl Engine {
             send_gain: [[0.0; NUM_BUSES]; NUM_BUSES],
             eq: array::from_fn(|_| EqRt::new(48_000)),
             dynamics: array::from_fn(|_| DynRt::new(48_000)),
+            clean: array::from_fn(|_| CleanRt::new(48_000)),
             limiters: array::from_fn(|_| LimitRt::new(48_000)),
             rate: 48_000,
             tap_rate: 0,
@@ -573,6 +582,9 @@ impl Engine {
         }
         for d in &mut self.dynamics {
             d.set_sample_rate(sample_rate);
+        }
+        for c in &mut self.clean {
+            c.set_sample_rate(sample_rate);
         }
         for l in &mut self.limiters {
             l.set_sample_rate(sample_rate);
@@ -729,6 +741,7 @@ impl Engine {
                 self.route_gain[s] = route_target;
                 self.eq[s].reset(&p.eq);
                 self.dynamics[s].reset(&p.dynamics);
+                self.clean[s].reset(&p.dynamics);
                 continue;
             }
             live |= 1 << s;
@@ -752,6 +765,7 @@ impl Engine {
             }
             p.input_peak[0].push(in_l * trim);
             p.input_peak[1].push(in_r * trim);
+            self.clean[s].process(&p.dynamics, l, r, mono);
             self.dynamics[s].process(&p.dynamics, l, r, trim);
             self.eq[s].process(&p.eq, l, r);
             let mut pk_l = 0.0f32;

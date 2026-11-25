@@ -346,7 +346,7 @@ impl Default for EqSettings {
 /// Coefficients of one SVF band: the prototype `g` (prewarped cutoff) and
 /// `k` (damping), the output mix `m0..m2`, and `a1..a3` derived from g, k.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
-struct Coefs {
+pub(crate) struct Coefs {
     g: f32,
     k: f32,
     a1: f32,
@@ -386,11 +386,16 @@ impl Coefs {
     }
 }
 
-fn coefs(kind: Kind, freq: f32, gain_db: f32, q: f32, sr: f64) -> Coefs {
+pub(crate) fn coefs(kind: Kind, freq: f32, gain_db: f32, q: f32, sr: f64) -> Coefs {
+    coefs_q(kind, freq, gain_db, (q as f64).clamp(MIN_Q as f64, MAX_Q as f64), sr)
+}
+
+/// [`coefs`] without the EQ's Q range: the hum remover's notches are
+/// narrower than any EQ band may be (Q up to 250).
+pub(crate) fn coefs_q(kind: Kind, freq: f32, gain_db: f32, q: f64, sr: f64) -> Coefs {
     // Stay below Nyquist (at 44.1 kHz 20 kHz is fine; at 32 kHz it is not).
     let f = (freq as f64).clamp(MIN_FREQ as f64, 0.49 * sr);
     let t = (PI * f / sr).tan();
-    let q = (q as f64).clamp(MIN_Q as f64, MAX_Q as f64);
     let a = 10f64.powf(gain_db as f64 / 40.0);
     let (g, k, m0, m1, m2) = match kind {
         Kind::LowCut => (t, 1.0 / q, 1.0, -1.0 / q, -1.0),
@@ -550,7 +555,7 @@ fn glide(cur: f32, mid: f32, target: f32, a: f32, log: bool) -> (f32, f32) {
 }
 
 #[inline(always)]
-fn clean(v: f32) -> f32 {
+pub(crate) fn clean(v: f32) -> f32 {
     // denormal range or non-finite -> 0
     if v.is_finite() && v.abs() >= 1e-20 { v } else { 0.0 }
 }
@@ -682,13 +687,13 @@ impl EqRt {
 
 /// Left and right side by side: plain arrays the compiler keeps in one
 /// vector register (no intrinsics, so the same code on every CPU).
-type Lanes = [f32; 2];
+pub(crate) type Lanes = [f32; 2];
 
 /// One SVF step on both lanes: returns the output, updates the state.
 /// Written out without fused multiply-add, so each lane rounds exactly like
 /// the plain scalar filter.
 #[inline(always)]
-fn svf(c: &Coefs, s: &mut [Lanes; 2], v0: Lanes) -> Lanes {
+pub(crate) fn svf(c: &Coefs, s: &mut [Lanes; 2], v0: Lanes) -> Lanes {
     let [ic1, ic2] = *s;
     let v3 = [v0[0] - ic2[0], v0[1] - ic2[1]];
     let v1 = [c.a1 * ic1[0] + c.a2 * v3[0], c.a1 * ic1[1] + c.a2 * v3[1]];
@@ -699,7 +704,7 @@ fn svf(c: &Coefs, s: &mut [Lanes; 2], v0: Lanes) -> Lanes {
 
 /// `v0 + w * (y - v0)` on both lanes (the dry/wet mix).
 #[inline(always)]
-fn mix(v0: Lanes, y: Lanes, w: f32) -> Lanes {
+pub(crate) fn mix(v0: Lanes, y: Lanes, w: f32) -> Lanes {
     [v0[0] + w * (y[0] - v0[0]), v0[1] + w * (y[1] - v0[1])]
 }
 

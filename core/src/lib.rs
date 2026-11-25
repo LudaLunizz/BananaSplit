@@ -19,6 +19,7 @@
 //! (where the config folder is, how `~` expands, the wording of the
 //! `connect =` hints) are `cfg(target_os)` branches here.
 
+pub mod cleanup;
 pub mod clock;
 pub mod config;
 pub mod dynamics;
@@ -31,6 +32,7 @@ pub mod player;
 pub mod recorder;
 pub mod release;
 pub mod ring;
+pub mod rnnoise;
 pub mod scenes;
 pub mod tui;
 mod util;

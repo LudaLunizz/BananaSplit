@@ -9,6 +9,10 @@ The text of each release is the "What's new" note of that release, kept in
 tag could not be found. Each release's files, checksums and signature are on
 the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
+## [Unreleased]
+
+* **Hum remover and noise suppressor on every strip** (DYN editor): the hum remover notches the mains hum (50 or 60 Hz) and its harmonics up to 1 kHz; the noise suppressor is RNNoise (copied in from nnnoiseless, BSD-3-Clause), which turns steady noise down and leaves the voice (hiss between words −53 → −80 dBFS on the test PC). Both run before the gate, compressor and EQ; the noise suppressor works at 48 kHz only and makes its strip 20 ms later. **Voice preset** switches both on with a low cut at 100 Hz and a high cut at 16 kHz. New config keys, ops, API v1 paths and state fields (see `docs/api.md`).
+
 ## [2.9.11] - 2026-11-22
 
 * **Laptops with an NVIDIA card on nouveau keep the safe graphics path** (#211): the 2.9.10 change also left the fast graphics path (DMA-BUF) on for a laptop whose NVIDIA chip on the nouveau driver only helps the Intel or AMD chip render, where the window can stay empty. Now a nouveau card only counts when it drives a screen of its own (and `DRI_PRIME` is not set). When DMA-BUF is switched off, the log names the graphics drivers that caused it.

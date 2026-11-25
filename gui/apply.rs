@@ -197,17 +197,26 @@ pub fn apply(hub: &Hub, cmd: Cmd) -> Result<String, ApiError> {
             sh.strips[strip].dynamics.comp_on.store(on, SeqCst);
             Ok(format!("Compressor {}", if on { "on" } else { "off" }))
         }
+        Cmd::Hum { strip, hz } => {
+            sh.strips[strip].dynamics.hum.store(hz, SeqCst);
+            Ok(if hz == 0 { "Hum remover off".into() } else { format!("Hum remover on {hz} Hz") })
+        }
+        Cmd::Denoise { strip, on } => {
+            sh.strips[strip].dynamics.denoise_on.store(on, SeqCst);
+            Ok(format!("Noise suppressor {}", if on { "on" } else { "off" }))
+        }
         Cmd::DynSet { strip, setting, value } => {
             let d = &sh.strips[strip].dynamics;
             match setting {
                 DynSetting::Gate(i) => d.gate[i].store(value),
                 DynSetting::Comp(i) => d.comp[i].store(value),
+                DynSetting::Denoise(i) => d.denoise[i].store(value),
             }
             ok()
         }
         Cmd::DynReset { strip } => {
             sh.strips[strip].dynamics.reset_settings();
-            Ok("Gate and compressor settings reset".into())
+            Ok("Gate, compressor and noise suppressor settings reset".into())
         }
         Cmd::Vban { on } => {
             hub.vban.update(|c| {

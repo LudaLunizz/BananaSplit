@@ -96,7 +96,7 @@
 //! `[recorder]` or `[vban]` section or EQ keys (written by an older BananaSplit)
 //! loads with their defaults.
 
-use crate::dynamics::{COMP, DynSettings, GATE};
+use crate::dynamics::{COMP, DENOISE, DynSettings, GATE, parse_hum};
 use crate::engine::{BUS_IDS, NUM_BUSES, NUM_STRIPS, Shared, bus_index, clamp_db, clamp_pan, clamp_trim};
 use crate::eq::{BANDS, Band, DEFAULT_BANDS, EqSettings};
 use crate::error::{IoError, into_string};
@@ -618,7 +618,12 @@ fn dynamics_key(d: &mut DynSettings, k: &str, v: &str) -> Option<Result<(), Stri
     match k {
         "gate" => return Some(parse_bool(v).map(|b| d.gate_on = b)),
         "comp" => return Some(parse_bool(v).map(|b| d.comp_on = b)),
+        "hum" => return Some(parse_hum(v).map(|h| d.hum = h)),
+        "denoise" => return Some(parse_bool(v).map(|b| d.denoise_on = b)),
         _ => {}
+    }
+    if let Some(i) = DENOISE.iter().position(|s| s.key == k) {
+        return Some(DENOISE[i].parse(v).map(|x| d.denoise[i] = x));
     }
     if let Some(i) = GATE.iter().position(|s| s.key == k) {
         return Some(GATE[i].parse(v).map(|x| d.gate[i] = x));
@@ -645,6 +650,18 @@ pub(crate) fn write_dynamics(o: &mut String, d: &DynSettings) {
         for (i, s) in COMP.iter().enumerate() {
             if d.comp[i] != s.def {
                 let _ = writeln!(o, "{} = {}", s.key, d.comp[i]);
+            }
+        }
+    }
+    // (only when set: a config without them still loads in 2.9.11 and older)
+    if d.hum != 0 {
+        let _ = writeln!(o, "hum = {}", d.hum);
+    }
+    if d.denoise_on || d.denoise != def.denoise {
+        let _ = writeln!(o, "denoise = {}", onoff(d.denoise_on));
+        for (i, s) in DENOISE.iter().enumerate() {
+            if d.denoise[i] != s.def {
+                let _ = writeln!(o, "{} = {}", s.key, d.denoise[i]);
             }
         }
     }
@@ -1001,6 +1018,9 @@ impl Config {
         let _ = writeln!(o, "#           gate_hold (ms, 100), gate_release (ms, 200)");
         let _ = writeln!(o, "# comp = on | off;  comp_threshold (dB, -18), comp_ratio (3), comp_knee (dB, 6),");
         let _ = writeln!(o, "#           comp_attack (ms, 10), comp_release (ms, 150), comp_makeup (dB, 0)");
+        let _ = writeln!(o, "# hum = off | 50 | 60: hum remover, notches on the mains frequency and its harmonics");
+        let _ = writeln!(o, "# denoise = on | off;  denoise_amount (%, 100): RNNoise noise suppressor (48 kHz only,");
+        let _ = writeln!(o, "#           the strip runs 20 ms later while it is on)");
         let _ = writeln!(o, "#           (strips only; a setting not written here has the default in brackets)");
         let _ = writeln!(o, "\n[global]");
         let _ = writeln!(o, "client_name = {}", self.client_name);
@@ -1572,6 +1592,28 @@ mod tests {
         assert!(e.line == 2 && e.msg.contains("comp_ratio") && e.msg.contains("out of range"), "{e}");
         assert!(Config::parse("[strip1]\ngate = maybe\n").is_err());
         assert!(Config::parse("[bus.A1]\ngate = on\n").unwrap_err().msg.contains("gate"), "strips only");
+    }
+
+    #[test]
+    fn hum_and_denoise_round_trip() {
+        let mut c = Config::default();
+        assert!(!c.to_ini().contains("\nhum = ") && !c.to_ini().contains("\ndenoise = "), "defaults are not written");
+        c.strips[0].dynamics.hum = 50;
+        c.strips[0].dynamics.denoise_on = true;
+        c.strips[0].dynamics.denoise[crate::dynamics::D_AMOUNT] = 85.0;
+        c.strips[2].dynamics.hum = 60;
+        let text = c.to_ini();
+        assert_eq!(Config::parse(&text).unwrap(), c);
+        assert!(text.contains("\nhum = 50\ndenoise = on\ndenoise_amount = 85\n"), "{text}");
+        let sh = crate::engine::Shared::new();
+        c.apply(&sh);
+        let mut back = Config::default();
+        back.capture(&sh);
+        assert_eq!(back.strips[0].dynamics, c.strips[0].dynamics);
+        assert_eq!(back.strips[2].dynamics.hum, 60);
+        assert!(Config::parse("[strip1]\nhum = 55\n").unwrap_err().msg.contains("hum"));
+        assert!(Config::parse("[strip1]\nhum = off\n").is_ok());
+        assert!(Config::parse("[strip1]\ndenoise_amount = 101\n").unwrap_err().msg.contains("out of range"));
     }
 
     #[test]
