@@ -9,9 +9,10 @@ The text of each release is the "What's new" note of that release, kept in
 tag could not be found. Each release's files, checksums and signature are on
 the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
-## [Unreleased]
+## [2.9.12] - 2026-11-26
 
 * **Hum remover and noise suppressor on every strip** (DYN editor): the hum remover notches the mains hum (50 or 60 Hz) and its harmonics up to 1 kHz; the noise suppressor is RNNoise (copied in from nnnoiseless, BSD-3-Clause), which turns steady noise down and leaves the voice (hiss between words −53 → −80 dBFS on the test PC). Both run before the gate, compressor and EQ; the noise suppressor works at 48 kHz only and makes its strip 20 ms later. **Voice preset** switches both on with a low cut at 100 Hz and a high cut at 16 kHz. New config keys, ops, API v1 paths and state fields (see `docs/api.md`).
+* **Security update for the Windows and macOS apps**: the `cookie` library is updated to 0.18.3 (RUSTSEC-2026-0594: private cookie nonces could repeat in processes that fork).
 
 ## [2.9.11] - 2026-11-22
 
