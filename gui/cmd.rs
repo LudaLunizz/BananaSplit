@@ -8,7 +8,7 @@
 use super::MAX_NAME;
 use super::api::ApiError;
 use bananasplit::config::{Look, Theme, parse_listen, parse_pan, parse_trim, parse_zoom};
-use bananasplit::dynamics::{COMP, GATE};
+use bananasplit::dynamics::{COMP, DENOISE, GATE};
 use bananasplit::engine::{NUM_BUSES, NUM_STRIPS, clamp_db};
 use bananasplit::eq::{self, BANDS, Kind};
 use bananasplit::limiter;
@@ -126,11 +126,12 @@ fn vban_name(f: &Form) -> Result<Option<String>, String> {
         .transpose()
 }
 
-/// Which of a strip's gate or compressor settings (an index into `GATE` or `COMP`).
+/// Which of a strip's gate, compressor or noise suppressor settings (an index into `GATE`, `COMP` or `DENOISE`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DynSetting {
     Gate(usize),
     Comp(usize),
+    Denoise(usize),
 }
 
 /// What a scene command does with the named scene.
@@ -260,6 +261,16 @@ pub enum Cmd {
         on: bool,
     },
     Comp {
+        strip: usize,
+        on: bool,
+    },
+    /// Hum remover: mains frequency 50 or 60 Hz, 0 = off.
+    Hum {
+        strip: usize,
+        hz: u16,
+    },
+    /// Noise suppressor on or off.
+    Denoise {
         strip: usize,
         on: bool,
     },
@@ -453,6 +464,8 @@ impl Cmd {
             "eqreset" => Cmd::EqReset { ch: f.ch()? },
             "gate" => Cmd::Gate { strip: f.strip()?, on: f.flag()? },
             "comp" => Cmd::Comp { strip: f.strip()?, on: f.flag()? },
+            "hum" => Cmd::Hum { strip: f.strip()?, hz: bananasplit::dynamics::parse_hum(f.req("v")?)? },
+            "denoise" => Cmd::Denoise { strip: f.strip()?, on: f.flag()? },
             "dynset" => {
                 let strip = f.strip()?;
                 let key = f.req("key")?;
@@ -460,6 +473,8 @@ impl Cmd {
                     (DynSetting::Gate(i), &GATE[i])
                 } else if let Some(i) = COMP.iter().position(|s| s.key == key) {
                     (DynSetting::Comp(i), &COMP[i])
+                } else if let Some(i) = DENOISE.iter().position(|s| s.key == key) {
+                    (DynSetting::Denoise(i), &DENOISE[i])
                 } else {
                     return Err(format!("unknown setting {key:?}").into());
                 };
@@ -671,6 +686,8 @@ mod tests {
         assert_eq!(refused("op=name&ch=0&v=%01x"), format!("names are 1-{MAX_NAME} characters"));
         assert_eq!(refused("op=dev&ch=0&client=&v=1"), "bad client name");
         assert_eq!(refused("op=dynset&ch=0&key=nope&v=1"), "unknown setting \"nope\"");
+        assert_eq!(refused("op=hum&ch=0&v=55"), "hum must be off, 50 or 60, got \"55\"");
+        assert_eq!(refused("op=hum&ch=7&v=50"), "gate and compressor are on the input strips only");
         assert_eq!(refused("op=seek"), "missing \"v\"");
         assert_eq!(refused("op=seek&v=-1"), "position must be 0 to 1000000000");
         assert!(Cmd::parse("op=%zz").is_err(), "a broken percent escape");
@@ -792,6 +809,9 @@ mod tests {
             "op=eq&ch=0&v=1",
             "op=band&ch=0&band=1&g=3",
             "op=gate&ch=0&v=1",
+            "op=hum&ch=0&v=50",
+            "op=denoise&ch=0&v=1",
+            "op=dynset&ch=0&key=denoise_amount&v=80",
             "op=vbanin&slot=0&on=1",
             "op=vbanport&v=6980",
             "op=play",

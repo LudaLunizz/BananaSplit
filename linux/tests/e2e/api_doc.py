@@ -83,12 +83,13 @@ try:
     check('dyn' in st['ch'][0] and 'dyn' not in st['ch'][6], 'dyn on strips only')
     check(len(st['ch'][0]['eq']['b']) == 6 and len(st['ch'][0]['eq']['b'][0]) == 5, 'eq: 6 bands of 5 values')
     check(len(st['ch'][0]['dyn']['g']) == 5 and len(st['ch'][0]['dyn']['c']) == 6, 'dyn: 5 gate and 6 compressor settings')
+    check(st['ch'][0]['dyn'].get('hum') == 0 and st['ch'][0]['dyn'].get('dn') is False and len(st['ch'][0]['dyn'].get('d', [])) == 1 and 'dgr' in st['ch'][0]['dyn'], 'dyn: hum off, noise suppressor off with 1 setting and its reduction')
     # --- documented command answers
     def cmd(body, hdr=None): 
         h, b = req('POST', '/api/cmd', body, {**X, **(hdr or {})}); return int(h.split()[1]), b
     for body, want in [('op=gain&ch=0&v=-6', '-6.0 dB'), ('op=trim&ch=1&v=6', 'gain +6.0 dB'), ('op=pan&ch=0&v=0', 'C'), ('op=pan&ch=0&v=-0.25', 'L25'),
                        ('op=mute&ch=3&v=1', 'ok'), ('op=route&ch=6&bus=3&v=1', 'ok'), ('op=eq&ch=0&v=on', 'EQ on'), ('op=eqreset&ch=0', 'EQ bands reset (flat)'),
-                       ('op=gate&ch=0&v=1', 'Gate on'), ('op=comp&ch=0&v=0', 'Compressor off'), ('op=dynreset&ch=0', 'Gate and compressor settings reset'),
+                       ('op=gate&ch=0&v=1', 'Gate on'), ('op=comp&ch=0&v=0', 'Compressor off'), ('op=hum&ch=0&v=50', 'Hum remover on 50 Hz'), ('op=hum&ch=0&v=off', 'Hum remover off'), ('op=denoise&ch=0&v=1', 'Noise suppressor on'), ('op=denoise&ch=0&v=0', 'Noise suppressor off'), ('op=dynreset&ch=0', 'Gate, compressor and noise suppressor settings reset'),
                        ('op=vban&v=0', 'VBAN off'), ('op=vbanport&v=6981', 'VBAN listens on UDP port 6981'), ('op=pause', 'paused'), ('op=stop', 'stopped'),
                        ('op=save', 'saving'), ('op=reconnect', 'reconnecting'), ('op=scene&name=Live&act=save', 'scene "Live" saved'),
                        ('op=scene&name=Live&act=delete', 'scene "Live" deleted'), ('op=name&ch=0&v=Voice', 'ok'), ('op=zoom&v=1.25', 'ok'), ('op=theme&v=light', 'ok')]:
@@ -135,7 +136,7 @@ try:
     check(v1st['api'] == 1 and isinstance(v1st['rev'], int) and set(v1st) - {'api', 'rev'} == set(st), 'v1 state = api, rev + the state')
     v1doc = doc[doc.index('## API v1'):doc.index('## Errors')]
     paths = json.loads(req('GET', '/api/v1/paths')[1])['paths']
-    check(len(paths) == 654, f'654 v1 paths (got {len(paths)})')
+    check(len(paths) == 672, f'672 v1 paths (got {len(paths)})')
     kind_fields = {'flag': set(), 'text': set(), 'choice': {'choices'}, 'number': {'min', 'max', 'step', 'unit', 'fade'}}
     for pth in paths:
         tail = pth['path'].split('/')[-1] if '/sends/' not in pth['path'] else 'sends'

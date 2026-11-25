@@ -76,6 +76,15 @@ install -D -m 0644 "$WORK/bananasplit.service" "$DOC/examples/bananasplit.servic
   echo "License: GPL-3+ and AGPL-3"
   echo "Comment: Only the flashbang of the Light switch is AGPL-3; see NOTICE."
   echo
+  echo "Files: core/src/rnnoise/*"
+  echo "Copyright: 2020 Joe Neeman"
+  echo "           2017 Mozilla"
+  echo "           2007-2017 Jean-Marc Valin"
+  echo "           2005-2017 Xiph.Org Foundation"
+  echo "           2003-2004 Mark Borgerding"
+  echo "License: BSD-3-Clause"
+  echo "Comment: RNNoise (nnnoiseless 0.5.2), the noise suppressor; the full licence text is in NOTICE."
+  echo
   echo "License: AGPL-3"
   echo " The GNU Affero General Public License, version 3; the full text is in"
   echo " /usr/share/doc/bananasplit/LICENSE-AGPL-3.0."

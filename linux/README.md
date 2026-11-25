@@ -1,6 +1,6 @@
 # BananaSplit: a 6-strip virtual audio mixer for Linux
 
-A Voicemeeter Banana-style mixer written in Rust, with **6 input strips** and **5 buses** (V1–V3 are mixes in between that feed B1 and B2, and can play on a device of their own; B1 is the mic out other apps record from, B2 the system out on your default output; any bus can have a device, a virtual microphone or both, and buses can feed each other. Up to 2.8.24 V1–V3 were called A1–A3, and those names are still read everywhere). Every channel has a **menu to pick its devices and apps**, a **virtual cable** (from the start on the strips and B1–B2), input gain, pan and a **6-band EQ** (and on every strip a **gate and compressor**, on every bus a **limiter**), **VBAN network audio** that works with Voicemeeter, a **multitrack recorder and player**, **scenes**, and **MIDI controllers** (see [`docs/midi.md`](../docs/midi.md)). It runs as a single real-time JACK client, natively on JACK2 or on PipeWire's JACK layer. It is a desktop app: its own window, an icon in the app menu and in the system tray, and it can start with the system (`bananasplit --gui`). It also runs in a terminal or as a background service.
+A Voicemeeter Banana-style mixer written in Rust, with **6 input strips** and **5 buses** (V1–V3 are mixes in between that feed B1 and B2, and can play on a device of their own; B1 is the mic out other apps record from, B2 the system out on your default output; any bus can have a device, a virtual microphone or both, and buses can feed each other. Up to 2.8.24 V1–V3 were called A1–A3, and those names are still read everywhere). Every channel has a **menu to pick its devices and apps**, a **virtual cable** (from the start on the strips and B1–B2), input gain, pan and a **6-band EQ** (and on every strip a **hum remover**, a **noise suppressor** (RNNoise), a **gate** and a **compressor**, on every bus a **limiter**), **VBAN network audio** that works with Voicemeeter, a **multitrack recorder and player**, **scenes**, and **MIDI controllers** (see [`docs/midi.md`](../docs/midi.md)). It runs as a single real-time JACK client, natively on JACK2 or on PipeWire's JACK layer. It is a desktop app: its own window, an icon in the app menu and in the system tray, and it can start with the system (`bananasplit --gui`). It also runs in a terminal or as a background service.
 
 ```
  BananaSplit  6 strips · 5 buses · JACK client "BananaSplit" · 8 cables
@@ -103,13 +103,13 @@ Start **BananaSplit** from the app menu, or run `bananasplit --gui`. The window 
 **A strip, top to bottom:**
 
 * the **name** (double-click it, or press F2, to rename) and a lamp that lights green with signal and red when it clipped; underneath, the channel's **menu button**, which says what it takes in (IN and a microphone, or Discord) or where it plays (OUT and your speakers, or OBS); click it to choose (see [Channel menus](#channel-menus)). Hover for the full list;
-* **GAIN**: the input gain, −24 to +24 dB (on a bus: before its fader). Drag the knob up or down, scroll over it, or use the arrow keys (Shift for fine steps); double-click for 0 dB. The **EQ** switch next to it opens the channel's EQ editor and lights while the EQ is on; on a strip, **DYN** opens its gate and compressor and lights while either is on;
+* **GAIN**: the input gain, −24 to +24 dB (on a bus: before its fader). Drag the knob up or down, scroll over it, or use the arrow keys (Shift for fine steps); double-click for 0 dB. The **EQ** switch next to it opens the channel's EQ editor and lights while the EQ is on; on a strip, **DYN** opens its clean-up and dynamics (hum remover, noise suppressor, gate, compressor) and lights while any of them is on;
 * **LEVEL**: the meter (left and right, after the fader; while the channel is muted or soloed out, the level coming in, in grey) and the **fader**, −60 to +12 dB: drag it, scroll over it, use the arrow keys or Page Up/Down, double-click for 0 dB, or type a value into the box under it. **PK** is the highest level of the last 3 seconds (red after clipping);
 * **PAN** (on buses **BALANCE**): the side it turns away from fades out, the other side stays at full level; double-click for centre. **MONO** sums left and right;
 * **MUTE** and **SOLO** (strips only; while any strip is soloed, only soloed strips are heard), with their lamps;
 * **TO**: where the strip goes, V1 V2 V3 B1 B2. On a bus, the other buses it feeds after its fader (its own chip is left out; one that would make a loop is greyed out).
 
-Click a strip to select it (green outline); then **M** mutes it, **S** solos it, **O** switches mono, **E** opens its EQ, **D** its gate and compressor (strips), **1**–**5** route it (on a bus: its sends), **[** and **]** select the previous or next strip. **Space** plays or pauses. **Ctrl +**, **Ctrl −** and **Ctrl 0** zoom.
+Click a strip to select it (green outline); then **M** mutes it, **S** solos it, **O** switches mono, **E** opens its EQ, **D** its clean-up and dynamics (strips), **1**–**5** route it (on a bus: its sends), **[** and **]** select the previous or next strip. **Space** plays or pauses. **Ctrl +**, **Ctrl −** and **Ctrl 0** zoom.
 
 **The recorder:** the **state** (ready, recording, playing, with the free disk space), the **waveform** of the selected recording (‹ › go through your takes; click into it to play from there; while recording it shows the armed channels' level), the **time code**, and **PLAY** (PAUSE while playing), **REC** and **STOP** (stops playback and recording). **PLAY BACK ON** chooses the buses recordings play on (V1 by default; it does not change what is recorded): playback joins those buses before their EQ and fader, so it is heard, recorded and sent like anything else on them. **ARMED TRACKS · RECORDED** are the channels that are recorded: MIX puts them into one stereo file, MULTI writes one file per channel. **FORMAT** is MP3 (the default), or 16-bit, 24-bit or 32-bit float WAV. **OPEN** opens the recordings folder; the bar at the bottom is the disk.
 
@@ -118,7 +118,7 @@ Click a strip to select it (green outline); then **M** mutes it, **S** solos it,
 **MENU:** Save settings, Reconnect devices, Open the recordings folder, **Theme** (Classic or Console), **Mode** (Dark, Light, or Auto to follow the desktop's light or dark style, GNOME's included), **Zoom**, **MIDI controllers…** (see [MIDI controllers](#midi-controllers)), **Start with the system**, **Closing the window keeps it running**, Add BananaSplit to the app menu (when it is not there yet), and **Quit BananaSplit** (click twice; it removes the virtual cables). The **VBAN** button opens the network audio window (its dot is green while streams flow).
 
 * **EQ editor:** drag a numbered point on the curve to change that band's frequency and gain, scroll over it to change its Q, double-click it to flatten it, or select it and use the arrow keys (Page Up/Down for Q, Space for on/off). Below the curve, each band has its on switch, type, frequency (`1.5k` works), gain and Q. The switch at the top turns the channel's EQ on and off.
-* **Gate and compressor:** an On switch, the settings (type a value, Enter) and a bar that shows how far each one turns the strip down right now. **Reset settings** puts every value back to its default and leaves the On switches as they are.
+* **Clean-up and dynamics (DYN):** the hum remover (Off, 50 Hz, 60 Hz), the noise suppressor, the gate and the compressor. Each has an On switch, its settings (type a value, Enter) and, except the hum remover, a bar that shows how far it turns the strip down right now. **Voice preset** sets up a voice microphone in one click: hum remover on 50 Hz, noise suppressor on at 100 %, and the EQ on with band 1 a low cut at 100 Hz and band 6 a high cut at 16 kHz (bands 2 to 5 stay as they are). **Reset settings** puts every gate, compressor and noise suppressor value back to its default and leaves the On switches and the hum remover as they are.
 * **VBAN window:** this computer's IP addresses (with Copy, and each network's broadcast address), the on switch, the UDP port, the incoming and outgoing streams with their status, and a list of streams that arrive but are not set up yet; **Receive** next to one of those adds it as an incoming stream. The VBAN button shows the main IP address while VBAN is on.
 
 ### Channel menus
@@ -204,9 +204,26 @@ Every strip and every bus has a 6-band parametric EQ. On a strip it comes after 
 * An EQ that is off, or whose bells and shelves are all at 0 dB with no cut or notch switched on, does nothing at all: the filters are skipped and the audio is unchanged bit for bit.
 * Boosts can push a channel above 0 dBFS. Watch the meter and lower the fader if it clips.
 
+## Hum remover and noise suppressor
+
+Every input strip can clean a microphone up before anything else touches it: after mono, before the gate, the compressor and the EQ, in this order. So the gate sees the cleaned signal: it no longer has to sit above the hiss to close, and hum no longer holds it open.
+
+**Hum remover** (`hum = 50` or `hum = 60`, default `off`): narrow notches on the mains frequency and every harmonic of it up to 1 kHz, 20 notches at 50 Hz and 16 at 60 Hz. That is the buzz an onboard sound card or a ground loop adds. Every notch is 4 Hz wide, so the voice between them loses only about half a dB. After a word, a notch can ring for a moment (a faint tone at the hum frequency, about 40 dB below the voice, gone within 0.2 s). Europe uses 50 Hz, North America 60 Hz. No added delay; switching cross-fades over 5 ms.
+
+**Noise suppressor** (`denoise = on`): [RNNoise](https://jmvalin.ca/demo/rnnoise/) by Jean-Marc Valin, a small recurrent neural network trained on voice and noise, copied into BananaSplit from the Rust port nnnoiseless (BSD-3-Clause, see `NOTICE`). Every 10 ms it decides, in 22 frequency bands, what is voice and what is steady noise (hiss, fans, hum leftovers, a PC in the room) and turns the noise down. On the test PC's onboard microphone it took the hiss between words from −53 to −80 dBFS while the voice level stayed within 0.1 dB; with nobody talking, the Voice preset took that microphone from −57.5 to −98.6 dBFS.
+
+| Setting | Key | Range | Default | What it does |
+|---|---|---|---|---|
+| Amount | `denoise_amount` | 0 to 100 % | 100 | how much of the suppressed signal replaces the original (lower keeps some of the room) |
+
+* It works in 10 ms frames whose windows overlap by one frame, so a strip with it on reaches the buses **20 ms (960 samples) after** the other strips. For a microphone that is not noticeable, but do not use it on a strip you mix with another copy of the same sound.
+* It only works at 48 kHz (the rate RNNoise is trained for). At another rate it passes the strip through unchanged and the DYN editor says so.
+* Switching it on or off changes the strip's delay, so the strip dips for about 40 ms (fade out, frames refill, fade in) instead of clicking.
+* It costs about 0.5 % of one CPU core per strip, and nothing while it is off.
+
 ## Gate and compressor
 
-Every input strip has a noise gate and a compressor, in that order, after mono and before the EQ. Both read the strip's level after its input gain (the GAIN knob), the louder of left and right, and turn both sides down by the same amount. They add no delay.
+Every input strip has a noise gate and a compressor, in that order, after the hum remover and noise suppressor and before the EQ. Both read the strip's level after its input gain (the GAIN knob), the louder of left and right, and turn both sides down by the same amount. They add no delay.
 
 **Gate** (`gate = on`): mutes the strip while it is quieter than the threshold, for example the background noise of a microphone between words.
 
@@ -329,6 +346,10 @@ eq = on
 eq1 = lowcut 80 +0 0.71
 # bands left out keep their defaults
 eq4 = bell 3000 -4.5 2
+# hum remover (strips only): off | 50 | 60 (default off)
+hum = 50
+# noise suppressor (strips only): on | off (default off), denoise_amount 0-100 % (100)
+denoise = on
 # gate and compressor (strips only): on | off (default off)
 gate = on
 # settings left out keep their defaults (see Gate and compressor)
@@ -385,7 +406,7 @@ format = int16
 channels = 2
 ```
 
-EQ types are `bell`, `lowshelf`, `highshelf`, `lowcut`, `highcut` and `notch`; the frequency is 20–20000 Hz, the gain −24 to +24 dB (ignored by the cuts and the notch) and Q 0.1–30. BananaSplit writes only the bands and streams that differ from the defaults. Gate and compressor keys (strips only) are written only for a strip whose gate or compressor is on or not at its defaults, so 2.8.15 can still read a file that does not use them.
+EQ types are `bell`, `lowshelf`, `highshelf`, `lowcut`, `highcut` and `notch`; the frequency is 20–20000 Hz, the gain −24 to +24 dB (ignored by the cuts and the notch) and Q 0.1–30. BananaSplit writes only the bands and streams that differ from the defaults. Gate and compressor keys (strips only) are written only for a strip whose gate or compressor is on or not at its defaults, so 2.8.15 can still read a file that does not use them. The same goes for `hum` and `denoise`: a file without them still loads in 2.9.11 and older (a file with them does not: switch both off before going back).
 
 A config file from an earlier BananaSplit (written with the bus names A1–A3 for V1–V3, which are still read everywhere and saved as V1–V3; without `[gui]`, `trim_db`, `pan`, `play_to`, `[recorder]`, EQ, `[vban]`, `cable` or bus `routes`) still loads; what is missing starts with its default: 0 dB input gain, centre, the dark theme, closing to the tray, the recorder linked to V1 only and playing to V1, every EQ off, VBAN off, a virtual cable for every strip and for B1 and B2, and no bus sends. `cable` and bus `routes` are written only when they differ from the default, so 2.6 can read a file that does not use them.
 
@@ -529,6 +550,10 @@ New in 2.6:
 ## Version history
 
 The changes in each version, newest first.
+
+### Not released yet
+
+* **Hum remover and noise suppressor on every strip** (DYN editor): a microphone on an onboard sound card hisses and buzzes, and no EQ setting can take that out without taking the voice with it. The hum remover notches the mains hum (50 or 60 Hz) and its harmonics up to 1 kHz; the noise suppressor is RNNoise, which tells voice from steady noise and turns the noise down (on the test PC: hiss between words from −53 to −80 dBFS, the voice unchanged; the microphone in silence from −57.5 to −98.6 dBFS with the Voice preset). Both run first in the strip, before the gate, compressor and EQ. The noise suppressor works at 48 kHz only and makes its strip 20 ms later. **Voice preset** in the DYN editor switches both on and adds a low cut at 100 Hz and a high cut at 16 kHz. New config keys `hum`, `denoise`, `denoise_amount`, ops `hum` and `denoise`, API v1 paths `/strips/{n}/hum`, `/denoise`, `/denoise/amount_pct`, and `hum`, `dn`, `d`, `dgr` in each strip's `dyn` state (see `docs/api.md`). RNNoise is copied into the source (`core/src/rnnoise/`), so BananaSplit still has no outside dependencies.
 
 ### What's new in 2.9.11
 

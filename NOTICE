@@ -34,3 +34,50 @@ with (section 13 of both licences); the rest of BananaSplit stays
 GPL-3.0-or-later. BananaSplit offers its source to everyone who uses it (the
 address above), which is what the AGPL asks of a program that people use
 over a network (here: the mixer page on your own computer).
+
+The noise suppressor (RNNoise)
+------------------------------
+The noise suppressor of the input strips is RNNoise by Jean-Marc Valin,
+in the Rust port nnnoiseless 0.5.2 by Joe Neeman:
+
+    https://github.com/xiph/rnnoise
+    https://github.com/jneeman/nnnoiseless
+
+It was copied into BananaSplit in November 2026 (core/src/rnnoise/, with the
+trained model weights.rnn). What we changed: our own FFT instead of the
+easyfft crate, no outside crates at all, and nothing is allocated while a
+frame is processed. The network, its weights and the signal processing
+around it are theirs, unchanged. It stays under its own licence:
+
+    Copyright (c) 2020, Joe Neeman
+    Copyright (c) 2017, Mozilla
+    Copyright (c) 2007-2017, Jean-Marc Valin
+    Copyright (c) 2005-2017, Xiph.Org Foundation
+    Copyright (c) 2003-2004, Mark Borgerding
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions
+    are met:
+
+    - Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+
+    - Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in the
+    documentation and/or other materials provided with the distribution.
+
+    - Neither the name of the Xiph.Org Foundation nor the names of its
+    contributors may be used to endorse or promote products derived from
+    this software without specific prior written permission.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+    ``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+    LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+    A PARTICULAR PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE FOUNDATION
+    OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+    SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+    LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+    DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+    THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+    (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+    OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

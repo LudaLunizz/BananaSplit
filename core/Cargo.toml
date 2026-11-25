@@ -10,6 +10,7 @@ publish = false
 
 # Intentionally zero dependencies, and no calls into the operating system
 # beyond std: everything here is unit-tested without an audio device.
+# (RNNoise, the noise suppressor, is copied in: src/rnnoise/, BSD-3-Clause.)
 [dependencies]
 
 [lib]

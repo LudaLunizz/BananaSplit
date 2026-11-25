@@ -14,7 +14,7 @@ use super::apply::apply;
 use super::cmd::{Cmd, DynSetting, SceneAct};
 use super::json::{self, Value};
 use super::{Hub, jnum, jstr, lock};
-use bananasplit::dynamics::{COMP, GATE, Spec};
+use bananasplit::dynamics::{COMP, DENOISE, GATE, HUM_CHOICES, Spec};
 use bananasplit::engine::{
     BUS_IDS, BusParams, MAX_GAIN_DB, MAX_TRIM_DB, MIN_GAIN_DB, MIN_TRIM_DB, NUM_BUSES, NUM_STRIPS, StripParams,
     bus_index, clamp_db, clamp_pan, clamp_trim,
@@ -45,6 +45,8 @@ const MAX_KEY: usize = 256;
 
 /// The EQ band types, by `eq::Kind` number.
 const EQ_TYPES: [&str; 6] = ["bell", "lowshelf", "highshelf", "lowcut", "highcut", "notch"];
+/// The hum remover's choices, in the order of `HUM_CHOICES`.
+const HUM_NAMES: [&str; 3] = ["off", "50", "60"];
 /// What an outgoing VBAN stream sends, by source number (`recorder::source_id`).
 const SOURCES: [&str; NUM_SOURCES] = ["1", "2", "3", "4", "5", "6", "V1", "V2", "V3", "B1", "B2"];
 /// The VBAN formats a stream can send, in the order of `SampleFormat::SEND`.
@@ -106,7 +108,11 @@ pub enum Param {
     Gate,
     /// Strips only.
     Comp,
-    /// A gate or compressor setting (strips only).
+    /// Hum remover off / 50 / 60 Hz (strips only).
+    Hum,
+    /// Noise suppressor on or off (strips only).
+    Denoise,
+    /// A gate, compressor or noise suppressor setting (strips only).
     Dyn(DynSetting),
     /// Buses only.
     Limit,
@@ -295,6 +301,16 @@ fn dyn_spec(s: DynSetting) -> &'static Spec {
     match s {
         DynSetting::Gate(i) => &GATE[i],
         DynSetting::Comp(i) => &COMP[i],
+        DynSetting::Denoise(i) => &DENOISE[i],
+    }
+}
+
+/// The path segment (and config prefix) of a setting's group.
+fn dyn_group(s: DynSetting) -> &'static str {
+    match s {
+        DynSetting::Gate(_) => "gate",
+        DynSetting::Comp(_) => "comp",
+        DynSetting::Denoise(_) => "denoise",
     }
 }
 
@@ -305,6 +321,7 @@ fn dyn_name(s: &Spec) -> String {
     match s.unit {
         "dB" => format!("{base}_db"),
         "ms" => format!("{base}_ms"),
+        "%" => format!("{base}_pct"),
         _ => base.to_string(),
     }
 }
@@ -349,6 +366,9 @@ impl Target {
             ["comp"] if strip => Param::Comp,
             ["gate", k] if strip => Param::Dyn(DynSetting::Gate(dyn_of(&GATE, k).ok_or_else(bad)?)),
             ["comp", k] if strip => Param::Dyn(DynSetting::Comp(dyn_of(&COMP, k).ok_or_else(bad)?)),
+            ["hum"] if strip => Param::Hum,
+            ["denoise"] if strip => Param::Denoise,
+            ["denoise", k] if strip => Param::Dyn(DynSetting::Denoise(dyn_of(&DENOISE, k).ok_or_else(bad)?)),
             ["limit_db"] if !strip => Param::Limit,
             ["sends", b] => Param::Send(bus_index(b).ok_or_else(bad)?),
             _ => return Err(bad()),
@@ -426,14 +446,15 @@ impl Target {
             Param::Eq => "eq",
             Param::Gate => "gate",
             Param::Comp => "comp",
+            Param::Hum => "hum",
+            Param::Denoise => "denoise",
             Param::Limit => "limit_db",
             Param::Band { band, f } => {
                 let _ = write!(o, "eq/{}/{}", band + 1, f.name());
                 return o;
             }
             Param::Dyn(s) => {
-                let which = if matches!(s, DynSetting::Gate(_)) { "gate" } else { "comp" };
-                let _ = write!(o, "{which}/{}", dyn_name(dyn_spec(s)));
+                let _ = write!(o, "{}/{}", dyn_group(s), dyn_name(dyn_spec(s)));
                 return o;
             }
             Param::Send(b) => {
@@ -463,6 +484,9 @@ impl Target {
                 ps.extend((0..GATE.len()).map(|i| Param::Dyn(DynSetting::Gate(i))));
                 ps.push(Param::Comp);
                 ps.extend((0..COMP.len()).map(|i| Param::Dyn(DynSetting::Comp(i))));
+                ps.push(Param::Hum);
+                ps.push(Param::Denoise);
+                ps.extend((0..DENOISE.len()).map(|i| Param::Dyn(DynSetting::Denoise(i))));
             } else {
                 ps.push(Param::Limit);
             }
@@ -506,6 +530,7 @@ impl Target {
                     let s = dyn_spec(s);
                     num(s.min, s.max, 0.1, s.unit)
                 }
+                Param::Hum => Kind::Choice(&HUM_NAMES),
                 _ => Kind::Flag,
             },
             Target::Vban(p) => match p {
@@ -718,9 +743,15 @@ impl Target {
             }
             Param::Gate => flag(strip.is_some_and(|s| s.dynamics.gate_on.load(SeqCst))),
             Param::Comp => flag(strip.is_some_and(|s| s.dynamics.comp_on.load(SeqCst))),
+            Param::Hum => strip.map_or(0.0, |s| {
+                let hz = s.dynamics.hum.load(SeqCst);
+                HUM_CHOICES.iter().position(|&c| c == hz).unwrap_or(0) as f32
+            }),
+            Param::Denoise => flag(strip.is_some_and(|s| s.dynamics.denoise_on.load(SeqCst))),
             Param::Dyn(d) => strip.map_or(dyn_spec(d).def, |s| match d {
                 DynSetting::Gate(i) => s.dynamics.gate[i].load(),
                 DynSetting::Comp(i) => s.dynamics.comp[i].load(),
+                DynSetting::Denoise(i) => s.dynamics.denoise[i].load(),
             }),
             Param::Limit => match c {
                 Chan::Bus(b) => b.limit.load(),
@@ -886,6 +917,8 @@ impl Target {
                 }
                 Param::Gate => Cmd::Gate { strip: ch, on },
                 Param::Comp => Cmd::Comp { strip: ch, on },
+                Param::Hum => Cmd::Hum { strip: ch, hz: HUM_CHOICES[(v as usize).min(HUM_CHOICES.len() - 1)] },
+                Param::Denoise => Cmd::Denoise { strip: ch, on },
                 Param::Dyn(setting) => Cmd::DynSet { strip: ch, setting, value: v },
                 Param::Limit => Cmd::Limit { bus: ch - NUM_STRIPS, db: v },
                 Param::Send(bus) => Cmd::Route { ch, bus, on },
@@ -1256,8 +1289,14 @@ pub fn label(t: Target, names: &[String]) -> String {
         Param::Band { band, f } => format!("EQ band {} {}", band + 1, f.label()),
         Param::Gate => "gate".into(),
         Param::Comp => "compressor".into(),
+        Param::Hum => "hum remover".into(),
+        Param::Denoise => "noise suppressor".into(),
         Param::Dyn(s) => {
-            let which = if matches!(s, DynSetting::Gate(_)) { "gate" } else { "compressor" };
+            let which = match s {
+                DynSetting::Gate(_) => "gate",
+                DynSetting::Comp(_) => "compressor",
+                DynSetting::Denoise(_) => "noise suppressor",
+            };
             format!("{which} {}", dyn_spec(s).label.to_lowercase())
         }
         Param::Limit => "limiter".into(),
@@ -1367,10 +1406,11 @@ mod tests {
         for t in Target::all() {
             assert_eq!(Target::parse(&t.path()), Ok(t), "{}", t.path());
         }
-        // 6 strips x (5 + solo + record, eq + gate, comp + 5 sends + 6 bands x 5 + 5 gate + 6 comp settings)
+        // 6 strips x (5 + solo + record, eq + gate, comp + 5 sends + 6 bands x 5 + 5 gate + 6 comp settings
+        //            + hum, denoise, denoise amount)
         // + 5 buses x (5 + record, eq + limit + 4 sends + 6 bands x 5) + recorder
         // + VBAN (on, port, 8 in x 5, 8 out x 7) + player (playing, state, position, take + 5 sends)
-        assert_eq!(Target::all().len(), 6 * (15 + 30 + 11) + 5 * (12 + 30) + 1 + (2 + 40 + 56) + 9);
+        assert_eq!(Target::all().len(), 6 * (15 + 30 + 11 + 3) + 5 * (12 + 30) + 1 + (2 + 40 + 56) + 9);
         let mut seen = std::collections::HashSet::new();
         assert!(Target::all().iter().all(|t| seen.insert(t.path())), "no path twice");
         assert_eq!(Target::parse("/buses/A1/mute"), Ok(Target::Chan { ch: 6, p: Param::Mute }));

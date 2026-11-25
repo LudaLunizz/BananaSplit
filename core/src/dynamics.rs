@@ -1,4 +1,5 @@
-//! Noise gate and compressor on every input strip.
+//! Noise gate and compressor on every input strip (and the settings of the
+//! hum remover and noise suppressor that run before them, see [`crate::cleanup`]).
 //!
 //! Both work on one gain per strip, the same for left and right (stereo
 //! linked), worked out from the louder side after mono and the input gain.
@@ -27,7 +28,7 @@
 //!   cycle; the state never becomes non-finite.
 
 use crate::engine::AtomicF32;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU16, Ordering::Relaxed};
 
 /// One setting: config key, name for people, unit, range, default.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -97,6 +98,31 @@ pub const COMP: [Spec; COMP_N] = [
     spec("comp_makeup", "Make-up", "dB", 0.0, 24.0, 0.0),
 ];
 
+/// Number of noise suppressor settings, the length of [`DENOISE`].
+pub const DENOISE_N: usize = 1;
+/// Index of the noise suppressor amount (%) in [`DENOISE`] and [`DynSettings::denoise`].
+pub const D_AMOUNT: usize = 0;
+
+/// The noise suppressor's settings (see [`crate::cleanup`]).
+pub const DENOISE: [Spec; DENOISE_N] = [spec("denoise_amount", "Amount", "%", 0.0, 100.0, 100.0)];
+
+/// Mains frequencies the hum remover takes (0 = off).
+pub const HUM_CHOICES: [u16; 3] = [0, 50, 60];
+
+/// A hum setting from the config or a command: `off`/`0`, `50` or `60`.
+///
+/// # Errors
+///
+/// Returns a message naming the accepted values for anything else.
+pub fn parse_hum(v: &str) -> Result<u16, String> {
+    match v.trim().to_ascii_lowercase().as_str() {
+        "off" | "0" => Ok(0),
+        "50" => Ok(50),
+        "60" => Ok(60),
+        o => Err(format!("hum must be off, 50 or 60, got {o:?}")),
+    }
+}
+
 /// How far below its threshold the gate closes again.
 pub const GATE_HYSTERESIS_DB: f32 = 4.0;
 
@@ -139,11 +165,25 @@ pub struct DynSettings {
     pub comp_on: bool,
     /// The compressor's settings in the order of [`COMP`], in each setting's own unit.
     pub comp: [f32; COMP_N],
+    /// Hum remover: mains frequency in Hz (50 or 60), 0 = off.
+    pub hum: u16,
+    /// Whether the noise suppressor is on.
+    pub denoise_on: bool,
+    /// The noise suppressor's settings in the order of [`DENOISE`].
+    pub denoise: [f32; DENOISE_N],
 }
 
 impl Default for DynSettings {
     fn default() -> Self {
-        DynSettings { gate_on: false, gate: GATE.map(|s| s.def), comp_on: false, comp: COMP.map(|s| s.def) }
+        DynSettings {
+            gate_on: false,
+            gate: GATE.map(|s| s.def),
+            comp_on: false,
+            comp: COMP.map(|s| s.def),
+            hum: 0,
+            denoise_on: false,
+            denoise: DENOISE.map(|s| s.def),
+        }
     }
 }
 
@@ -163,6 +203,14 @@ pub struct DynParams {
     /// The compressor's gain reduction in the last cycle at its deepest,
     /// dB (0 = none; the make-up gain is not counted).
     pub comp_gr: AtomicF32,
+    /// Hum remover: mains frequency in Hz (50 or 60), 0 = off.
+    pub hum: AtomicU16,
+    /// Whether the noise suppressor is on.
+    pub denoise_on: AtomicBool,
+    /// The noise suppressor's settings in the order of [`DENOISE`].
+    pub denoise: [AtomicF32; DENOISE_N],
+    /// How much the noise suppressor turned the strip down in the last cycle, dB (0 = nothing, or off).
+    pub denoise_gr: AtomicF32,
 }
 
 impl Default for DynParams {
@@ -174,6 +222,10 @@ impl Default for DynParams {
             comp: COMP.map(|s| AtomicF32::new(s.def)),
             gate_gr: AtomicF32::new(0.0),
             comp_gr: AtomicF32::new(0.0),
+            hum: AtomicU16::new(0),
+            denoise_on: AtomicBool::new(false),
+            denoise: DENOISE.map(|s| AtomicF32::new(s.def)),
+            denoise_gr: AtomicF32::new(0.0),
         }
     }
 }
@@ -186,6 +238,9 @@ impl DynParams {
             gate: std::array::from_fn(|i| self.gate[i].load()),
             comp_on: self.comp_on.load(Relaxed),
             comp: std::array::from_fn(|i| self.comp[i].load()),
+            hum: self.hum.load(Relaxed),
+            denoise_on: self.denoise_on.load(Relaxed),
+            denoise: std::array::from_fn(|i| self.denoise[i].load()),
         }
     }
 
@@ -199,8 +254,13 @@ impl DynParams {
         for (i, a) in self.comp.iter().enumerate() {
             a.store(COMP[i].clamp(s.comp[i]));
         }
+        for (i, a) in self.denoise.iter().enumerate() {
+            a.store(DENOISE[i].clamp(s.denoise[i]));
+        }
+        self.hum.store(if HUM_CHOICES.contains(&s.hum) { s.hum } else { 0 }, Relaxed);
         self.gate_on.store(s.gate_on, Relaxed);
         self.comp_on.store(s.comp_on, Relaxed);
+        self.denoise_on.store(s.denoise_on, Relaxed);
     }
 
     /// Every setting back to its default; the on/off switches stay.
@@ -209,6 +269,9 @@ impl DynParams {
             a.store(s.def);
         }
         for (a, s) in self.comp.iter().zip(&COMP) {
+            a.store(s.def);
+        }
+        for (a, s) in self.denoise.iter().zip(&DENOISE) {
             a.store(s.def);
         }
     }

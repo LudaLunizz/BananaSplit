@@ -1334,12 +1334,23 @@ useLook(document.documentElement.dataset.look || "classic");
 
 <dialog id="dyndlg" aria-labelledby="dyn-h">
   <div class="dlg-head">
-    <h3 id="dyn-h">Gate &amp; compressor</h3>
-    <button class="tool" id="dynreset" title="Every gate and compressor setting back to its default (the On switches stay)">Reset settings</button>
+    <h3 id="dyn-h">Clean-up &amp; dynamics</h3>
+    <button class="tool" id="voicepreset" title="Voice clean-up: hum remover on 50 Hz, noise suppressor on at 100 %, EQ on with band 1 a low cut at 100 Hz and band 6 a high cut at 16 kHz (bands 2 to 5 stay as they are)">Voice preset</button>
+    <button class="tool" id="dynreset" title="Every gate, compressor and noise suppressor setting back to its default (the On switches and the hum remover stay)">Reset settings</button>
     <button class="tool" id="dynclose">Close</button>
   </div>
   <div class="dlg-body">
     <div class="dyngrid">
+      <div class="dyncard" id="humcard">
+        <div class="bhead"><span>Hum remover</span><span><button class="tool switch" id="hum0" aria-pressed="true">Off</button> <button class="tool switch" id="hum50" aria-pressed="false">50 Hz</button> <button class="tool switch" id="hum60" aria-pressed="false">60 Hz</button></span></div>
+        <p class="dynnote">Removes mains hum and buzz: narrow notches on the mains frequency and every harmonic up to 1 kHz. Europe 50 Hz, North America 60 Hz. The voice between the notches stays as it is.</p>
+      </div>
+      <div class="dyncard" id="dncard">
+        <div class="bhead"><span>Noise suppressor</span><button class="tool switch" id="dnon" aria-pressed="false">Off</button></div>
+        <div class="dynfields" id="dnfields"></div>
+        <div class="grrow"><span>Removed</span><div class="grbar" title="How far the noise suppressor turned the strip down in the last 10 ms"><i id="dngr"></i></div><span class="num" id="dngrt">off</span></div>
+        <p class="dynnote" id="dnnote">RNNoise: tells voice from steady noise (hiss, fans, hum leftovers) and turns the noise down. Amount 100 % = fully suppressed; lower keeps some of the original. The strip runs 20 ms later while it is on, and dips for a moment when it is switched.</p>
+      </div>
       <div class="dyncard" id="gatecard">
         <div class="bhead"><span>Gate</span><button class="tool switch" id="gateon" aria-pressed="false">Off</button></div>
         <div class="dynfields" id="gatefields"></div>
@@ -1353,7 +1364,7 @@ useLook(document.documentElement.dataset.look || "classic");
         <p class="dynnote">Above the threshold the level rises only 1/ratio as fast, so loud and quiet parts come closer together. Make-up gain brings the whole strip back up.</p>
       </div>
     </div>
-    <p class="dynnote" style="margin-top:12px">Both sit before the EQ and read the level after the GAIN knob. Off, they leave the strip unchanged.</p>
+    <p class="dynnote" style="margin-top:12px">In this order, all before the EQ: hum remover, noise suppressor, gate, compressor. The gate and compressor read the level after the GAIN knob. Off, each leaves the strip unchanged.</p>
   </div>
 </dialog>
 
@@ -1816,7 +1827,7 @@ function buildStrip(ch) {
   u.eq = makeKey("pill", "EQ", "EQ of " + id + ": open the editor", () => openEq(ch));
   if (strip) {
     // gate + compressor (strips only)
-    u.dyn = makeKey("pill", "DYN", "Gate and compressor of " + id + ": open the editor", () => openDyn(ch));
+    u.dyn = makeKey("pill", "DYN", "Clean-up and dynamics of " + id + ": open the editor", () => openDyn(ch));
     const pills = el("div", "pills");
     pills.append(u.dyn, u.eq);
     gl.append(pills);
@@ -3178,9 +3189,9 @@ function render(S) {
       setPressed(u.eq, c.eq.on);
       setTitle(u.eq, "EQ of " + IDS[ch] + " is " + (c.eq.on ? "on" : "off") + ": open the editor");
       if (u.dyn && c.dyn) {
-        setPressed(u.dyn, c.dyn.gate || c.dyn.comp);
-        const parts = (c.dyn.gate ? ["gate on"] : []).concat(c.dyn.comp ? ["compressor on"] : []);
-        setTitle(u.dyn, "Gate and compressor of " + IDS[ch] + ": " + (parts.join(", ") || "off") + ". Click to open the editor");
+        setPressed(u.dyn, !!(c.dyn.gate || c.dyn.comp || c.dyn.hum || c.dyn.dn));
+        const parts = (c.dyn.hum ? ["hum remover " + c.dyn.hum + " Hz"] : []).concat(c.dyn.dn ? ["noise suppressor on"] : [], c.dyn.gate ? ["gate on"] : [], c.dyn.comp ? ["compressor on"] : []);
+        setTitle(u.dyn, "Clean-up and dynamics of " + IDS[ch] + ": " + (parts.join(", ") || "off") + ". Click to open the editor");
       }
       u.routes.forEach((k, b) => { if (!held("route" + ch + b)) setPressed(k, (c.routes >> b) & 1); });
       if (c.strip) {
@@ -3654,12 +3665,13 @@ $("eqreset").addEventListener("click", () => {
 // ---- gate & compressor editor ------------------------------------------------------
 // [config key, label, unit, min, max, default]: the same table as dynamics.rs
 const GATE_SPEC = [["gate_threshold", "Threshold", "dB", -80, 0, -50], ["gate_range", "Range", "dB", -80, 0, -80], ["gate_attack", "Attack", "ms", 0.1, 50, 1], ["gate_hold", "Hold", "ms", 0, 2000, 100], ["gate_release", "Release", "ms", 5, 4000, 200]];
+const DN_SPEC = [["denoise_amount", "Amount", "%", 0, 100, 100]];
 const COMP_SPEC = [["comp_threshold", "Threshold", "dB", -60, 0, -18], ["comp_ratio", "Ratio", ":1", 1, 20, 3], ["comp_knee", "Knee", "dB", 0, 24, 6], ["comp_attack", "Attack", "ms", 0.1, 200, 10], ["comp_release", "Release", "ms", 10, 4000, 150], ["comp_makeup", "Make-up", "dB", 0, 24, 0]];
 let dynCh = -1;
-const dynInputs = { g: [], c: [] };
+const dynInputs = { g: [], c: [], d: [] };
 const fmtDyn = (v) => (Math.round(v * 10) / 10).toString();
 (function buildDyn() {
-  for (const [which, spec, box] of [["g", GATE_SPEC, "gatefields"], ["c", COMP_SPEC, "compfields"]]) {
+  for (const [which, spec, box] of [["g", GATE_SPEC, "gatefields"], ["c", COMP_SPEC, "compfields"], ["d", DN_SPEC, "dnfields"]]) {
     spec.forEach(([key, label, unit, lo, hi]) => {
       const l = el("label", null, label + " " + unit);
       const i = el("input");
@@ -3685,8 +3697,13 @@ function renderDyn(S, force) {
   if (dynCh < 0 || !S) return;
   const c = S.ch[dynCh];
   if (!c || !c.dyn) return;
-  setText($("dyn-h"), "Gate & compressor · " + c.id + " " + (c.name || ""));
-  for (const [which, on, card, sw] of [["g", c.dyn.gate, "gatecard", "gateon"], ["c", c.dyn.comp, "compcard", "compon"]]) {
+  setText($("dyn-h"), "Clean-up & dynamics · " + c.id + " " + (c.name || ""));
+  if (!held("hum" + dynCh)) for (const hz of [0, 50, 60]) setPressed($("hum" + hz), (c.dyn.hum || 0) === hz);
+  $("humcard").classList.toggle("off", !c.dyn.hum);
+  const dnOk = S.sr === 48000;
+  setText($("dnnote"), dnOk ? $("dnnote").dataset.text || $("dnnote").textContent : "Only works at 48 kHz; the sound server runs at " + S.sr + " Hz, so it passes the strip through unchanged.");
+  if (!$("dnnote").dataset.text && dnOk) $("dnnote").dataset.text = $("dnnote").textContent;
+  for (const [which, on, card, sw] of [["g", c.dyn.gate, "gatecard", "gateon"], ["c", c.dyn.comp, "compcard", "compon"], ["d", !!c.dyn.dn, "dncard", "dnon"]]) {
     if (!held(sw + dynCh)) { setPressed($(sw), on); setText($(sw), on ? "On" : "Off"); }
     $(card).classList.toggle("off", !on);
     dynInputs[which].forEach(({ key, i }, k) => {
@@ -3701,6 +3718,9 @@ function renderDyn(S, force) {
   setText($("gategrt"), !c.dyn.gate ? "off" : gg > -1 ? "open" : gg <= -79.5 ? "closed" : gg.toFixed(1) + " dB");
   $("compgr").style.width = Math.min(100, (-cg / 40) * 100).toFixed(1) + "%";
   setText($("compgrt"), c.dyn.comp ? cg.toFixed(1) + " dB" : "off");
+  const dg = c.dyn.dn ? (c.dyn.dgr || 0) : 0;
+  $("dngr").style.width = Math.min(100, (-dg / 40) * 100).toFixed(1) + "%";
+  setText($("dngrt"), c.dyn.dn ? dg.toFixed(1) + " dB" : "off");
 }
 function openDyn(ch) {
   if (ch < 0 || ch >= NUM_STRIPS) return;
@@ -3722,6 +3742,33 @@ function wireDynSwitch(sw, field, sendIt) {
 }
 wireDynSwitch("gateon", "gate", (ch, v) => send({ op: "gate", ch, v }, true));
 wireDynSwitch("compon", "comp", (ch, v) => send({ op: "comp", ch, v }, true));
+wireDynSwitch("dnon", "dn", (ch, v) => send({ op: "denoise", ch, v }, true));
+for (const hz of [0, 50, 60]) {
+  $("hum" + hz).addEventListener("click", () => {
+    if (dynCh < 0) return;
+    hold("hum" + dynCh);
+    if (last && last.ch[dynCh].dyn) last.ch[dynCh].dyn.hum = hz;
+    for (const h of [0, 50, 60]) setPressed($("hum" + h), h === hz);
+    $("humcard").classList.toggle("off", !hz);
+    send({ op: "hum", ch: dynCh, v: hz ? String(hz) : "off" }, true);
+  });
+}
+$("voicepreset").addEventListener("click", () => {
+  if (dynCh < 0) return;
+  const ch = dynCh;
+  for (const k of [...holds.keys()]) if (k.startsWith("dyn" + ch) || k === "hum" + ch || k === "dnon" + ch) holds.delete(k);
+  Promise.all([
+    send({ op: "hum", ch, v: "50" }, true),
+    send({ op: "denoise", ch, v: 1 }, true),
+    send({ op: "dynset", ch, key: "denoise_amount", v: 100 }, true),
+    send({ op: "band", ch, band: 0, on: 1, type: "lowcut", f: 100, q: 0.71 }, true),
+    send({ op: "band", ch, band: 5, on: 1, type: "highcut", f: 16000, q: 0.71 }, true),
+    send({ op: "eq", ch, v: 1 }, true),
+  ]).then((oks) => {
+    if (oks.every(Boolean)) toast("Voice preset: hum remover 50 Hz, noise suppressor on, low cut 100 Hz, high cut 16 kHz", false);
+    renderDyn(last, true);
+  });
+});
 $("dynreset").addEventListener("click", () => {
   if (dynCh < 0) return;
   for (const k of [...holds.keys()]) if (k.startsWith("dyn" + dynCh)) holds.delete(k);

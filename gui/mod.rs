@@ -944,6 +944,12 @@ pub fn state_json(sh: &Shared, f: &Frame) -> String {
             jnum(&mut o, d.gate_gr.load() as f64, 1);
             o.push_str(",\"cgr\":");
             jnum(&mut o, d.comp_gr.load() as f64, 1);
+            // hum remover (Hz, 0 = off), noise suppressor: on/off, settings in
+            // DENOISE order, and how far it turned the strip down (dB)
+            let _ = write!(o, ",\"hum\":{},\"dn\":{},\"d\":[", d.hum.load(Relaxed), d.denoise_on.load(Relaxed));
+            list(&mut o, &d.denoise);
+            o.push_str("],\"dgr\":");
+            jnum(&mut o, d.denoise_gr.load() as f64, 1);
             o.push('}');
         }
         o.push('}');
@@ -2004,7 +2010,7 @@ mod tests {
             "{json}"
         );
         assert!(json.contains(r#""cables":8,"devRev":42,"#));
-        assert!(json.contains(r#"[1,"highshelf",10000,0.0,0.71]]},"dyn":{"gate":false,"g":[-50.0,-80.0,1.0,100.0,200.0],"comp":false,"c":[-18.0,3.0,6.0,10.0,150.0,0.0],"ggr":0.0,"cgr":0.0}},{"id":"2""#), "{json}");
+        assert!(json.contains(r#"[1,"highshelf",10000,0.0,0.71]]},"dyn":{"gate":false,"g":[-50.0,-80.0,1.0,100.0,200.0],"comp":false,"c":[-18.0,3.0,6.0,10.0,150.0,0.0],"ggr":0.0,"cgr":0.0,"hum":0,"dn":false,"d":[100.0],"dgr":0.0}},{"id":"2""#), "{json}");
         assert!(json.contains(r#"[1,"highshelf",10000,0.0,0.71]]}},{"id":"V2""#), "a bus has no dyn: {json}");
         assert!(json.contains(r#""id":"3","name":"Desktop","strip":true,"gain":0.0,"trim":0.0,"pan":0.00,"mute":false,"mono":false,"link":false,"solo":false,"routes":0,"m":[-60.0,-12.5],"mi":[-30.0,-31.5],"conn":"","dev":"Not connected","cable":false,"apps":[],"eq":{"on":true"#), "{json}");
         assert!(
