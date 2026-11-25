@@ -551,9 +551,10 @@ New in 2.6:
 
 The changes in each version, newest first.
 
-### Not released yet
+### What's new in 2.9.12
 
 * **Hum remover and noise suppressor on every strip** (DYN editor): a microphone on an onboard sound card hisses and buzzes, and no EQ setting can take that out without taking the voice with it. The hum remover notches the mains hum (50 or 60 Hz) and its harmonics up to 1 kHz; the noise suppressor is RNNoise, which tells voice from steady noise and turns the noise down (on the test PC: hiss between words from −53 to −80 dBFS, the voice unchanged; the microphone in silence from −57.5 to −98.6 dBFS with the Voice preset). Both run first in the strip, before the gate, compressor and EQ. The noise suppressor works at 48 kHz only and makes its strip 20 ms later. **Voice preset** in the DYN editor switches both on and adds a low cut at 100 Hz and a high cut at 16 kHz. New config keys `hum`, `denoise`, `denoise_amount`, ops `hum` and `denoise`, API v1 paths `/strips/{n}/hum`, `/denoise`, `/denoise/amount_pct`, and `hum`, `dn`, `d`, `dgr` in each strip's `dyn` state (see `docs/api.md`). RNNoise is copied into the source (`core/src/rnnoise/`), so BananaSplit still has no outside dependencies.
+* **Security update for the Windows and macOS apps**: the `cookie` library is updated to 0.18.3 (RUSTSEC-2026-0594: private cookie nonces could repeat in processes that fork).
 
 ### What's new in 2.9.11
 

@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.12" date="2026-11-26">
+      <description>
+        <p>Every input strip gets a hum remover (50 or 60 Hz and its harmonics) and a noise suppressor (RNNoise) that takes steady hiss out of a microphone, with a Voice preset in the DYN editor. The Windows and macOS apps get a security update of the cookie library.</p>
+      </description>
+    </release>
     <release version="2.9.11" date="2026-11-22">
       <description>
         <p>Laptops whose NVIDIA chip runs on the nouveau driver keep the safe graphics path, so the window is not left empty. A recording app whose move to its bus failed is tried again. The Windows and macOS apps get a security update of the url library.</p>
