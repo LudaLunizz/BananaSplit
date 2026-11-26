@@ -41,7 +41,7 @@ The noise suppressor of the input strips is RNNoise by Jean-Marc Valin,
 in the Rust port nnnoiseless 0.5.2 by Joe Neeman:
 
     https://github.com/xiph/rnnoise
-    https://github.com/jneeman/nnnoiseless
+    https://github.com/jneem/nnnoiseless
 
 It was copied into BananaSplit in November 2026 (core/src/rnnoise/, with the
 trained model weights.rnn). What we changed: our own FFT instead of the
