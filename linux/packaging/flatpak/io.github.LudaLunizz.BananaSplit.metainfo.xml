@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.13" date="2026-11-26">
+      <description>
+        <p>macOS only: the audio starts while the microphone question is open, device changes are seen at once, and --status lists the apps that use audio. No change for Linux.</p>
+      </description>
+    </release>
     <release version="2.9.12" date="2026-11-26">
       <description>
         <p>Every input strip gets a hum remover (50 or 60 Hz and its harmonics) and a noise suppressor (RNNoise) that takes steady hiss out of a microphone, with a Voice preset in the DYN editor. The Windows and macOS apps get a security update of the cookie library.</p>
