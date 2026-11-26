@@ -9,6 +9,14 @@ The text of each release is the "What's new" note of that release, kept in
 tag could not be found. Each release's files, checksums and signature are on
 the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
+## [2.9.13] - 2026-11-26
+
+* **macOS: the audio starts while the microphone question is open** (#223): on the first start, before macOS has asked whether BananaSplit may use the microphone, the devices start in the background and the status line says *Waiting for microphone permission*; the window no longer waits on the system prompt. A device that fails to start is tried again after 1, 2, 4 … up to 30 s.
+* **macOS: device changes are seen at once** (#226): BananaSplit listens to Core Audio for devices that come and go instead of rescanning every device every 2 seconds (a 10 s rescan stays as a safety net).
+* **macOS: `--status` lists the apps that use audio** (#224, macOS 14.2+), helper processes grouped under their app, and **`--tap-test PID`** (#225, macOS 14.4+) captures one app's sound for 3 seconds and says how much came in: the first step towards per-app strips on macOS.
+* **For developers:** a Structure check in CI keeps the crates' dependency rules (#220), and the macOS release can be signed with an Apple Developer ID and notarized once the certificate is set up (#221; until then it stays ad-hoc signed as before).
+* Linux and Windows: no change.
+
 ## [2.9.12] - 2026-11-26
 
 * **Hum remover and noise suppressor on every strip** (DYN editor): the hum remover notches the mains hum (50 or 60 Hz) and its harmonics up to 1 kHz; the noise suppressor is RNNoise (copied in from nnnoiseless, BSD-3-Clause), which turns steady noise down and leaves the voice (hiss between words −53 → −80 dBFS on the test PC). Both run before the gate, compressor and EQ; the noise suppressor works at 48 kHz only and makes its strip 20 ms later. **Voice preset** switches both on with a low cut at 100 Hz and a high cut at 16 kHz. New config keys, ops, API v1 paths and state fields (see `docs/api.md`).

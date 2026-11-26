@@ -78,7 +78,8 @@ The program is inside the app: `/Applications/BananaSplit.app/Contents/MacOS/ban
 | `--gui-port PORT` | Use a specific local port (default `8790`) |
 | `--config FILE` | Use a custom config file |
 | `--list-devices` | List the audio devices |
-| `--status` | Show every device (name, UID, rate, channels) and the default output and input, without starting any audio or asking for a permission |
+| `--status` | Show every device (name, UID, rate, channels), the default output and input and (macOS 14.2+) the apps that use audio, without starting any audio or asking for a permission |
+| `--tap-test PID` | Capture the sound of the app that process belongs to for 3 seconds and say how much came in (macOS 14.4+) |
 | `--print-default-config` | Print the default config and exit |
 | `--update` | Look for a new version on GitHub |
 | `--quit` | Quit a running instance |
