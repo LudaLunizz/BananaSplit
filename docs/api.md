@@ -111,6 +111,8 @@ page). Everything else works without it.
 | API v1 paths | `/recorder/recording` and everything under `/vban/`: `on`, `port`, `in/<n>/...` and `out/<n>/...` (every setting of an incoming or outgoing stream) |
 | API v1 shortcuts | `POST /api/v1/recorder/start`, `POST /api/v1/recorder/stop` |
 
+The VBAN port and the incoming VBAN streams (`vbanport`, `vbanin`, `/vban/port`, `/vban/in/...`) need the token from 2.9.14; up to 2.9.13 only `vban` and `vbanout` did.
+
 Not protected: every other op and path (levels, mutes, solo, routing and sends, record arming
 (`link`, `/strips/<n>/record`), EQ, gate, compressor, limiter, channel names, the recorder's mode,
 format and bitrate, the player, scenes, the channel menus,
