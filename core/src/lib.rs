@@ -2,7 +2,9 @@
 //!
 //! Everything that touches audio samples (`engine`, the 6-band `eq` on
 //! every strip and bus, the gate and compressor (`dynamics`) on every strip,
-//! the `recorder` that captures them to MP3 or WAV, its own `mp3` encoder and
+//! the hum remover and noise suppressor (`cleanup`, with the copy of RNNoise
+//! in `rnnoise`) in front of them, the brickwall `limiter` at the end of every
+//! bus, the `recorder` that captures them to MP3 or WAV, its own `mp3` encoder and
 //! decoder, the `player` that plays recordings back, `ring`, which carries
 //! audio between devices' clocks and rates on Windows and macOS, and `vban`,
 //! network audio compatible with Voicemeeter), everything that touches

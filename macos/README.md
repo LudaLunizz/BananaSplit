@@ -44,6 +44,17 @@ BananaSplit opens in its own window, with a Dock icon and a menu bar while the w
 
 macOS has no per-app stream routing like PipeWire: pick a channel's cable as the output (or microphone) in the app itself.
 
+## First steps: Discord or OBS hears your microphone
+
+This is the short path; the mixer itself (strips, buses, EQ, gate, recorder, scenes) is explained in the [Linux manual](../linux/README.md#using-it), and works the same here.
+
+1. Install a virtual cable ([Virtual cables](#virtual-cables) below: BlackHole is free, `brew install blackhole-2ch blackhole-16ch blackhole-64ch` gives three), and start BananaSplit. Allow the microphone when macOS asks. Without a cable the mixer still runs, but apps cannot send sound into it.
+2. Strip 1 takes your default microphone, and the system out B2 plays on your default output. Open a channel's menu to change what it listens to or plays on.
+3. To send an app through a strip, pick that strip's cable as the app's **output** device (in the app itself: macOS has no per-app routing here). A channel's menu names the cable it was given.
+4. Choose where each strip goes with the **V1 V2 V3 B1 B2** chips on the strip. **B1** is the one meant for streaming: the mix everything sent to B1 adds up to.
+5. In Discord or OBS, pick the cable B1 plays into (B1's menu names it) as the **microphone**.
+6. Speak, and watch the B1 meter move. If an app has no sound, check that the cable is switched on in the channel's menu and that macOS did not make the new cable your default device ([Default devices](#virtual-cables)).
+
 ## Virtual cables
 
 A virtual cable is an audio device that exists only in software: what an app plays into it comes out of its input. On a strip it is an output device for apps (a game or Discord plays into it, and its sound has a strip of its own); on a bus it is a microphone (Discord, Zoom or OBS record it, and hear that bus's mix).
