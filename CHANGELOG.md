@@ -9,6 +9,14 @@ The text of each release is the "What's new" note of that release, kept in
 tag could not be found. Each release's files, checksums and signature are on
 the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
+## [2.9.14] - 2026-11-26
+
+* **VBAN: the incoming streams and the port need the token too** (#230): `op=vbanin`, `op=vbanport`, and the v1 paths `/vban/in/...` and `/vban/port` are protected like `vban` and `vbanout`, since a stream from `any` sender opens audio from the network into a strip. The page, the deck and MIDI work as before; a script that sets them now sends the token ([docs/api.md](../docs/api.md#the-token)).
+* **The update test source is for test builds only** (#230): `BANANASPLIT_UPDATE_SOURCE` and `BANANASPLIT_UPDATE_KEY` are read only by builds made with `--features test-update-source` (CI builds the binaries it tests that way). A release build always asks GitHub and trusts the release keys, whatever the environment says.
+* **A bug that panics in every cycle no longer floods the log** (#230): after 100 panicking audio cycles in a row, Linux and Windows play silence and try one cycle in 1000 again (macOS already did something like it), so the panic message is printed about once every 3 seconds instead of 375 times a second, and the sound comes back by itself if the cause goes away.
+* **Smaller fixes** (#230): a config or scene file that cannot be written (a full disk) leaves no `.tmp` file, and is synced before it replaces the old one; `vban::proto::ParseError` is a `std::error::Error`; macOS: a MIDI source that is listed but refuses the connection no longer adds a leftover connection every 2 seconds; the licence fields of the crates and the Flatpak metadata name the AGPL-3.0 and BSD-3-Clause parts (the flashbang code and RNNoise).
+* **Documentation** (#231): the API reference no longer says v1 covers the recorder's settings and scene saving (it lists what only `/api/cmd` does), the Linux manual gets a command-line table, the environment variables and a section on the bus limiter, the Windows and macOS READMEs get a first-steps walk-through, the README names the newer tools and links the PDF manual that every release carries, and `ARCHITECTURE.md` says that `core/` is internal.
+
 ## [2.9.13] - 2026-11-26
 
 * **macOS: the audio starts while the microphone question is open** (#223): on the first start, before macOS has asked whether BananaSplit may use the microphone, the devices start in the background and the status line says *Waiting for microphone permission*; the window no longer waits on the system prompt. A device that fails to start is tried again after 1, 2, 4 … up to 30 s.
