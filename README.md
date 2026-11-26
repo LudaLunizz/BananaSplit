@@ -39,7 +39,7 @@
 
 ## Why BananaSplit
 
-As of November 2026, Linux has several good tools in this space. [PulseMeeter](https://github.com/theRealCarneiro/pulsemeeter) is a Voicemeeter-inspired routing mixer on PulseAudio or PipeWire. [PipeWeaver](https://github.com/pipeweaver/pipeweaver) builds virtual sources and matrix mixes on PipeWire, aimed at streaming. [EasyEffects](https://github.com/wwmm/easyeffects) puts chains of effects (many of them plugins) on the input and output of PipeWire apps. On Windows, [Voicemeeter](https://vb-audio.com/Voicemeeter/) is the long-standing virtual mixer this project takes its layout from. Each of them may suit you better; check what they offer today.
+As of November 2026, Linux has several good tools in this space. [PulseMeeter](https://github.com/theRealCarneiro/pulsemeeter) is a Voicemeeter-inspired routing mixer on PulseAudio or PipeWire. [PipeWeaver](https://github.com/pipeweaver/pipeweaver) builds virtual sources and matrix mixes on PipeWire, aimed at streaming. [EasyEffects](https://github.com/wwmm/easyeffects) puts chains of effects (many of them plugins) on the input and output of PipeWire apps. On Windows, [Voicemeeter](https://vb-audio.com/Voicemeeter/) is the long-standing virtual mixer this project takes its layout from. Newer Rust projects such as [Weir](https://github.com/Mourty/Weir) and [sink](https://github.com/NC1107/sink) do similar things on PipeWire, and on Windows and macOS Elgato's [Wave Link](https://www.elgato.com/us/en/s/wave-link) 3 is a free mixer that hosts VST3 and AU plugins and needs no Elgato hardware (BananaSplit hosts no plugins). On macOS, Rogue Amoeba's [Loopback](https://rogueamoeba.com/loopback/) and [SoundSource](https://rogueamoeba.com/soundsource/) are paid, and [BlackHole](https://github.com/ExistentialAudio/BlackHole) is a free virtual device with no mixer of its own. Each of them may suit you better; check what they offer today.
 
 What BananaSplit offers is one Voicemeeter Banana-style mixer, with the same strips, buses and window on Linux, Windows and macOS:
 
@@ -140,7 +140,7 @@ Runtime dependencies:
 
 Closing the window keeps the mixer running in the tray. Quit it from the tray icon or the window menu.
 
-The full Linux manual covering configuration, latency tuning, VBAN and the recorder lives in [`linux/README.md`](linux/README.md).
+The full Linux manual covering configuration, latency tuning, VBAN and the recorder lives in [`linux/README.md`](linux/README.md). Every release also carries the manual as a PDF (`BananaSplit-Manual-<version>.pdf`) among its files on the [releases page](https://github.com/LudaLunizz/BananaSplit/releases/latest).
 
 ### Control it from other programs
 

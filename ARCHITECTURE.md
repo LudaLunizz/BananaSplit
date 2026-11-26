@@ -29,7 +29,10 @@ them. For what the program does, read the [README](README.md); for the HTTP API,
 
 - **`core/`** is everything that touches audio samples or persistent state. It is
   plain Rust with no dependencies and no calls into the operating system beyond
-  `std`, so all of it is unit-tested without an audio device.
+  `std`, so all of it is unit-tested without an audio device. It is internal to
+  BananaSplit, not a library for others: it is never published (`publish =
+  false`), has no stability promise, and a few functions panic on an index out of
+  range (each says so under `# Panics`).
 - **`linux/`, `windows/`, `macos/`** are the three apps. Each adds the audio
   backend for its system (JACK/PipeWire, WASAPI, Core Audio), the virtual cables,
   the window and the downloading and installing half of the updater. Each
@@ -103,9 +106,12 @@ integration tests (`tests/`).
   missing (JACK, GTK/WebKit and ALSA on Linux).
 - **Every public item has a doc comment** (`missing_docs` is a warning in `core`,
   and CI runs clippy with `-D warnings`).
-- **Errors are values you can match.** `ConfigError`, `SceneError`,
-  `ReleaseError` and `IoError` print the same text a user sees and can be told
-  apart by code.
+- **Errors are values you can match, where that has been done.** `ConfigError`,
+  `SceneError`, `ReleaseError`, `IoError` and the two `ParseError`s print the
+  same text a user sees and can be told apart by code. Older public functions,
+  mostly in the recorder, player, config and VBAN code, still return
+  `Result<_, String>`; `core/src/error.rs` turns the typed errors into those
+  strings where they meet.
 - **The config parser is strict**: an unknown key or a bad value is an error with a
   line number (`unknown key "x" in [global]`), not a silent default. An older version refuses a file a newer one
   wrote when it uses a key the older one does not know.

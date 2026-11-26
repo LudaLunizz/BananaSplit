@@ -20,6 +20,17 @@ Extract the release zip, put `bananasplit.exe` in a folder of your own (your Des
 - **Settings are saved** when you quit, every two minutes, and when you log off, restart or shut down Windows. `taskkill /im bananasplit.exe` (without `/f`) also quits cleanly.
 - **No WebView2?** BananaSplit opens the mixer in your web browser instead and offers Microsoft's download page for the WebView2 Runtime.
 
+## First steps: Discord or OBS hears your microphone
+
+This is the short path; the mixer itself (strips, buses, EQ, gate, recorder, scenes) is explained in the [Linux manual](../linux/README.md#using-it), and works the same here.
+
+1. Install a cable driver ([Virtual cables](#virtual-cables) below: Splitter, or VB-Audio's CABLE), restart Windows if the installer says so, and start BananaSplit. Without a driver the mixer still runs, but apps cannot send sound into it.
+2. Strip 1 takes your default microphone, and the system out B2 plays on your default output. Open a channel's menu to change what it listens to or plays on.
+3. To send an app through a strip, set the app's output device to that strip's cable (Windows Settings ▸ System ▸ Sound ▸ Volume mixer, or the app's own setting). With Splitter, strip 2's cable is `Splitter 2`; a channel's menu always names its cable.
+4. Choose where each strip goes with the **V1 V2 V3 B1 B2** chips on the strip. **B1** is the one meant for streaming: the mix everything sent to B1 adds up to.
+5. In Discord or OBS, pick B1's cable as the **microphone**: with Splitter `Splitter B1`; with VB-Audio, the `CABLE Output` of the pair B1 was given (B1's menu says which).
+6. Speak, and watch the B1 meter move. If an app has no sound, check that the cable is switched on in the channel's menu and that Windows did not make the new cable your default device ([Default devices](#virtual-cables)).
+
 ## Latency and buffers
 
 How the Windows app moves audio, from `windows/src/win/wasapi.rs` and `core/src/ring.rs`:

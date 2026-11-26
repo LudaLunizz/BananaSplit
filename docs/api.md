@@ -16,7 +16,8 @@ is named next to it. There are two ways to change things:
 * **`POST /api/cmd`** is the form-encoded API the page and the touch deck are written against. It is
   kept for them, and so for scripts that already use it, but it **gets no new ops**: everything new
   comes to API v1 only. There is no promise that it never changes; a change is named in the release
-  notes.
+  notes. No date is set for retiring it (the page and the deck still use it), and none for how long
+  v1 stays once a v2 exists; both would be written here.
 
 Both end in the same code: every change v1 makes is one of the commands of `/api/cmd`, so the two
 cannot disagree.
@@ -85,7 +86,9 @@ At every start BananaSplit makes a new random token (256 bits from the system's 
 writes it to `bananasplit/<JACK client name>.token`, next to the port note and with the same name
 (so `BananaSplit.token` for the default client), readable by your user only (mode 0600 on Linux and
 macOS, from the moment it exists; on Windows in your own `%LOCALAPPDATA%`). It is removed when
-BananaSplit quits. The file holds the token (64 hex digits) and a newline.
+BananaSplit quits. The file holds the token (64 hex digits) and a newline. If the system has no
+random source, BananaSplit prints a warning and runs with no token: every protected operation is
+then refused until it is restarted, and the mixer controls keep working.
 
 | System | Token file |
 |---|---|
@@ -166,9 +169,15 @@ Anything else under a known method is a 404; other methods are 405 (`Allow: GET,
 
 ## `POST /api/cmd`: the commands
 
-Kept for the page and the touch deck; it gets no new ops (new features go to [API v1](#api-v1), which
-covers everything below that a script would change: levels, routing, EQ bands, gate and compressor,
-VBAN, the player, the recorder and scenes).
+Kept for the page and the touch deck; it gets no new ops (new features go to [API v1](#api-v1)).
+v1 covers what a script usually changes: levels, routing, the EQ bands, gate and compressor, the hum
+remover and the noise suppressor, VBAN, the player, recording on and off, and recalling a scene.
+These ops have **no v1 path**, so a script that needs them uses this API: `recset` (the recorder's
+mode, format, bitrate and folder), `name`, `scene` with `act=save` or `act=delete`, `eqreset` and
+`dynreset`, `cable`, `dev`, `devdefault`, `devpattern`, `devnone` and `stream` (what a channel is
+connected to), `openfolder`, `deck`, `source`, `theme`, `look`, `zoom`, `listen`, `closetray`,
+`autostart`, `autoupdate`, `update`, `install`, `show`, `save`, `reconnect`, `quit`, and the MIDI
+setup (`midiport`, `midi`, `midibind`, `midiunbind`).
 
 The body is a form (`application/x-www-form-urlencoded`: `op=gain&ch=2&v=-3.5`; `+` and `%xx` as
 usual, UTF-8). `op` says what to do, the other fields say with what. Fields may come in any order.
@@ -432,7 +441,10 @@ What each kind of value takes:
 | `text` | text | `set` |
 
 What is not a value has no path: resetting the EQ bands or the gate and compressor settings
-(`op=eqreset`, `op=dynreset`) and opening the recorder's folder are done on `/api/cmd`, by the page.
+(`op=eqreset`, `op=dynreset`), opening the recorder's folder, and the rest of the list under
+[`POST /api/cmd`](#post-apicmd-the-commands) (channel names, the recorder's mode, format, bitrate and
+folder, scenes saved and deleted, the devices and cables, the window's settings, updates, quitting)
+are done on `/api/cmd`.
 
 **MIDI.** A binding's target is a path whose `midi` is true in `/api/v1/paths`: every flag, and
 every number that fades. Text, choices, the VBAN numbers and `/player/position_s` cannot be bound

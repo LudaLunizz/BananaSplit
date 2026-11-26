@@ -252,6 +252,26 @@ It closes again 4 dB below the threshold, so a level right at the threshold does
 * Switching either one on or off, and moving the make-up gain, glides over 10 ms; every other change acts through the attack and release, so nothing clicks.
 * The window's editor shows how far each one turns the strip down right now. The strip's meter shows the level after them (and after the EQ and fader); while the strip is muted, the grey meter shows what comes in.
 
+## Bus limiter
+
+Every bus ends in a brickwall limiter, after its EQ, gain, fader and balance and before its meter, its
+sends to other buses, its device or cable, the recorder and VBAN. Whatever the fader says, nothing
+leaves the bus louder than the limit; it is the safety for a bus that goes to a stream, a recording or
+someone's headphones, where one loud moment is worse than a slightly squashed one.
+
+* **Setting it:** the yellow-edged **LIM box** on a bus meter (drag it up and down, or scroll over the
+  meter; the top of the meter is *off*), or `limit_db` in a `[bus.X]` section (-40 to +12 dBFS; +12 or
+  `off` is off, and is not written to the file), or `op=limit` / `/buses/{bus}/limit_db` in the API.
+  Hold Ctrl while dragging to move all five limiters together. Scenes leave the limit alone.
+* **What it does:** a peak lowers the gain at once (no attack time, no look-ahead), so the ceiling is
+  never passed; it holds a peak for 5 ms and lets go over about 80 ms, so bass and steady tones are not
+  chopped up wave by wave. Left and right share one gain. Lowering the limit acts at once; raising it
+  glides over one cycle.
+* **Off costs nothing:** at +12 the signal passes bit for bit and nothing is computed. Switched on, it
+  adds no latency. The LIM box and the fader's line brighten while it is limiting.
+* **What it is not:** a loudness meter or a compressor. If it works all the time, lower the fader
+  (or use the [compressor](#gate-and-compressor) on the strips) instead of leaning on the limiter.
+
 ## VBAN (network audio, Voicemeeter compatible)
 
 VBAN is VB-Audio's protocol for sending audio over a network as UDP packets. BananaSplit implements the VBAN audio protocol (specification revision 13), so it can exchange audio with Voicemeeter on a Windows PC, with VB-Audio's VBAN apps, and with other BananaSplit machines.
@@ -274,6 +294,44 @@ VBAN audio is not encrypted or authenticated, in Voicemeeter or here. BananaSpli
 ## MIDI controllers
 
 **MENU ▸ MIDI controllers…** binds the faders, knobs and buttons of a hardware MIDI controller to the mixer: any fader, gain, pan, mute, solo, route, EQ, gate, compressor, limiter, record link, the recording itself, or loading a scene. On Linux BananaSplit reads the controller through the ALSA sequencer (`libasound`, loaded when MIDI starts, like libjack), so PipeWire's and JACK's MIDI ports show up too. The bindings are kept in `~/.config/bananasplit/midi.json`. The full guide (control syntax, modes, learning, pickup, LEDs and motor faders, the file format) is [`docs/midi.md`](../docs/midi.md).
+
+## Command line and environment
+
+`bananasplit --help` prints the same. Without options it runs the terminal view.
+
+| Option | What it does |
+| --- | --- |
+| `-c`, `--config FILE` | Use this config file (default `$XDG_CONFIG_HOME/bananasplit/bananasplit.ini`) |
+| `--gui` | The mixer as a desktop app: a window and a tray icon, the page on `http://127.0.0.1:8790` (this computer only). If it is already running, this brings its window up |
+| `--hidden` | With `--gui`: start in the tray, without a window (what *Start with the system* uses). On Windows and macOS `--hidden` means the same as `--no-open` |
+| `--no-open` | With `--gui`: no window and no tray icon; open the address yourself |
+| `--gui-port PORT` | The port for `--gui` (default 8790) |
+| `--headless` | No UI; run until SIGINT or SIGTERM (for a systemd service) |
+| `--no-cables` | Do not make the PipeWire virtual cables this time (the config is not changed) |
+| `--list-ports` | Show the JACK port names `connect =` can use, with a ready-made line for each device. Windows and macOS call this `--list-devices` |
+| `--cleanup` | Remove virtual cables left behind by a BananaSplit that was killed (refused while one runs) |
+| `--low-latency [off]` | Install PipeWire settings for 128-frame periods and apply them now; `off` undoes it |
+| `--install`, `--uninstall` | Copy BananaSplit to `~/.local/bin` and add it to the app menu, or remove that again |
+| `--update` | Look for a new version on GitHub and install it |
+| `--quit` | Quit the BananaSplit GUI that is running |
+| `--print-default-config` | Print the default config and exit |
+| `-h`, `--help`, `-V`, `--version` | The help, and the version |
+
+The mode options (`--list-ports`, `--cleanup`, `--low-latency`, `--install`, `--uninstall`, `--update`,
+`--quit`) cannot be combined with each other or with `--gui`, `--headless` and `--no-cables`, and
+`--gui` and `--headless` cannot be combined either (for a service with a GUI use `--gui --no-open`).
+`--status` and `--tap-test` exist on macOS only.
+
+**Environment variables.** Few settings come from the environment; the rest is the config file.
+
+| Variable | What it does |
+| --- | --- |
+| `BANANASPLIT_PIPEWIRE_LIBJACK` | The path of the `libjack.so.0` to load, when the system's one is JACK2's and PipeWire's sits in a private folder (BananaSplit finds PipeWire's by itself when the system's libjack finds no server) |
+| `BANANASPLIT_PAGE_TOKEN` | Set by BananaSplit for its own window process, which gets the [API token](../docs/api.md#the-token) this way instead of on its command line. Not for you to set |
+| `BANANASPLIT_WAIT_PID` | Set by BananaSplit for the copy it restarts after an update: the process id of the old one, which it waits for. Not for you to set |
+| `BANANASPLIT_UPDATE_SOURCE`, `BANANASPLIT_UPDATE_KEY`, `BANANASPLIT_UPDATE_DELAY` | For the update tests: a stand-in for GitHub on this computer, its key, and the seconds before the first automatic check. The first two are read only by builds made with `--features test-update-source`; a release build ignores them |
+
+The usual ones are read as well: `XDG_CONFIG_HOME`, `XDG_RUNTIME_DIR` (where the port note and the token go) and `HOME`.
 
 ## Configuration: `~/.config/bananasplit/bananasplit.ini`
 
@@ -557,6 +615,7 @@ The changes in each version, newest first.
 * **The update test source is for test builds only** (#230): `BANANASPLIT_UPDATE_SOURCE` and `BANANASPLIT_UPDATE_KEY` are read only by builds made with `--features test-update-source` (CI builds the binaries it tests that way). A release build always asks GitHub and trusts the release keys, whatever the environment says.
 * **A bug that panics in every cycle no longer floods the log** (#230): after 100 panicking audio cycles in a row, Linux and Windows play silence and try one cycle in 1000 again (macOS already did something like it), so the panic message is printed about once every 3 seconds instead of 375 times a second, and the sound comes back by itself if the cause goes away.
 * **Smaller fixes** (#230): a config or scene file that cannot be written (a full disk) leaves no `.tmp` file, and is synced before it replaces the old one; `vban::proto::ParseError` is a `std::error::Error`; macOS: a MIDI source that is listed but refuses the connection no longer adds a leftover connection every 2 seconds; the licence fields of the crates and the Flatpak metadata name the AGPL-3.0 and BSD-3-Clause parts (the flashbang code and RNNoise).
+* **Documentation** (#231): the API reference no longer says v1 covers the recorder's settings and scene saving (it lists what only `/api/cmd` does), the Linux manual gets a command-line table, the environment variables and a section on the bus limiter, the Windows and macOS READMEs get a first-steps walk-through, the README names the newer tools and links the PDF manual that every release carries, and `ARCHITECTURE.md` says that `core/` is internal.
 
 ### What's new in 2.9.13
 
