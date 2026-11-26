@@ -93,7 +93,7 @@ try:
                        ('op=vban&v=0', 'VBAN off'), ('op=vbanport&v=6981', 'VBAN listens on UDP port 6981'), ('op=pause', 'paused'), ('op=stop', 'stopped'),
                        ('op=save', 'saving'), ('op=reconnect', 'reconnecting'), ('op=scene&name=Live&act=save', 'scene "Live" saved'),
                        ('op=scene&name=Live&act=delete', 'scene "Live" deleted'), ('op=name&ch=0&v=Voice', 'ok'), ('op=zoom&v=1.25', 'ok'), ('op=theme&v=light', 'ok')]:
-        code, b = cmd(body, T if body.startswith('op=vban&') else None); check((code, b) == (200, want), f'{body} -> 200 {want!r} (got {code} {b!r})')
+        code, b = cmd(body, T if body.startswith('op=vban') else None); check((code, b) == (200, want), f'{body} -> 200 {want!r} (got {code} {b!r})')
     time.sleep(0.2)
     st2 = json.loads(req('GET', '/api/state')[1])
     check(st2['ch'][0]['gain'] == -6.0 and st2['ch'][3]['mute'] is True and st2['ch'][0]['name'] == 'Voice', 'the commands changed the state')
@@ -107,7 +107,7 @@ try:
     h, b = req('GET', '/api/state', host='evil.example'); check(h.startswith('HTTP/1.1 403') and b == 'wrong Host', '403 wrong Host')
     h, b = req('POST', '/api/cmd', 'op=mute&ch=0&v=1'); check(h.startswith('HTTP/1.1 403') and b == 'forbidden', '403 without X-BananaSplit')
     # --- the protected operations: refused without the token (saying where it is), done with it
-    for body in ['op=quit', 'op=rec&v=1', 'op=vban&v=1', 'op=openfolder', 'op=recset&folder=/tmp']:
+    for body in ['op=quit', 'op=rec&v=1', 'op=vban&v=1', 'op=vbanport&v=6981', 'op=vbanin&slot=0&from=any', 'op=openfolder', 'op=recset&folder=/tmp']:
         code, b = cmd(body); check(code == 403 and 'X-BananaSplit-Token' in b and tokfile in b, f'{body} without the token -> 403 (got {code} {b!r})')
         code, b = cmd(body, {'X-BananaSplit-Token': '0' * 64}); check(code == 403, f'{body} with a wrong token -> 403 (got {code})')
     code, b = cmd('op=recset&format=wav32f'); check(code == 200, f'recset without a folder needs no token (got {code} {b!r})')
@@ -155,8 +155,10 @@ try:
     code, r = v1('{"cmd":"set","path":"/strips/1/comp/ratio","value":4}')
     check((code, r.get('value')) == (200, 4.0), f'v1 compressor ratio (got {r})')
     code, r = v1('{"cmd":"set","path":"/vban/in/1/name","value":"Desk"}')
+    check(code == 403 and 'X-BananaSplit-Token' in r['error'], f'v1 VBAN name without the token -> 403 (got {code} {r})')
+    code, r = v1('{"cmd":"set","path":"/vban/in/1/name","value":"Desk"}', hdr=T)
     check((code, r.get('value')) == (200, 'Desk'), f'v1 VBAN name (got {r})')
-    code, r = v1('{"cmd":"fade","path":"/vban/port","to":7000,"ms":100}')
+    code, r = v1('{"cmd":"fade","path":"/vban/port","to":7000,"ms":100}', hdr=T)
     check(code == 400 and 'does not fade' in r['error'], f'v1 port does not fade (got {r})')
     code, r = v1('', '/api/v1/player/stop'); check(code == 200 and r['value'] == 'stopped', f'v1 player/stop (got {r})')
     time.sleep(0.3)  # the state is published by the main loop, a few times a second

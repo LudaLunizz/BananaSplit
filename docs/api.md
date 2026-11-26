@@ -104,13 +104,13 @@ page). Everything else works without it.
 
 | API | What |
 |---|---|
-| `POST /api/cmd` | `quit`, `update` (every `a`), `install`, `autoupdate`, `autostart`, `openfolder`, `deck`, `source`, `rec`, `recset` with a `folder`, `vban`, `vbanout`; on Windows and macOS `cables` with `a` = `page`, `splitter`, `sound` or `midi` |
-| API v1 paths | `/recorder/recording`, `/vban/on`, `/vban/out/<n>/...` (every setting of an outgoing stream) |
+| `POST /api/cmd` | `quit`, `update` (every `a`), `install`, `autoupdate`, `autostart`, `openfolder`, `deck`, `source`, `rec`, `recset` with a `folder`, `vban`, `vbanport`, `vbanin`, `vbanout`; on Windows and macOS `cables` with `a` = `page`, `splitter`, `sound` or `midi` |
+| API v1 paths | `/recorder/recording` and everything under `/vban/`: `on`, `port`, `in/<n>/...` and `out/<n>/...` (every setting of an incoming or outgoing stream) |
 | API v1 shortcuts | `POST /api/v1/recorder/start`, `POST /api/v1/recorder/stop` |
 
 Not protected: every other op and path (levels, mutes, solo, routing and sends, record arming
 (`link`, `/strips/<n>/record`), EQ, gate, compressor, limiter, channel names, the recorder's mode,
-format and bitrate, incoming VBAN streams and the VBAN port, the player, scenes, the channel menus,
+format and bitrate, the player, scenes, the channel menus,
 theme and window settings, MIDI) and every `GET`.
 
 **Who has it.** The window BananaSplit opens, a browser it opens instead, and the touch deck opened
@@ -296,7 +296,7 @@ times a second while there is something to show). It is one JSON object:
 | `client` | The JACK client name (Linux: the mixer's name in the audio graph). |
 | `sr`, `bs` | Sample rate (Hz) and buffer size (frames). |
 | `period`, `rtt` | One buffer's length and the round-trip latency, in ms. `measured`: `rtt` was measured, not estimated from the buffer. |
-| `cpu` | Audio load, percent. `xruns`: dropouts since start. `oversize`: cycles of more than 16384 frames, which are silenced instead of processed. `panics` (*new*): audio cycles in which the mixer hit a bug (a Rust panic) and played silence instead of stopping. |
+| `cpu` | Audio load, percent. `xruns`: dropouts since start. `oversize`: cycles of more than 16384 frames, which are silenced instead of processed. `panics`: audio cycles in which the mixer hit a bug (a Rust panic) and played silence instead of stopping. Anything above 0 is a bug worth a report, with what you were doing and the message BananaSplit printed (in the terminal, or in the log of the service). After 100 panicking cycles in a row the mixer plays silence and tries one cycle in 1000 again until one goes through; the skipped cycles are not counted. |
 | `cables` | How many virtual cables are in use. `devRev` goes up when what a channel menu lists changes. |
 | `status` | The status line (text). `anySolo`: a strip is soloed. |
 | `ch` | The 11 channels, below. |

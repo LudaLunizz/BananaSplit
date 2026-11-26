@@ -298,6 +298,18 @@ impl Shared {
     }
 }
 
+/// Panicking cycles in a row after which [`guard_cycle`] backs off.
+pub const PANIC_RUN: u32 = 100;
+/// While it backs off, [`guard_cycle`] tries one cycle in this many again.
+pub const PANIC_PROBE: u32 = 1000;
+
+thread_local! {
+    /// Panicking cycles in a row on this thread (a cycle that goes through
+    /// sets it to 0); while it backs off, the cycles it has skipped on top.
+    /// A `const` cell with no destructor: reading it allocates nothing.
+    static PANIC_RUN_NOW: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
 /// Run one audio cycle so that a panic in it does not end the audio thread
 /// (or, in a JACK callback, abort the whole process): `true` if `cycle`
 /// returned, `false` if it panicked. Then `panics` has gone up by one and the
@@ -307,6 +319,13 @@ impl Shared {
 /// On the normal path this is one `catch_unwind`: no allocation, no lock. The
 /// panic path allocates (the panic message, its payload, the panic hook's
 /// output), which is accepted for a cycle that is already lost.
+///
+/// A bug that panics in every cycle would print its message from the audio
+/// thread hundreds of times a second. So after [`PANIC_RUN`] panicking cycles
+/// in a row on a thread the guard backs off: it returns `false` without
+/// running `cycle` (the caller writes silence as usual; `panics` does not
+/// count these skipped cycles) and tries one cycle in [`PANIC_PROBE`] again.
+/// The first cycle that goes through ends the back-off.
 ///
 /// What is assumed about the state a panic leaves behind: the engine and its
 /// taps hold plain numbers, buffers and single-producer rings whose indexes
@@ -318,13 +337,24 @@ impl Shared {
 /// same state instead of rebuilding it (`AssertUnwindSafe`).
 #[inline]
 pub fn guard_cycle(panics: &AtomicU32, cycle: impl FnOnce()) -> bool {
+    let run = PANIC_RUN_NOW.with(|r| r.get());
+    if run >= PANIC_RUN && !(run - PANIC_RUN).is_multiple_of(PANIC_PROBE) {
+        // backing off: this cycle is skipped (silence), not tried
+        PANIC_RUN_NOW.with(|r| r.set(run + 1));
+        return false;
+    }
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(cycle)) {
-        Ok(()) => true,
+        Ok(()) => {
+            PANIC_RUN_NOW.with(|r| r.set(0));
+            true
+        }
         Err(payload) => {
             // Dropped here (freeing is no worse than the allocations the
             // panic already made); kept, a panic in every cycle would leak.
             drop(payload);
             panics.fetch_add(1, Relaxed);
+            // a failed try while backing off starts the wait again
+            PANIC_RUN_NOW.with(|r| r.set(if run >= PANIC_RUN { PANIC_RUN + 1 } else { run + 1 }));
             false
         }
     }
@@ -1216,6 +1246,41 @@ mod tests {
         rig.run(N, |_, _, _| 0.0);
         rig.run(N, |_, _, _| 0.01);
         assert!(rig.bus(0, 0).iter().all(|&x| approx(x, 0.01 * db_to_gain(MAX_GAIN_DB))));
+    }
+
+    /// A bug that panics in every cycle: the first [`PANIC_RUN`] cycles run
+    /// (and panic), then only one cycle in [`PANIC_PROBE`] is tried, the rest
+    /// are skipped and not counted; the first cycle that goes through ends it.
+    #[test]
+    fn a_cycle_that_panics_every_time_is_backed_off_and_retried() {
+        /// `n` cycles that panic every time they run; how many of them ran.
+        fn always_panic(panics: &AtomicU32, n: u32) -> u32 {
+            let mut ran = 0;
+            for _ in 0..n {
+                let went_through = guard_cycle(panics, || {
+                    ran += 1;
+                    panic!("a bug in every cycle");
+                });
+                assert!(!went_through);
+            }
+            ran
+        }
+        let panics = AtomicU32::new(0);
+        assert!(guard_cycle(&panics, || {})); // this thread starts clean
+        assert_eq!(always_panic(&panics, PANIC_RUN), PANIC_RUN);
+        assert_eq!(panics.load(Relaxed), PANIC_RUN);
+        // the next cycle is the first try after the run; then PANIC_PROBE - 1 are skipped
+        assert_eq!(always_panic(&panics, 1), 1);
+        assert_eq!(always_panic(&panics, PANIC_PROBE - 1), 0);
+        assert_eq!(always_panic(&panics, 1), 1); // the next try
+        assert_eq!(panics.load(Relaxed), PANIC_RUN + 2);
+        // the cause goes away: the skipped cycles stay skipped, the next try goes through
+        for _ in 0..PANIC_PROBE - 1 {
+            assert!(!guard_cycle(&panics, || unreachable!("skipped while backing off")));
+        }
+        assert!(guard_cycle(&panics, || {}));
+        assert!(guard_cycle(&panics, || {})); // and it is normal again
+        assert_eq!(panics.load(Relaxed), PANIC_RUN + 2);
     }
 
     /// A cycle that panics half way: the guard catches it, counts it, the

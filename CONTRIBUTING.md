@@ -47,10 +47,14 @@ Run `cargo fmt` in **every** project you touched (CI checks all four, and
 
 ```sh
 cd linux
-cargo build --locked --release
+cargo build --locked --release --features test-update-source
 sh tests/e2e/run_e2e.sh          # the real binary against a mock JACK
 sh tests/window/run_window_test.sh   # the window and tray, with fakes
 ```
+
+The `test-update-source` feature lets the updater read `BANANASPLIT_UPDATE_SOURCE`
+and `BANANASPLIT_UPDATE_KEY` (a stand-in for GitHub on this computer), which the
+update tests need. Release builds are made without it and ignore both variables.
 
 The end-to-end test starts a real BananaSplit and uses the control port (8790):
 stop a running BananaSplit first, or run it in a sandbox. For the same reason

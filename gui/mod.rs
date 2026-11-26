@@ -765,7 +765,7 @@ fn vban_json(o: &mut String, st: &VbanStatus, c: &VbanConfig, sample_rate: u32, 
         let _ = write!(o, "{{\"on\":{},\"name\":", s.on);
         jstr(o, &s.name);
         o.push_str(",\"from\":");
-        jstr(o, &s.from.as_string());
+        jstr(o, &s.from.to_string());
         let _ = write!(
             o,
             ",\"strip\":{},\"buffer\":{},\"state\":\"{}\",\"text\":",
