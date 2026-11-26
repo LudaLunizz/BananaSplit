@@ -240,6 +240,8 @@ impl std::fmt::Display for ParseError {
     }
 }
 
+impl std::error::Error for ParseError {}
+
 /// Parse one datagram.
 ///
 /// A packet of another sub-protocol (serial, text, service) is not looked at

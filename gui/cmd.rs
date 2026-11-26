@@ -583,8 +583,10 @@ impl Cmd {
     /// Does it need the token (`token.rs`) when it comes over HTTP? The
     /// operations with effects outside the mixer: quitting, updates, starting
     /// at login, the menu entry, opening a folder, a browser or the system's
-    /// settings, recording (and where the files go), and sending audio over
-    /// the network (VBAN on or off, an outgoing stream). Mixer controls do not.
+    /// settings, recording (and where the files go), and everything that
+    /// opens or moves a network connection for audio (VBAN on or off, the
+    /// port it listens on, an incoming stream, an outgoing stream). Mixer
+    /// controls do not.
     /// (`docs/api.md` lists them; keep the two the same.)
     pub fn needs_token(&self) -> bool {
         match self {
@@ -598,6 +600,8 @@ impl Cmd {
             | Cmd::Source
             | Cmd::Rec { .. }
             | Cmd::Vban { .. }
+            | Cmd::VbanPort { .. }
+            | Cmd::VbanIn { .. }
             | Cmd::VbanOut { .. } => true,
             Cmd::RecSet { folder, .. } => folder.is_some(),
             // the "Virtual cables" window's buttons open pages and the system's settings
@@ -789,6 +793,10 @@ mod tests {
             "op=recset&mode=multi&folder=",
             "op=vban&v=1",
             "op=vban&v=0",
+            "op=vbanport&v=6981",
+            "op=vbanin&slot=0&from=any",
+            "op=vbanin&slot=0&on=1",
+            "op=vbanin&slot=2&name=Stream3",
             "op=vbanout&slot=0&to=192.168.1.9",
             "op=vbanout&slot=0&on=1",
             "op=vbanout&slot=1&src=2",
@@ -812,8 +820,6 @@ mod tests {
             "op=hum&ch=0&v=50",
             "op=denoise&ch=0&v=1",
             "op=dynset&ch=0&key=denoise_amount&v=80",
-            "op=vbanin&slot=0&on=1",
-            "op=vbanport&v=6980",
             "op=play",
             "op=pause",
             "op=stop",

@@ -3,7 +3,7 @@ name = "bananasplit"
 version = "2.9.13"
 edition = "2024"
 description = "6-strip, 5-bus low-latency virtual audio mixer for Linux (JACK / PipeWire) as a desktop app, with EQ, a recorder and player, scenes and Voicemeeter-compatible VBAN"
-license = "GPL-3.0-or-later"
+license = "GPL-3.0-or-later AND AGPL-3.0-only AND BSD-3-Clause"
 rust-version = "1.88"
 publish = false
 
@@ -11,6 +11,12 @@ publish = false
 # so the same binary works with JACK2 and with PipeWire's libjack.
 [dependencies]
 bananasplit-core = { path = "../core" }
+
+# Tests only: the updater reads BANANASPLIT_UPDATE_SOURCE and
+# BANANASPLIT_UPDATE_KEY (see core). CI builds the binaries it tests with it;
+# release builds never do.
+[features]
+test-update-source = ["bananasplit-core/test-update-source"]
 
 [lib]
 name = "bananasplit"

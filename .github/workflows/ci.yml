@@ -143,7 +143,7 @@ jobs:
           workspaces: linux
 
       - name: Build
-        run: cargo build --locked --release
+        run: cargo build --locked --release --features test-update-source
 
       - name: Unit tests
         run: cargo test --locked
@@ -219,7 +219,7 @@ jobs:
           node-version: 22
 
       - name: Build
-        run: cargo build --locked --release
+        run: cargo build --locked --release --features test-update-source
 
       - name: Install Playwright
         run: |
@@ -303,7 +303,7 @@ jobs:
       - name: Build
         env:
           RUSTFLAGS: -C target-feature=+crt-static
-        run: cargo build --locked --release --target x86_64-pc-windows-msvc
+        run: cargo build --locked --release --target x86_64-pc-windows-msvc --features test-update-source
 
       - name: Unit tests
         run: cargo test --locked

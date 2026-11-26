@@ -66,6 +66,18 @@ pub enum FromAddr {
     Ip(Ipv4Addr),
 }
 
+/// The setting as text: empty, `any` or the dotted IPv4 address.
+/// [`FromAddr::parse`] reads it back.
+impl std::fmt::Display for FromAddr {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            FromAddr::Unset => Ok(()),
+            FromAddr::Any => f.write_str("any"),
+            FromAddr::Ip(ip) => ip.fmt(f),
+        }
+    }
+}
+
 impl FromAddr {
     /// Read a sender setting from text.
     ///
@@ -85,16 +97,6 @@ impl FromAddr {
             v.parse()
                 .map(FromAddr::Ip)
                 .map_err(|_| format!("expected the sender's IPv4 address (like 192.168.1.20) or any, got {v:?}"))
-        }
-    }
-
-    /// The setting as text: empty, `any` or the dotted IPv4 address.
-    /// [`FromAddr::parse`] reads it back.
-    pub fn as_string(&self) -> String {
-        match self {
-            FromAddr::Unset => String::new(),
-            FromAddr::Any => "any".into(),
-            FromAddr::Ip(ip) => ip.to_string(),
         }
     }
 
@@ -800,9 +802,9 @@ fn rx_thread(inner: &Inner) {
                         .clone()
                         .or_else(|| cfg.shadowed_by(k).map(|j| format!("in{} receives this stream", j + 1)))
                         .or_else(|| {
-                            seen.iter().find(|x| x.name.eq_ignore_ascii_case(&c.name)).map(|x| {
-                                format!("\"{}\" arrives from {}, not from {}", x.name, x.from.ip(), c.from.as_string())
-                            })
+                            seen.iter()
+                                .find(|x| x.name.eq_ignore_ascii_case(&c.name))
+                                .map(|x| format!("\"{}\" arrives from {}, not from {}", x.name, x.from.ip(), c.from))
                         });
                     InStatus { state: InState::Waiting, error, ..InStatus::default() }
                 } else {
@@ -988,7 +990,7 @@ mod tests {
         assert_eq!(FromAddr::parse("192.168.1.20").unwrap(), FromAddr::Ip(Ipv4Addr::new(192, 168, 1, 20)));
         assert!(FromAddr::parse("192.168.1").is_err() && FromAddr::parse("pc.local").is_err());
         for f in [FromAddr::Unset, FromAddr::Any, FromAddr::Ip(Ipv4Addr::new(10, 0, 0, 1))] {
-            assert_eq!(FromAddr::parse(&f.as_string()).unwrap(), f);
+            assert_eq!(FromAddr::parse(&f.to_string()).unwrap(), f);
         }
         assert!(FromAddr::Any.accepts(Ipv4Addr::LOCALHOST) && !FromAddr::Unset.accepts(Ipv4Addr::LOCALHOST));
         assert_eq!(parse_to("192.168.1.255").unwrap(), Some(Ipv4Addr::new(192, 168, 1, 255)));

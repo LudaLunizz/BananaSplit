@@ -4,7 +4,7 @@ name = "bananasplit-core"
 version = "0.1.0"
 edition = "2024"
 description = "BananaSplit's mixer core, shared by the Linux, Windows and macOS apps: engine, EQ, dynamics, recorder, player, MP3, VBAN, scenes, config and the terminal view"
-license = "GPL-3.0-or-later"
+license = "GPL-3.0-or-later AND BSD-3-Clause"
 rust-version = "1.88"
 publish = false
 
@@ -12,6 +12,12 @@ publish = false
 # beyond std: everything here is unit-tested without an audio device.
 # (RNNoise, the noise suppressor, is copied in: src/rnnoise/, BSD-3-Clause.)
 [dependencies]
+
+# Tests only: lets the updater read BANANASPLIT_UPDATE_SOURCE and
+# BANANASPLIT_UPDATE_KEY (a stand-in for GitHub on this computer). Release
+# builds are made without it, so the environment cannot swap the release key.
+[features]
+test-update-source = []
 
 [lib]
 name = "bananasplit_core"

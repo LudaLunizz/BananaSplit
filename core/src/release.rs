@@ -18,8 +18,8 @@ pub const REPO: &str = "LudaLunizz/BananaSplit";
 /// The web page that lists all releases; used when a release gives no usable
 /// page link of its own.
 pub const RELEASES_PAGE: &str = "https://github.com/LudaLunizz/BananaSplit/releases";
-/// Tests only: `http://127.0.0.1:PORT`, a stand-in for GitHub (see
-/// [`Source::from_env`]).
+/// Tests only (unit tests and builds with the `test-update-source` feature):
+/// `http://127.0.0.1:PORT`, a stand-in for GitHub (see [`Source::from_env`]).
 pub const SOURCE_ENV: &str = "BANANASPLIT_UPDATE_SOURCE";
 /// Automatic updates leave a release alone this long after it is published:
 /// a broken release can be withdrawn before it reaches everyone.
@@ -73,8 +73,18 @@ impl Source {
     /// GitHub, unless a test points [`SOURCE_ENV`] at a server on this
     /// computer (`http://127.0.0.1:PORT` or `http://localhost:PORT`, nothing
     /// else is accepted), with its own key ([`KEY_ENV`]) if one is given.
+    ///
+    /// The environment is read only in unit tests and in builds made with the
+    /// `test-update-source` feature. A release build always gives GitHub and
+    /// the release keys, whatever the environment says: whoever controls a
+    /// program's environment must not be able to swap the key that decides
+    /// what the updater installs.
     pub fn from_env() -> Source {
-        std::env::var(SOURCE_ENV).ok().and_then(|b| Source::local(&b)).unwrap_or_else(Source::github)
+        #[cfg(any(test, feature = "test-update-source"))]
+        if let Some(src) = std::env::var(SOURCE_ENV).ok().and_then(|b| Source::local(&b)) {
+            return src;
+        }
+        Source::github()
     }
 
     /// The keys a release may be signed with: the release key, then the

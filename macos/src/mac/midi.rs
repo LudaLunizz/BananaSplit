@@ -292,7 +292,11 @@ impl Io for CoreMidi {
         // stays alive until the client is disposed.
         let st = unsafe { MIDIPortConnectSource(port, src, conn.cast()) };
         if st != 0 {
-            self.retired.push(conn); // never connected, but kept like the others
+            // SAFETY: CoreMIDI refused the connection, so it never saw `conn`
+            // as a refCon and no read callback can use it; nothing else has it.
+            // (Kept in `retired`, a source that is listed but refuses us would
+            // add one to it at every 2-second scan.)
+            drop(unsafe { Box::from_raw(conn) });
             return Err(format!("cannot connect from {name:?} (error {st})"));
         }
         self.source = Some((src, conn));

@@ -569,11 +569,12 @@ impl Target {
     }
 
     /// Does changing it over HTTP need the token (`token.rs`)? Recording, and
-    /// sending audio over the network: VBAN on or off and every setting of an
-    /// outgoing stream (where it goes, what it sends). The rest are mixer
-    /// controls. (MIDI writes in this process and needs none.)
+    /// everything that opens or moves a network connection for audio: VBAN on
+    /// or off, the port it listens on, and every setting of an incoming or an
+    /// outgoing stream (who it comes from, where it goes, what it sends). The
+    /// rest are mixer controls. (MIDI writes in this process and needs none.)
     pub fn needs_token(&self) -> bool {
-        matches!(self, Target::Recording | Target::Vban(VbanParam::On | VbanParam::Out { .. }))
+        matches!(self, Target::Recording | Target::Vban(_))
     }
 
     /// A MIDI control can drive it: an on/off value, or a number that fades.
@@ -768,7 +769,7 @@ impl Target {
                 let s = &hub.vban.config().ins[slot];
                 match f {
                     InField::Name => Some(s.name.clone()),
-                    InField::From => Some(s.from.as_string()),
+                    InField::From => Some(s.from.to_string()),
                     _ => None,
                 }
             }
@@ -1767,12 +1768,22 @@ mod tests {
         assert_eq!(label(Target::parse("/player/sends/B2").unwrap(), &names), "Player: to B2");
     }
 
-    /// Recording and sending audio over the network need the token; every
-    /// other path (what the deck, a script or Companion moves) does not.
+    /// Recording and every VBAN setting need the token; every other path
+    /// (what the deck, a script or Companion moves) does not.
     #[test]
     fn which_paths_need_the_token() {
         let needs = |p: &str| Target::parse(p).unwrap().needs_token();
-        for p in ["/recorder/recording", "/vban/on", "/vban/out/1/on", "/vban/out/2/to", "/vban/out/8/port"] {
+        for p in [
+            "/recorder/recording",
+            "/vban/on",
+            "/vban/port",
+            "/vban/in/1/on",
+            "/vban/in/1/from",
+            "/vban/in/8/strip",
+            "/vban/out/1/on",
+            "/vban/out/2/to",
+            "/vban/out/8/port",
+        ] {
             assert!(needs(p), "{p}");
         }
         for f in ["name", "source", "format", "channels"] {
@@ -1783,22 +1794,15 @@ mod tests {
             "/strips/1/record",
             "/buses/B1/mute",
             "/strips/2/sends/V1",
-            "/vban/port",
-            "/vban/in/1/on",
-            "/vban/in/1/from",
             "/player/state",
             "/player/sends/B2",
         ] {
             assert!(!needs(p), "{p}");
         }
-        // every path is one or the other, and the list covers all of /vban/out
+        // every path is one or the other, and the list covers all of /vban
         for t in Target::all() {
             let p = t.path();
-            assert_eq!(
-                t.needs_token(),
-                p == "/recorder/recording" || p == "/vban/on" || p.starts_with("/vban/out/"),
-                "{p}"
-            );
+            assert_eq!(t.needs_token(), p == "/recorder/recording" || p.starts_with("/vban/"), "{p}");
         }
         // a command needs it when its path does; a scene recall never
         let c = |s: &str| cmd(s).unwrap().needs_token();
@@ -1806,6 +1810,8 @@ mod tests {
         assert!(c(r#"{"cmd":"toggle","path":"/vban/on"}"#));
         assert!(c(r#"{"cmd":"set","path":"/vban/out/1/to","value":"192.168.1.9"}"#));
         assert!(c(r#"{"cmd":"step","path":"/vban/out/1/port","by":1}"#));
+        assert!(c(r#"{"cmd":"set","path":"/vban/in/1/from","value":"any"}"#));
+        assert!(c(r#"{"cmd":"set","path":"/vban/port","value":6981}"#));
         assert!(!c(r#"{"cmd":"set","path":"/strips/1/gain_db","value":-3}"#));
         assert!(!c(r#"{"cmd":"recall","scene":"Live"}"#));
     }

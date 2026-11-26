@@ -1125,7 +1125,7 @@ impl Config {
             let _ = writeln!(o, "\n[vban.in{}]", i + 1);
             let _ = writeln!(o, "on = {}", s.on);
             let _ = writeln!(o, "name = {}", s.name);
-            let _ = writeln!(o, "from = {}", s.from.as_string());
+            let _ = writeln!(o, "from = {}", s.from);
             let _ = writeln!(o, "strip = {}", s.strip + 1);
             let _ = writeln!(o, "buffer_ms = {}", s.buffer_ms);
         }
@@ -1309,7 +1309,18 @@ pub fn write_replacing(path: &Path, text: &str) -> Result<(), IoError> {
     let mut tmp = target.clone().into_os_string();
     tmp.push(".tmp");
     let tmp = PathBuf::from(tmp);
-    std::fs::write(&tmp, text).map_err(|e| IoError::new(&tmp, e))?;
+    // Written and synced before the rename, so a power cut cannot leave the
+    // new name pointing at an empty file; a failed write (a full disk) leaves
+    // no `.tmp` file behind.
+    let written = (|| {
+        let mut f = std::fs::File::create(&tmp)?;
+        std::io::Write::write_all(&mut f, text.as_bytes())?;
+        f.sync_all()
+    })();
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(IoError::new(&tmp, e));
+    }
     if let Ok(m) = std::fs::metadata(&target) {
         let _ = std::fs::set_permissions(&tmp, m.permissions());
     }
@@ -1882,6 +1893,25 @@ mod tests {
         c2.strips[0].name = "Voice".into();
         c2.save(&path).unwrap();
         assert_eq!(Config::load_or_create(&path).unwrap(), c2);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A write that fails half way (here: /dev/full, "no space left") leaves
+    /// neither a `.tmp` file nor a changed target; a good write leaves none either.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_failed_write_leaves_no_temporary_file() {
+        let dir = std::env::temp_dir().join(format!("bananasplit-test-full-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("x.ini");
+        write_replacing(&path, "old\n").unwrap();
+        assert!(!dir.join("x.ini.tmp").exists());
+        // the temporary name is a link to /dev/full: opening works, writing does not
+        std::os::unix::fs::symlink("/dev/full", dir.join("x.ini.tmp")).unwrap();
+        assert!(write_replacing(&path, "new\n").is_err());
+        assert!(std::fs::symlink_metadata(dir.join("x.ini.tmp")).is_err(), "the .tmp file was left behind");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "old\n");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
