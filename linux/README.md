@@ -609,9 +609,9 @@ New in 2.6:
 
 The changes in each version, newest first.
 
-### Not released yet
+### What's new in 2.9.15
 
-* **Milky Way theme**: MENU ▸ Theme ▸ **Milky Way** puts the mixer over a slowly moving night sky with the Milky Way across it (drawn with WebGL2 at 30 frames a second); the panels are glass in light colours, in Dark and Light. The sky stands still while the window is hidden, during the flashbang and the black hole, with reduced motion, and on software rendering; without WebGL2 a painted sky is shown. Config `[gui] look = milkyway`, API `op=look&v=milkyway`. Classic and Console are unchanged.
+* **Milky Way theme** (#235): MENU ▸ Theme ▸ **Milky Way** puts the mixer over a slowly moving night sky with the Milky Way across it (drawn with WebGL2 at 30 frames a second); the panels are glass in light colours, in Dark and Light. The sky stands still while the window is hidden, during the flashbang and the black hole, with reduced motion, and on software rendering; without WebGL2 a painted sky is shown. Config `[gui] look = milkyway`, API `op=look&v=milkyway`. Classic and Console are unchanged.
 
 ### What's new in 2.9.14
 

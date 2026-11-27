@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.15" date="2026-11-27">
+      <description>
+        <p>A third theme, Milky Way: glass panels in light colours over a slowly moving night sky with the Milky Way, in Dark and Light. Classic and Console are unchanged.</p>
+      </description>
+    </release>
     <release version="2.9.14" date="2026-11-26">
       <description>
         <p>Review fixes: the VBAN port and incoming streams need the API token like the outgoing ones, release builds ignore the update test variables, a bug that panics in every audio cycle no longer floods the log, and a few small fixes. New docs: command line, environment variables, bus limiter, and first steps for Windows and macOS.</p>
