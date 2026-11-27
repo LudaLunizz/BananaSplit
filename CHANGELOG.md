@@ -9,6 +9,10 @@ The text of each release is the "What's new" note of that release, kept in
 tag could not be found. Each release's files, checksums and signature are on
 the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
+## [2.9.15] - 2026-11-27
+
+* **Milky Way theme** (#235): MENU ▸ Theme ▸ **Milky Way** puts the mixer over a slowly moving night sky with the Milky Way across it (drawn with WebGL2 at 30 frames a second); the panels are glass in light colours, in Dark and Light. The sky stands still while the window is hidden, during the flashbang and the black hole, with reduced motion, and on software rendering; without WebGL2 a painted sky is shown. Config `[gui] look = milkyway`, API `op=look&v=milkyway`. Classic and Console are unchanged.
+
 ## [2.9.14] - 2026-11-26
 
 * **VBAN: the incoming streams and the port need the token too** (#230): `op=vbanin`, `op=vbanport`, and the v1 paths `/vban/in/...` and `/vban/port` are protected like `vban` and `vbanout`, since a stream from `any` sender opens audio from the network into a strip. The page, the deck and MIDI work as before; a script that sets them now sends the token ([docs/api.md](../docs/api.md#the-token)).
