@@ -609,6 +609,11 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### Not released yet
+
+* **Lighter on the GPU**: the window shows the levels at most 20 times a second (BananaSplit still sends 30; the page keeps the newest) and does not draw a frame again when nothing changed. The Milky Way sky is drawn 12 times a second at the screen's own resolution (was 30 at 1.5×) and its clouds every half second; a meteor still runs at 30. On this PC's 7" screen the sky looks the same.
+* The Release badge in the README shows the version again (shields.io timed out going through all releases for `sort=semver`).
+
 ### What's new in 2.9.15
 
 * **Milky Way theme** (#235): MENU ▸ Theme ▸ **Milky Way** puts the mixer over a slowly moving night sky with the Milky Way across it (drawn with WebGL2 at 30 frames a second); the panels are glass in light colours, in Dark and Light. The sky stands still while the window is hidden, during the flashbang and the black hole, with reduced motion, and on software rendering; without WebGL2 a painted sky is shown. Config `[gui] look = milkyway`, API `op=look&v=milkyway`. Classic and Console are unchanged.

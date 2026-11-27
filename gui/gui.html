@@ -3031,7 +3031,11 @@ void main() {
 }
 #endif`;
 const sky = (() => {
-  const FPS = 30, CLOUD_STEP = 0.2, MAX_DPR = 1.5;
+  // Light on the GPU: the sky moves over minutes, so 12 frames a second at
+  // the screen's own pixels (not more) look the same as 30; only a meteor
+  // (up to 1.1 s at the start of each 9 s of the shader's clock) gets 30.
+  // The clouds, the costliest part, are drawn again every half second.
+  const FPS = 12, METEOR_FPS = 30, METEOR_T = 9, METEOR_LEN = 1.15, CLOUD_STEP = 0.5, MAX_DPR = 1;
   const cv = document.getElementById("sky");
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   let gl = null, R = null, failed = false, soft = false;
@@ -3133,7 +3137,8 @@ const sky = (() => {
     lastNow = now;
     if (fxBusy()) return;
     t += dt / 1000;
-    if (now - lastDraw < 1000 / FPS - 4) return;
+    const fps = (t % 3600) % METEOR_T < METEOR_LEN ? METEOR_FPS : FPS;
+    if (now - lastDraw < 1000 / fps - 4) return;
     lastDraw = now;
     draw();
   }
@@ -4552,7 +4557,7 @@ function connect() {
     // In the tray (window hidden) or minimized: keep only the newest frame
     // ... or while the black hole plays (#203): only the newest is shown after it
     if (document.hidden || fxFreeze) { hiddenFrame = ev.data; return; }
-    showFrame(ev.data);
+    queueFrame(ev.data);
   };
   // The browser tries again by itself when BananaSplit is not there, but
   // not after an answer other than the stream ("too many windows open"):
@@ -4563,6 +4568,28 @@ function connect() {
   };
 }
 let hiddenFrame = null;
+// Light on the GPU: BananaSplit sends 30 frames a second; the page shows at
+// most 20 (the newest one, so nothing is lost), and a frame equal to the one
+// shown before is not drawn again (peaks and clip lamps still time out:
+// at least every half second the page is drawn anyway).
+const UI_MS = 50, SAME_MS = 500;
+let pendingFrame = null, frameTimer = 0, shownAt = -Infinity, shownData = "";
+function queueFrame(data) {
+  pendingFrame = data;
+  if (frameTimer) return;
+  const wait = shownAt + UI_MS - performance.now();
+  if (wait <= 0) flushFrame(); else frameTimer = setTimeout(flushFrame, wait);
+}
+function flushFrame() {
+  frameTimer = 0;
+  const d = pendingFrame;
+  pendingFrame = null;
+  if (d === null || document.hidden || fxFreeze) { if (d !== null) hiddenFrame = d; return; }
+  const now = performance.now();
+  if (d === shownData && now - shownAt < SAME_MS) return;
+  shownAt = now; shownData = d;
+  showFrame(d);
+}
 function showFrame(data) {
   let S;
   try { S = JSON.parse(data); } catch (e) { return; }
