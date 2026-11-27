@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.17" date="2026-11-27">
+      <description>
+        <p>Milky Way theme: a pause button for the moving sky, and the sky pauses by itself while the graphics card is 60% busy or more (switch off in the menu).</p>
+      </description>
+    </release>
     <release version="2.9.16" date="2026-11-27">
       <description>
         <p>Lighter on the graphics card: the window draws the levels at most 20 times a second and skips frames that did not change; the Milky Way sky is drawn 12 times a second at the screen's own resolution.</p>
