@@ -9,6 +9,10 @@ The text of each release is the "What's new" note of that release, kept in
 tag could not be found. Each release's files, checksums and signature are on
 the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
+## [2.9.17] - 2026-11-27
+
+* **Pause the Milky Way sky** (#248): in the Milky Way look a pause button sits left of VBAN; it stops the sky (the picture stays) and turns into a play button that lets it move on from there. The sky also pauses by itself while the graphics card is busy: 60 % or more over 5 seconds pauses it for at least 5 minutes, then until the card is at most 40 % busy again; play moves it at once and keeps that pause away for 5 minutes. MENU ▸ **Auto-pause the sky at 60% GPU** turns that off (config `[gui] sky_autopause = false`, API `op=skyauto`; the button is `op=skypause`; the state gets a `sky` part). The load is read from amdgpu on Linux; other graphics cards and Windows and macOS do not report one, so there the sky pauses only with the button.
+
 ## [2.9.16] - 2026-11-27
 
 * **Lighter on the GPU** (#243): the window shows the levels at most 20 times a second (BananaSplit still sends 30; the page keeps the newest) and does not draw a frame again when nothing changed. The Milky Way sky is drawn 12 times a second at the screen's own resolution (was 30 at 1.5×) and its clouds every half second; a meteor still runs at 30. On this PC's 7" screen the sky looks the same.
