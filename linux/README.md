@@ -609,10 +609,10 @@ New in 2.6:
 
 The changes in each version, newest first.
 
-### Not released yet
+### What's new in 2.9.16
 
-* **Lighter on the GPU**: the window shows the levels at most 20 times a second (BananaSplit still sends 30; the page keeps the newest) and does not draw a frame again when nothing changed. The Milky Way sky is drawn 12 times a second at the screen's own resolution (was 30 at 1.5×) and its clouds every half second; a meteor still runs at 30. On this PC's 7" screen the sky looks the same.
-* The Release badge in the README shows the version again (shields.io timed out going through all releases for `sort=semver`).
+* **Lighter on the GPU** (#243): the window shows the levels at most 20 times a second (BananaSplit still sends 30; the page keeps the newest) and does not draw a frame again when nothing changed. The Milky Way sky is drawn 12 times a second at the screen's own resolution (was 30 at 1.5×) and its clouds every half second; a meteor still runs at 30. On this PC's 7" screen the sky looks the same.
+* The Release badge in the README (#244) shows the version again (shields.io timed out going through all releases for `sort=semver`).
 
 ### What's new in 2.9.15
 

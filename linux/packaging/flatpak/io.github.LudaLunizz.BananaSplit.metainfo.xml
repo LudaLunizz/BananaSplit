@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.16" date="2026-11-27">
+      <description>
+        <p>Lighter on the graphics card: the window draws the levels at most 20 times a second and skips frames that did not change; the Milky Way sky is drawn 12 times a second at the screen's own resolution.</p>
+      </description>
+    </release>
     <release version="2.9.15" date="2026-11-27">
       <description>
         <p>A third theme, Milky Way: glass panels in light colours over a slowly moving night sky with the Milky Way, in Dark and Light. Classic and Console are unchanged.</p>
