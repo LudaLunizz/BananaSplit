@@ -55,7 +55,7 @@ TAKES = [{'key': f'2026-11-1{d}_{t}', 'n': i + 1, 'when': f'2026-11-1{d} {t.repl
           'secs': secs, 'sr': 48000, 'fmt': 'MP3 320 kbit/s', 'bytes': int(secs * 40000)}
          for i, (d, t, secs) in enumerate([(2, '20-15-02', 1740.0), (3, '21-02-40', 3310.0), (4, '19-48-11', 2285.0)])]
 SHOW = {'theme': 'dark', 'rec_on': False}
-# LOOK=console (environment): the pictures in that look instead of Classic
+# LOOK=milkyway or LOOK=console (environment): the pictures in that look instead of Classic (the repo uses milkyway)
 LOOK = os.environ.get('LOOK', 'classic')
 NAMES = [('Mic', 'Yeti Stereo Microphone Analog Stereo', 'Yeti Stereo Microphone'), ('Discord', 'Discord', 'Discord'),
          ('Desktop', 'system', 'system'), ('Game', 'Game', 'Game'), ('Music', 'Strawberry', 'Strawberry'), ('Aux', 'Firefox', 'Firefox'),
