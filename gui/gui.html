@@ -1201,6 +1201,95 @@ html:not([data-platform]) [data-only]:not([data-only~="linux"]) { display: none 
 .tc { order: -1; flex: none; margin-top: 0; padding-right: 84px; }
 .session.card { background: none; border: 0; border-left: 1px solid var(--panel-edge); border-radius: 0; }
 </style>
+<style data-look="milkyway" data-base="classic" media="not all">
+/* Milky Way: Classic's layout, its pieces turned into glass in light colours,
+   over a slowly moving night sky (`sky` in the script below draws it on a
+   canvas behind the page). Dark = smoky glass with pastel colours, Light =
+   milky glass with deep ones; the sky stays a night sky in both.
+   No backdrop-filter: blurring a moving picture means painting it again on
+   every frame. The glass is a see-through fill, which costs nothing. */
+:root {
+  --bg: #04060f;
+  --panel: rgba(20, 24, 54, .58); --panel-edge: rgba(200, 210, 255, .16);
+  --card: rgba(22, 27, 60, .50); --card-edge: rgba(200, 210, 255, .17);
+  --sunk: rgba(3, 5, 16, .55); --raised: rgba(225, 230, 255, .09); --raised-edge: rgba(215, 222, 255, .22);
+  --row: rgba(225, 230, 255, .06); --chip: rgba(225, 230, 255, .08);
+  --off: rgba(200, 210, 255, .14); --wave-dim: rgba(170, 190, 255, .38);
+  --knob: #262c55; --knob-ring: rgba(205, 214, 255, .45); --tick: rgba(205, 214, 255, .30); --slot-line: rgba(205, 214, 255, .22);
+  --cap: #f6f4ff; --cap-edge: #b9b6dc;
+  --text: #f1f3ff; --muted: #b3bbe0; --dim: #707aa8;
+  --green: #93f2c8; --teal: #a6e4ff; --purple: #dcbcff; --blue: #adc9ff; --amber: #ffd99c; --red: #ff9fb0;
+  --sel: #93f2c8; --focus: #b8c8ff; --overlay: rgba(3, 4, 12, .6);
+  --seg-muted: rgba(200, 206, 235, .38); --limit: #ffe58a; --listen: #9cc0ff; --streamed: #ffe08a;
+  --pop: rgba(17, 20, 44, .95);       /* menus and dialogs sit over text: nearly solid */
+  --glass-hi: rgba(255, 255, 255, .07); /* the light along a pane's top */
+  --on-acc: #0b1015;                  /* text on a lit button */
+  --logo: linear-gradient(90deg, #d9c4ff, #a6e4ff 55%, #ffd99c);
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --panel: rgba(238, 241, 255, .82); --panel-edge: rgba(255, 255, 255, .6);
+  --card: rgba(243, 245, 255, .78); --card-edge: rgba(255, 255, 255, .62);
+  --sunk: rgba(205, 212, 240, .75); --raised: rgba(255, 255, 255, .62); --raised-edge: rgba(110, 120, 175, .32);
+  --row: rgba(255, 255, 255, .45); --chip: rgba(255, 255, 255, .55);
+  --off: rgba(110, 120, 170, .22); --wave-dim: rgba(110, 125, 190, .45);
+  --knob: #f3f4ff; --knob-ring: #8f97c4; --tick: rgba(80, 90, 140, .40); --slot-line: rgba(80, 90, 140, .30);
+  --cap: #ffffff; --cap-edge: #8f97c4;
+  --text: #121731; --muted: #4a5379; --dim: #8e96ba;
+  --green: #128a5b; --teal: #1673a6; --purple: #7b44c4; --blue: #2d61c6; --amber: #a26900; --red: #c92c48;
+  --sel: #128a5b; --focus: #3557e0; --overlay: rgba(10, 12, 30, .42);
+  --seg-muted: #9aa1c2; --limit: #8a7200; --listen: #2a62d6; --streamed: #a38200;
+  --pop: rgba(244, 246, 255, .97); --glass-hi: rgba(255, 255, 255, .4);
+  --on-acc: #ffffff;
+  --logo: linear-gradient(90deg, #6a3fc0, #1673a6 55%, #b0610a);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    --panel: rgba(238, 241, 255, .82); --panel-edge: rgba(255, 255, 255, .6);
+    --card: rgba(243, 245, 255, .78); --card-edge: rgba(255, 255, 255, .62);
+    --sunk: rgba(205, 212, 240, .75); --raised: rgba(255, 255, 255, .62); --raised-edge: rgba(110, 120, 175, .32);
+    --row: rgba(255, 255, 255, .45); --chip: rgba(255, 255, 255, .55);
+    --off: rgba(110, 120, 170, .22); --wave-dim: rgba(110, 125, 190, .45);
+    --knob: #f3f4ff; --knob-ring: #8f97c4; --tick: rgba(80, 90, 140, .40); --slot-line: rgba(80, 90, 140, .30);
+    --cap: #ffffff; --cap-edge: #8f97c4;
+    --text: #121731; --muted: #4a5379; --dim: #8e96ba;
+    --green: #128a5b; --teal: #1673a6; --purple: #7b44c4; --blue: #2d61c6; --amber: #a26900; --red: #c92c48;
+    --sel: #128a5b; --focus: #3557e0; --overlay: rgba(10, 12, 30, .42);
+    --seg-muted: #9aa1c2; --limit: #8a7200; --listen: #2a62d6; --streamed: #a38200;
+    --pop: rgba(244, 246, 255, .97); --glass-hi: rgba(255, 255, 255, .4);
+    --on-acc: #ffffff;
+    --logo: linear-gradient(90deg, #6a3fc0, #1673a6 55%, #b0610a);
+    color-scheme: light;
+  }
+}
+/* the sky shows through: only <html> keeps a colour (under the canvas) */
+body { background: transparent; }
+/* the panes: a light along the top edge, a soft shadow under them */
+.top, .bottom, .card, .strip { background-image: linear-gradient(180deg, var(--glass-hi), transparent 46%); }
+.top, .bottom, .card { box-shadow: 0 12px 34px rgba(0, 0, 0, .26); }
+/* the group titles sit straight on the night sky: light in both modes */
+.group > h2, .group > h2 span { color: #d5dbf7; text-shadow: 0 1px 3px rgba(0, 0, 0, .6); }
+.brand .logo { background: var(--logo); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.menu, .cmenu, dialog, #overlay div { background: var(--pop); }
+/* lit buttons: dark text on the pastels, white on Light's deep colours */
+.pill[aria-pressed="true"], .rt.a[aria-pressed="true"], .rt.b[aria-pressed="true"], .rt.in[aria-pressed="true"],
+.segs button[aria-pressed="true"], .switch[aria-pressed="true"], .tiny[aria-pressed="true"] { color: var(--on-acc); }
+.segs button[aria-pressed="true"] { background: var(--purple); }
+.eqgraph .h text { fill: var(--on-acc); }
+.knob { background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--knob) 80%, #fff), var(--knob)); }
+</style>
+<!-- The Milky Way look's sky (`sky` in the script below). The canvas sits
+     behind the page and is only there in that look. -->
+<style id="sky-css">
+#sky { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: -1; pointer-events: none; display: block; }
+#sky[hidden] { display: none; }
+/* no WebGL2 here: a painted sky instead of the shader */
+html.sky-none[data-look="milkyway"] {
+  background: radial-gradient(ellipse 70% 22% at 62% 46%, rgba(255, 214, 160, .22), transparent 70%),
+    radial-gradient(ellipse 90% 30% at 50% 50%, rgba(110, 120, 220, .20), transparent 75%), #04060f;
+}
+</style>
 <!-- The flashbang of the Light switch (see the credit above `flashbang` in the
      script below). Its three rules are Silvertree2010's, from ApolloOffice,
      AGPL-3.0; the filter on `.fbg` and the stacking are unchanged. -->
@@ -1225,8 +1314,11 @@ html.bh-on body { will-change: transform, opacity; }
 </style>
 <script>
 function useLook(l) {
-  if (!document.querySelector('style[data-look="' + l + '"]')) l = "classic";
-  document.querySelectorAll("style[data-look]").forEach(function (s) { s.media = s.dataset.look === l ? "all" : "not all"; });
+  var own = document.querySelector('style[data-look="' + l + '"]');
+  if (!own) { l = "classic"; own = document.querySelector('style[data-look="classic"]'); }
+  // a look with data-base is drawn over that look's sheet (Milky Way: over Classic)
+  var base = own.dataset.base || "";
+  document.querySelectorAll("style[data-look]").forEach(function (s) { s.media = s.dataset.look === l || s.dataset.look === base ? "all" : "not all"; });
   if (l === "classic") delete document.documentElement.dataset.look; else document.documentElement.dataset.look = l;
   return l;
 }
@@ -1234,6 +1326,7 @@ useLook(document.documentElement.dataset.look || "classic");
 </script>
 </head>
 <body>
+<canvas id="sky" hidden aria-hidden="true"></canvas>
 <div id="eggbox" hidden><img id="eggimg" alt=""></div>
 <div id="app">
 <header class="top">
@@ -1258,7 +1351,7 @@ useLook(document.documentElement.dataset.look || "classic");
         <button class="mi" role="menuitem" data-op="deck"><span class="chk"></span>Open the touch deck</button>
         <button class="mi" role="menuitem" data-op="source"><span class="chk"></span>Source and credits…</button>
         <div class="msep"></div>
-        <div class="mrow caps">Theme <span class="segs" id="lookseg"><button data-look-v="classic">Classic</button><button data-look-v="console">Console</button></span></div>
+        <div class="mrow caps">Theme <span class="segs" id="lookseg"><button data-look-v="classic">Classic</button><button data-look-v="console">Console</button><button data-look-v="milkyway">Milky Way</button></span></div>
         <div class="mrow caps">Mode <span class="segs" id="themeseg"><button data-theme-v="dark">Dark</button><button data-theme-v="light">Light</button><button data-theme-v="auto">Auto</button></span></div>
         <div class="mrow caps">Zoom <span class="segs"><button id="zoomout" aria-label="Smaller">−</button><button id="zoomval" aria-label="Normal size">100%</button><button id="zoomin" aria-label="Larger">+</button></span></div>
         <div class="msep"></div>
@@ -2794,10 +2887,283 @@ document.querySelectorAll("[data-theme-v]").forEach((b) => b.addEventListener("c
   themeFxPending = true;
   (toLight ? flashbang : blackhole)(() => { themeFxPending = false; applyTheme(themeWant); });
 }));
+// ---- the Milky Way --------------------------------------------------------------
+// Our own: the backdrop of the Milky Way look, the sky shader of our
+// Planner app ported to WebGL2. Two passes, as there: the soft clouds (the costly
+// part, 21 noise lookups a pixel) go into a texture at half size five times a
+// second; every frame only the stars are drawn over that texture, which is
+// moved to follow the sky's slow pan and roll. 30 frames a second is plenty for
+// a drift of a few pixels a second. Nothing is drawn while the window is
+// hidden, while the flashbang or the black hole plays (the page then moves as
+// one picture, #203); with reduced motion, or on a
+// software renderer, the sky is one still picture (drawn again on a resize).
+// No WebGL2 at all: a painted gradient (`sky-none`).
+const SKY_VERT = `#version 300 es
+void main() {
+    vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}`;
+const SKY_FRAG = `
+precision highp float;
+uniform vec2 u_res;
+uniform float u_t;
+uniform vec4 u_ph;
+out vec4 o_col;
+float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float vn(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float fbm(vec2 p) { float a = 0.5, s = 0.0; mat2 m = mat2(1.6, 1.2, -1.2, 1.6); for (int i = 0; i < 5; i++) { s += a * vn(p); p = m * p; a *= 0.5; } return s; }
+float fbm3(vec2 p) { float a = 0.5, s = 0.0; mat2 m = mat2(1.6, 1.2, -1.2, 1.6); for (int i = 0; i < 3; i++) { s += a * vn(p); p = m * p; a *= 0.5; } return s; }
+vec2 to_p(vec2 frag) { return frag / u_res.y - vec2(0.5 * u_res.x / u_res.y, 0.5); }
+void frame(vec4 ph, out mat2 R, out vec2 pan) {
+    pan = vec2(0.16 * sin(ph.x), 0.07 * sin(ph.y));
+    float roll = -0.50 + 0.06 * sin(ph.z);
+    R = mat2(cos(roll), sin(roll), -sin(roll), cos(roll));
+}
+void band_at(vec2 q, out float v, out float w, out float band) {
+    v = q.y + 0.05 * sin(q.x * 1.7 + 0.6);
+    float du = q.x - 0.28;
+    w = 0.115 + 0.10 * exp(-du * du / 0.10);
+    band = exp(-v * v / (w * w));
+}
+vec4 clouds(vec2 q, float flow_ph) {
+    float v, w, band;
+    band_at(q, v, w, band);
+    float du = q.x - 0.28;
+    float core = exp(-(du * du / 0.16 + v * v / 0.022));
+    vec2 flow = 0.10 * vec2(cos(flow_ph), sin(flow_ph));
+    float warp = fbm3(q * 2.1 + flow + 3.7);
+    float cloud = fbm(q * 3.4 + vec2(warp * 1.3, -warp * 0.9) + 11.0);
+    float lane = fbm(vec2(q.x * 2.6, v * 7.5) + warp * 1.6 + 41.0 - flow);
+    float dust = smoothstep(0.42, 0.70, lane) * exp(-v * v / (w * w * 0.34));
+    vec3 col = vec3(0.020, 0.030, 0.070) * fbm3(q * 1.2 + 80.0) * (0.4 + band);
+    vec3 arm = mix(vec3(0.30, 0.38, 0.78), vec3(0.62, 0.48, 0.80), cloud);
+    vec3 warm = vec3(1.00, 0.80, 0.56);
+    vec3 glow = arm * band * (0.10 + 0.55 * cloud * cloud * 2.0);
+    glow += warm * core * (0.35 + 0.75 * cloud);
+    float neb = smoothstep(0.60, 0.82, fbm(q * 5.2 + 131.0 + flow * 2.0));
+    glow += vec3(0.85, 0.25, 0.48) * neb * band * 0.30;
+    glow *= 1.25 * (1.0 - 0.88 * dust);
+    return vec4(col + glow, dust);
+}
+#ifdef PASS_CLOUD
+uniform vec2 u_tex;
+void main() {
+    vec2 p = to_p(gl_FragCoord.xy * (u_res / u_tex));
+    mat2 R; vec2 pan;
+    frame(u_ph, R, pan);
+    o_col = clouds(R * p + pan, u_ph.w);
+}
+#else
+vec3 stars(vec2 p, float scale, float dens, float seed, float big) {
+    p *= scale;
+    vec2 id = floor(p);
+    vec2 f = fract(p) - 0.5;
+    float n = h21(id + seed);
+    if (n > dens) return vec3(0.0);
+    vec2 off = vec2(h21(id + seed + 11.7), h21(id + seed + 23.9)) - 0.5;
+    float d = length(f - off * 0.6);
+    float mag = pow(h21(id + seed + 3.3), 5.0);
+    float r = mix(0.028, 0.062, mag) * big;
+    float tw = 0.72 + 0.28 * sin(u_t * (0.8 + 3.5 * h21(id + 9.1)) + 6.283 * h21(id + 5.5));
+    float core = exp(-d * d / (r * r));
+    float halo = mag * 0.22 * exp(-d * d / (r * r * 7.0));
+    vec3 tint = mix(vec3(1.0, 0.78, 0.58), vec3(0.72, 0.84, 1.0), h21(id + seed + 7.7));
+    tint = mix(vec3(1.0), tint, 0.75);
+    return tint * (core + halo) * (0.45 + 1.9 * mag) * tw;
+}
+float meteor(vec2 p, float asp) {
+    float T = 9.0;
+    float k = floor(u_t / T);
+    float lt = u_t - k * T;
+    if (h21(vec2(k, 3.1)) > 0.55 || lt > 1.1) return 0.0;
+    vec2 a = vec2((h21(vec2(k, 7.7)) - 0.5) * asp * 0.9, 0.12 + 0.34 * h21(vec2(k, 1.3)));
+    float ang = -0.45 - 0.5 * h21(vec2(k, 5.9));
+    vec2 dir = vec2(cos(ang), sin(ang));
+    if (h21(vec2(k, 2.2)) > 0.5) dir.x = -dir.x;
+    vec2 head = a + dir * lt * 0.55;
+    float len = 0.16;
+    vec2 pa = p - head;
+    float h = clamp(dot(pa, -dir) / len, 0.0, 1.0);
+    float d = length(pa + dir * h * len);
+    float fade = smoothstep(0.0, 0.12, lt) * smoothstep(1.1, 0.55, lt);
+    return exp(-d * d * 260000.0) * (1.0 - h) * (1.0 - h) * fade;
+}
+#ifdef PASS_COMPOSE
+uniform vec4 u_phc;
+uniform sampler2D u_cloud;
+#endif
+void main() {
+    vec2 frag = gl_FragCoord.xy;
+    float asp = u_res.x / u_res.y;
+    vec2 p = to_p(frag);
+    mat2 R; vec2 pan;
+    frame(u_ph, R, pan);
+    vec2 q = R * p + pan;
+    float v, w, band;
+    band_at(q, v, w, band);
+#ifdef PASS_COMPOSE
+    mat2 Rc; vec2 panc;
+    frame(u_phc, Rc, panc);
+    vec2 pc = transpose(Rc) * (q - panc);
+    vec4 cl = texture(u_cloud, (pc + vec2(0.5 * asp, 0.5)) * u_res.y / u_res);
+#else
+    vec4 cl = clouds(q, u_ph.w);
+#endif
+    float dust = cl.a;
+    vec3 col = mix(vec3(0.010, 0.014, 0.034), vec3(0.030, 0.020, 0.052), clamp(p.y + 0.5, 0.0, 1.0));
+    col += cl.rgb;
+    float thick = 1.0 - 0.75 * dust;
+    vec3 st = vec3(0.0);
+    st += stars(R * p + pan * 1.00, 26.0, 0.10 + 0.10 * band, 1.0, 1.25);
+    st += stars(R * p + pan * 0.85, 55.0, 0.16 + 0.22 * band, 31.0, 1.0) * 0.8;
+    st += stars(R * p + pan * 0.70, 110.0, 0.20 + 0.45 * band, 67.0, 1.0) * 0.55;
+    st += stars(q, 210.0, 0.75 * band, 97.0, 1.3) * 0.40 * vec3(1.0, 0.93, 0.85);
+    col += st * thick;
+    col += vec3(0.85, 0.93, 1.0) * meteor(p, asp) * 1.6;
+    col = 1.0 - exp(-col * 1.55);
+    col *= 1.0 - 0.38 * dot(p, p);
+    col += (h21(gl_FragCoord.xy) - 0.5) / 255.0;
+    o_col = vec4(max(col, 0.0), 1.0);
+}
+#endif`;
+const sky = (() => {
+  const FPS = 30, CLOUD_STEP = 0.2, MAX_DPR = 1.5;
+  const cv = document.getElementById("sky");
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  let gl = null, R = null, failed = false, soft = false;
+  let shown = false, raf = 0, lastNow = 0, lastDraw = -1e9, t = 0, cloudT = -1e9, phc = [0, 0, 0, 0];
+  // the slow phases (radians) at time s: pan x, pan y, roll, cloud flow (the Planner's periods)
+  const phases = (s) => [[210, 0], [290, 0.15], [380, 0], [170, 0]].map(([p, a]) => ((s / p + a) % 1) * 2 * Math.PI);
+  const moving = () => !reduced.matches && !soft;
+  // the flashbang or the black hole is playing: the page moves as one picture then
+  const fxBusy = () => fxFreeze || themeFxPending || !!document.querySelector(".fb, .bh");
+  function prog(define) {
+    const sh = (kind, src) => { const s = gl.createShader(kind); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+    const vs = sh(gl.VERTEX_SHADER, SKY_VERT), fs = sh(gl.FRAGMENT_SHADER, "#version 300 es\n" + define + SKY_FRAG);
+    const p = gl.createProgram();
+    gl.attachShader(p, vs); gl.attachShader(p, fs); gl.linkProgram(p);
+    const ok = gl.getProgramParameter(p, gl.LINK_STATUS);
+    if (!ok) console.warn("sky: " + (gl.getShaderInfoLog(fs) || gl.getProgramInfoLog(p)));
+    gl.deleteShader(vs); gl.deleteShader(fs);
+    if (!ok) { gl.deleteProgram(p); return null; }
+    const u = {};
+    for (const n of ["u_res", "u_t", "u_ph", "u_phc", "u_tex", "u_cloud"]) u[n] = gl.getUniformLocation(p, n);
+    return { p, u };
+  }
+  function build() {
+    gl = cv.getContext("webgl2", { alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: false, powerPreference: "low-power" });
+    if (!gl) return false;
+    const info = gl.getExtension("WEBGL_debug_renderer_info");
+    soft = /llvmpipe|softpipe|swiftshader|software/i.test(String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)));
+    const direct = prog("");
+    if (!direct) return false;
+    R = { direct, split: null, vao: gl.createVertexArray(), tw: 0, th: 0 };
+    // the cloud cache: half floats if this GPU renders to them (8 bits band in the dark), else 8 bits
+    const half = !!gl.getExtension("EXT_color_buffer_float") || !!gl.getExtension("EXT_color_buffer_half_float");
+    const cloud = prog("#define PASS_CLOUD\n"), compose = cloud && prog("#define PASS_COMPOSE\n");
+    if (cloud && compose) {
+      const tex = gl.createTexture(), fbo = gl.createFramebuffer();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+      const fmt = half ? [gl.RGBA16F, gl.HALF_FLOAT] : [gl.RGBA8, gl.UNSIGNED_BYTE];
+      gl.texImage2D(gl.TEXTURE_2D, 0, fmt[0], 4, 4, 0, gl.RGBA, fmt[1], null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+      const okFbo = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      if (okFbo) R.split = { cloud, compose, tex, fbo, fmt };
+      else { gl.deleteTexture(tex); gl.deleteFramebuffer(fbo); gl.deleteProgram(cloud.p); gl.deleteProgram(compose.p); }
+    }
+    return true;
+  }
+  function size() {
+    const d = Math.min(devicePixelRatio || 1, MAX_DPR);
+    const w = Math.max(1, Math.round(innerWidth * d)), h = Math.max(1, Math.round(innerHeight * d));
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; cloudT = -1e9; }
+  }
+  function set(pg, w, h, ph) {
+    gl.useProgram(pg.p);
+    gl.uniform2f(pg.u.u_res, w, h);
+    gl.uniform1f(pg.u.u_t, t % 3600);
+    gl.uniform4fv(pg.u.u_ph, ph);
+  }
+  function draw() {
+    if (!gl || gl.isContextLost()) return;
+    size();
+    const w = cv.width, h = cv.height, ph = phases(t);
+    gl.bindVertexArray(R.vao);
+    gl.disable(gl.BLEND);
+    const S = R.split;
+    if (!S) {
+      gl.viewport(0, 0, w, h);
+      set(R.direct, w, h, ph);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      return;
+    }
+    if (Math.abs(t - cloudT) >= CLOUD_STEP) {
+      const tw = Math.ceil(w / 2), th = Math.ceil(h / 2);
+      gl.bindTexture(gl.TEXTURE_2D, S.tex);
+      if (tw !== R.tw || th !== R.th) { gl.texImage2D(gl.TEXTURE_2D, 0, S.fmt[0], tw, th, 0, gl.RGBA, S.fmt[1], null); R.tw = tw; R.th = th; }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, S.fbo);
+      gl.viewport(0, 0, tw, th);
+      set(S.cloud, w, h, ph);
+      gl.uniform2f(S.cloud.u.u_tex, tw, th);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      cloudT = t; phc = ph;
+    }
+    gl.viewport(0, 0, w, h);
+    set(S.compose, w, h, ph);
+    gl.uniform4fv(S.compose.u.u_phc, phc);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, S.tex);
+    gl.uniform1i(S.compose.u.u_cloud, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  // The sky's clock runs only while it is drawn, so it goes on where it stopped.
+  function tick(now) {
+    raf = 0;
+    if (!shown || !moving() || document.hidden) return;
+    raf = requestAnimationFrame(tick);
+    const dt = Math.min(now - lastNow, 100);
+    lastNow = now;
+    if (fxBusy()) return;
+    t += dt / 1000;
+    if (now - lastDraw < 1000 / FPS - 4) return;
+    lastDraw = now;
+    draw();
+  }
+  function run() {
+    if (!shown || failed) return;
+    if (!raf && moving() && !document.hidden) { lastNow = performance.now(); raf = requestAnimationFrame(tick); }
+    if (!moving()) draw();
+  }
+  function show(on) {
+    if (on && !gl && !failed) {
+      try { failed = !build(); } catch (e) { failed = true; }
+      if (failed) { gl = null; document.documentElement.classList.add("sky-none"); }
+    }
+    shown = on && !failed;
+    cv.hidden = !shown;
+    if (shown) { draw(); run(); } else if (raf) { cancelAnimationFrame(raf); raf = 0; }
+  }
+  cv.addEventListener("webglcontextlost", (e) => { e.preventDefault(); if (raf) cancelAnimationFrame(raf); raf = 0; });
+  cv.addEventListener("webglcontextrestored", () => { gl = null; R = null; failed = false; show(shown); });
+  addEventListener("resize", () => { if (shown && !moving()) draw(); });
+  document.addEventListener("visibilitychange", run);
+  reduced.addEventListener("change", run);
+  return { show, resume: run };
+})();
+
 // The look (theme set): its own stylesheet, so sizes change: lay out again.
 function applyLook(l) {
   l = useLook(l);
   document.querySelectorAll("[data-look-v]").forEach((b) => setPressed(b, b.dataset.lookV === l));
+  sky.show(l === "milkyway");
   layout();
 }
 document.querySelectorAll("[data-look-v]").forEach((b) => b.addEventListener("click", (e) => {

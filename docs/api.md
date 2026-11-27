@@ -271,7 +271,7 @@ number.
 |---|---|---|---|
 | `scene` | `name` (1 to 40 letters, digits, spaces and ``- _ . , ( ) & + ' !``, not starting with a dot), `act` (`load`, `save`, `delete`) | | `scene "Live" saved` ... |
 | `theme` | `v` (`dark`, `light`, `auto`) | | `ok` |
-| `look` | `v` (`classic`, `console`) | From 2.9.1: the theme set: the page's whole look, each with its own dark and light (`theme`). | `ok` |
+| `look` | `v` (`classic`, `console`, from 2.9.15 `milkyway`) | From 2.9.1: the theme set: the page's whole look, each with its own dark and light (`theme`). | `ok` |
 | `zoom` | `v` (0.5 to 2.0) | | `ok` |
 | `listen` | `v` a device's client name (empty: none) | The output device you listen on (from 2.8.27): bus cards playing to it get a blue border. | `ok` |
 | `closetray` | `v` flag | "Closing the window keeps it running". | `ok` |
@@ -317,7 +317,7 @@ times a second while there is something to show). It is one JSON object:
 | `takes` | `rev` (goes up when the list changes), `count`, `newest` (key or `null`). The list itself is `GET /api/takes`. |
 | `disk` | `total` and `free` bytes where recordings go, and `low` (less than 1 GB free: the recorder stops and does not start; `rec.error` says why), or `null`. |
 | `scene`, `scenes` | The current scene's name (empty: none) and the saved scenes. |
-| `app` | `theme`, `look` (from 2.9.1: `classic` or `console`), `closeToTray`, `zoom`, `listen` (from 2.8.27: the device you listen on, `""` = none, `null` = not asked yet), `autostart`, `installed` (in the application menu), `window` (`app`: its own window, `browser`, `none`), `tray`, `platform` (from 2.8.23: `linux`, `windows` or `macos`) and, on Windows and macOS only, `welcome` (the first-start cables window is still to be shown). |
+| `app` | `theme`, `look` (from 2.9.1: `classic` or `console`; from 2.9.15 also `milkyway`), `closeToTray`, `zoom`, `listen` (from 2.8.27: the device you listen on, `""` = none, `null` = not asked yet), `autostart`, `installed` (in the application menu), `window` (`app`: its own window, `browser`, `none`), `tray`, `platform` (from 2.8.23: `linux`, `windows` or `macos`) and, on Windows and macOS only, `welcome` (the first-start cables window is still to be shown). |
 | `midi` | From 2.9.0, once MIDI runs: `available` (false: no MIDI on this system, `error` says why), `in`, `out` (the chosen ports, `""` = none), `inOpen`, `outOpen`, `ins`, `outs` (the ports there are now), `error` (`null` or why a port did not open), `last` (the last message received, as text), `lost` (messages dropped because they came in faster than they were read), `learn` (`null`, or `src`, `name` and the suggested `mode` of the control caught, each `null` until one is moved), `bindings` (each `src`, `name`, `target`, `label`, `mode`, `takeover`, `feedback`). |
 | `update` | `null` (no updater), or `auto`, `phase` (`idle`, `checking`, `current`, `available`, `downloading`, `prepared`, `installing`, `ready`, `failed`), `current`, `latest`, `installed` (versions, or `null`), `message`, `got`, `total` (bytes), `method` (`replace`, `package`, `manual`), `canInstall`, `checkedAgo` (seconds or `null`), `rev`. |
 

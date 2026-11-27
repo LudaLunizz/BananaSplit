@@ -344,30 +344,33 @@ pub enum Look {
     Classic,
     /// Neutral greys, a flat console; colour only for what a channel is and does.
     Console,
+    /// Glass panels in light colours over a moving Milky Way (from 2.9.15).
+    MilkyWay,
 }
 
 impl Look {
     /// Every look, in the order they are offered.
-    pub const ALL: [Look; 2] = [Look::Classic, Look::Console];
+    pub const ALL: [Look; 3] = [Look::Classic, Look::Console, Look::MilkyWay];
 
-    /// The word used in the config file: `classic` or `console`.
+    /// The word used in the config file: `classic`, `console` or `milkyway`.
     pub fn as_str(self) -> &'static str {
         match self {
             Look::Classic => "classic",
             Look::Console => "console",
+            Look::MilkyWay => "milkyway",
         }
     }
 
-    /// Read `classic` or `console` (any case, spaces around are ignored).
+    /// Read `classic`, `console` or `milkyway` (any case, spaces around are ignored).
     ///
     /// # Errors
-    /// A message when `v` is neither.
+    /// A message when `v` is none of those.
     pub fn parse(v: &str) -> Result<Look, String> {
         let v = v.trim().to_ascii_lowercase();
         Look::ALL
             .into_iter()
             .find(|l| l.as_str() == v)
-            .ok_or_else(|| format!("unknown look {v:?} (expected classic or console)"))
+            .ok_or_else(|| format!("unknown look {v:?} (expected classic, console or milkyway)"))
     }
 }
 
@@ -1524,6 +1527,11 @@ mod tests {
         let text = c.to_ini();
         assert_eq!(Config::parse(&text).unwrap(), c);
         assert!(text.contains("\n[gui]\ntheme = auto\nlook = console\nclose_to_tray = false\n"));
+        let mut m = c.clone();
+        m.gui.look = Look::MilkyWay;
+        assert!(m.to_ini().contains("\nlook = milkyway\n"));
+        assert_eq!(Config::parse(&m.to_ini()).unwrap(), m);
+        assert_eq!(Look::parse(" Milkyway ").unwrap(), Look::MilkyWay);
         assert!(!text.contains("auto_update"), "off (the default) is not written: an older BananaSplit reads the file");
         assert!(!text.contains("listen"), "not asked yet: not written");
         // the device the user listens on: kept as written, "" = none chosen
