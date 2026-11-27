@@ -106,6 +106,9 @@ pub use cmd::Form;
 mod winmsg;
 pub use winmsg::{FromWindow, ToWindow};
 
+// The Milky Way look's pause (by hand, or while the GPU is busy).
+mod sky;
+
 // The window process: Linux and Windows. macOS has its window in this process.
 #[cfg(not(target_os = "macos"))]
 mod window;
@@ -137,6 +140,8 @@ pub enum Request {
     Theme(Theme),
     Look(Look),
     CloseToTray(bool),
+    /// The Milky Way sky's automatic pause on or off (saved with the settings).
+    SkyAutopause(bool),
     Zoom(f32),
     /// The output device the user listens on ("" = none).
     Listen(String),
@@ -208,6 +213,9 @@ pub struct Hub {
     /// Index into Look::ALL.
     look: AtomicU8,
     zoom: AtomicU32,
+    /// The Milky Way sky's pause; `sky_auto`: its automatic pause is on.
+    sky: Mutex<sky::Governor>,
+    sky_auto: AtomicBool,
     pub autostart: AtomicBool,
     pub installed: AtomicBool,
     /// The first start without virtual cables (Windows, macOS): the page opens
@@ -280,6 +288,8 @@ impl Hub {
             theme: AtomicU8::new(0),
             look: AtomicU8::new(0),
             zoom: AtomicU32::new(1f32.to_bits()),
+            sky: Mutex::new(sky::Governor::default()),
+            sky_auto: AtomicBool::new(true),
             autostart: AtomicBool::new(false),
             installed: AtomicBool::new(false),
             cable_welcome: AtomicBool::new(false),
@@ -350,12 +360,14 @@ impl Hub {
 
     /// New state for every connected page (with MIDI's part, once it runs).
     pub fn publish(&self, mut json: String) {
-        if let Some(m) = self.midi.get()
-            && json.ends_with('}')
-        {
+        if json.ends_with('}') {
             json.pop();
-            json.push_str(if json.ends_with('{') { "\"midi\":" } else { ",\"midi\":" });
-            m.state_json(&mut json, &self.names());
+            if let Some(m) = self.midi.get() {
+                json.push_str(if json.ends_with('{') { "\"midi\":" } else { ",\"midi\":" });
+                m.state_json(&mut json, &self.names());
+            }
+            json.push_str(if json.ends_with('{') { "\"sky\":" } else { ",\"sky\":" });
+            self.sky_json(&mut json);
             json.push('}');
         }
         let mut st = lock(&self.state);
@@ -402,6 +414,27 @@ impl Hub {
         self.theme.store(THEMES.iter().position(|t| *t == g.theme).unwrap_or(0) as u8, SeqCst);
         self.look.store(Look::ALL.iter().position(|l| *l == g.look).unwrap_or(0) as u8, SeqCst);
         self.zoom.store(g.zoom.to_bits(), SeqCst);
+        self.sky_auto.store(g.sky_autopause, SeqCst);
+    }
+
+    /// The pause and play buttons of the Milky Way sky.
+    pub fn sky_pause(&self, on: bool) {
+        lock(&self.sky).set_paused(std::time::Instant::now(), on);
+    }
+
+    /// The state's `sky` part: the GPU is read (once a second at most) only
+    /// while the Milky Way sky is shown with its automatic pause on.
+    fn sky_json(&self, o: &mut String) {
+        let now = std::time::Instant::now();
+        let auto = self.sky_auto.load(SeqCst);
+        let shown = Look::ALL[self.look.load(SeqCst) as usize % Look::ALL.len()] == Look::MilkyWay;
+        let mut g = lock(&self.sky);
+        if !(auto && shown) {
+            g.release_busy();
+        } else if g.due(now) {
+            g.sample(now, sky::read_busy());
+        }
+        g.json(o, now, auto);
     }
 
     pub fn refresh_scenes(&self) {
@@ -2613,7 +2646,13 @@ mod tests {
 
         let (code, st) = send("GET", "/api/v1/state", "", "");
         assert_eq!(code, 200);
-        assert!(st.starts_with("{\"api\":1,\"rev\":") && st.ends_with(",\"x\":1}"), "{st}");
+        assert!(
+            st.starts_with("{\"api\":1,\"rev\":")
+                && st.ends_with(
+                    ",\"x\":1,\"sky\":{\"paused\":\"\",\"auto\":true,\"gpu\":null,\"left\":0,\"busyAt\":60}}"
+                ),
+            "{st}"
+        );
         let (_, paths) = send("GET", "/api/v1/paths", "", "");
         assert!(paths.contains(r#"{"path":"/strips/1/gain_db","label":"Strip 1: fader","kind":"number","min":-60,"max":12,"step":0.1,"unit":"dB","fade":true,"value":0.0,"midi":true}"#), "{paths}");
         assert!(
@@ -2788,7 +2827,11 @@ mod tests {
         let deck = get("/deck", "");
         assert!(deck.starts_with("HTTP/1.1 200") && deck.contains("Content-Security-Policy"));
         assert!(deck.contains("<title>BananaSplit Deck</title>"));
-        assert!(get("/api/state", "").ends_with("{\"x\":1}"));
+        // the Milky Way sky's part is added to every state (the look is Classic: the GPU is not read)
+        assert!(
+            get("/api/state", "")
+                .ends_with("{\"x\":1,\"sky\":{\"paused\":\"\",\"auto\":true,\"gpu\":null,\"left\":0,\"busyAt\":60}}")
+        );
         assert!(get("/nope", "").starts_with("HTTP/1.1 404"));
         let post = |body: &str, hdr: &str| -> String {
             let mut s = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
@@ -2806,6 +2849,15 @@ mod tests {
         assert!(!h.shared.strips[0].mute.load(Relaxed));
         assert!(post("op=mute&ch=0&v=1", "X-BananaSplit: 1\r\n").starts_with("HTTP/1.1 200"));
         assert!(h.shared.strips[0].mute.load(Relaxed));
+        // the sky's pause button needs no token and shows in the next state (the main loop publishes)
+        assert!(post("op=skypause&v=1", "X-BananaSplit: 1\r\n").starts_with("HTTP/1.1 200"));
+        h.publish("{\"x\":1}".into());
+        assert!(get("/api/state", "").contains("\"sky\":{\"paused\":\"manual\""));
+        assert!(post("op=skypause&v=0", "X-BananaSplit: 1\r\n").starts_with("HTTP/1.1 200"));
+        h.publish("{\"x\":1}".into());
+        assert!(get("/api/state", "").contains("\"sky\":{\"paused\":\"\""));
+        assert!(post("op=skyauto&v=0", "X-BananaSplit: 1\r\n").starts_with("HTTP/1.1 200"));
+        assert!(h.take_requests().contains(&Request::SkyAutopause(false)));
         // a refusal is the message as plain text, whichever step refused it ...
         let out = post("op=bogus", "X-BananaSplit: 1\r\n");
         let (head, body) = out.split_once("\r\n\r\n").unwrap();
@@ -2867,14 +2919,14 @@ mod tests {
         s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
         let mut got = String::new();
         let mut buf = [0u8; 1024];
-        while !got.contains("data: {\"x\":1}\n\n") {
+        while !got.contains("data: {\"x\":1,\"sky\":") {
             let n = s.read(&mut buf).unwrap();
             assert!(n > 0);
             got.push_str(&String::from_utf8_lossy(&buf[..n]));
         }
         assert!(got.contains("text/event-stream"));
         h.publish("{\"x\":2}".into());
-        while !got.contains("data: {\"x\":2}\n\n") {
+        while !got.contains("data: {\"x\":2,\"sky\":") {
             let n = s.read(&mut buf).unwrap();
             assert!(n > 0);
             got.push_str(&String::from_utf8_lossy(&buf[..n]));

@@ -275,6 +275,8 @@ number.
 | `zoom` | `v` (0.5 to 2.0) | | `ok` |
 | `listen` | `v` a device's client name (empty: none) | The output device you listen on (from 2.8.27): bus cards playing to it get a blue border. | `ok` |
 | `closetray` | `v` flag | "Closing the window keeps it running". | `ok` |
+| `skypause` | `v` flag | From 2.9.17: the Milky Way look's sky stands still (1) or moves again (0); 0 during an automatic pause also keeps that pause away for 5 minutes. Not saved. | `ok` |
+| `skyauto` | `v` flag | From 2.9.17: the sky pauses by itself while the graphics card is 60 % busy or more (default on; saved as `sky_autopause`). | `ok` |
 | `autostart` | `v` flag | Start with the system. | what it did |
 | `install` | | Add BananaSplit to the application menu. | what it did |
 | `autoupdate` | `v` flag | Automatic updates on or off. | `ok` |
@@ -319,6 +321,7 @@ times a second while there is something to show). It is one JSON object:
 | `scene`, `scenes` | The current scene's name (empty: none) and the saved scenes. |
 | `app` | `theme`, `look` (from 2.9.1: `classic` or `console`; from 2.9.15 also `milkyway`), `closeToTray`, `zoom`, `listen` (from 2.8.27: the device you listen on, `""` = none, `null` = not asked yet), `autostart`, `installed` (in the application menu), `window` (`app`: its own window, `browser`, `none`), `tray`, `platform` (from 2.8.23: `linux`, `windows` or `macos`) and, on Windows and macOS only, `welcome` (the first-start cables window is still to be shown). |
 | `midi` | From 2.9.0, once MIDI runs: `available` (false: no MIDI on this system, `error` says why), `in`, `out` (the chosen ports, `""` = none), `inOpen`, `outOpen`, `ins`, `outs` (the ports there are now), `error` (`null` or why a port did not open), `last` (the last message received, as text), `lost` (messages dropped because they came in faster than they were read), `learn` (`null`, or `src`, `name` and the suggested `mode` of the control caught, each `null` until one is moved), `bindings` (each `src`, `name`, `target`, `label`, `mode`, `takeover`, `feedback`). |
+| `sky` | From 2.9.17: the Milky Way look's sky. `paused` (`""` moving, `manual` the button, `busy` the automatic pause: at least 5 minutes, then until the GPU is at most 40 % busy for 10 s), `auto` (the automatic pause is on), `gpu` (the last reading of the graphics card's load in percent, read once a second only while that look is shown with `auto` on; `null`: none yet, or this computer does not tell: amdgpu on Linux only), `left` (seconds of a busy pause's 5 minutes still to run), `busyAt` (60: the load that pauses it, averaged over 5 s). |
 | `update` | `null` (no updater), or `auto`, `phase` (`idle`, `checking`, `current`, `available`, `downloading`, `prepared`, `installing`, `ready`, `failed`), `current`, `latest`, `installed` (versions, or `null`), `message`, `got`, `total` (bytes), `method` (`replace`, `package`, `manual`), `canInstall`, `checkedAgo` (seconds or `null`), `rev`. |
 
 A channel in `ch`:

@@ -336,6 +336,10 @@ pub enum Cmd {
     /// The theme set (`look`).
     Look(Look),
     CloseToTray(bool),
+    /// The Milky Way sky: paused by hand (`skypause`), or moving again.
+    SkyPause(bool),
+    /// The sky's automatic pause while the GPU is busy (`skyauto`).
+    SkyAutopause(bool),
     Zoom(f32),
     /// The output device the user listens on ("" = none).
     Listen(String),
@@ -530,6 +534,8 @@ impl Cmd {
             "theme" => Cmd::Theme(Theme::parse(f.req("v")?)?),
             "look" => Cmd::Look(Look::parse(f.req("v")?)?),
             "closetray" => Cmd::CloseToTray(f.flag()?),
+            "skypause" => Cmd::SkyPause(f.flag()?),
+            "skyauto" => Cmd::SkyAutopause(f.flag()?),
             "zoom" => Cmd::Zoom(parse_zoom(f.req("v")?)?),
             "listen" => Cmd::Listen(parse_listen(f.get("v").unwrap_or(""))?),
             "autostart" => Cmd::Autostart(f.flag()?),
@@ -665,6 +671,10 @@ mod tests {
         assert_eq!(p("op=look&v=console"), Ok(Cmd::Look(Look::Console)));
         assert_eq!(p("op=look&v=milkyway"), Ok(Cmd::Look(Look::MilkyWay)));
         assert!(p("op=look&v=fancy").is_err());
+        assert_eq!(p("op=skypause&v=1"), Ok(Cmd::SkyPause(true)));
+        assert_eq!(p("op=skypause&v=0"), Ok(Cmd::SkyPause(false)));
+        assert_eq!(p("op=skyauto&v=off"), Ok(Cmd::SkyAutopause(false)));
+        assert!(p("op=skypause").is_err());
         assert_eq!(p("op=scene&name=Live&act=save"), Ok(Cmd::Scene { name: "Live".into(), act: SceneAct::Save }));
         assert_eq!(p("op=vbanport&v=6981"), Ok(Cmd::VbanPort { port: 6981 }));
     }
