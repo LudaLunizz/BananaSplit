@@ -2451,11 +2451,14 @@ mod tests {
 
         assert_eq!(cmd("op=midiport&in=Pad&out=Pad"), Ok("ok".into()));
         wait("the ports open", &|| dev.0.lock().unwrap().inbox.is_some());
-        assert!(
-            state().contains(r#""in":"Pad","out":"Pad","inOpen":true,"outOpen":true,"ins":["Pad"],"outs":["Pad"]"#),
-            "{}",
-            state()
-        );
+        // the port opens before the state says so: wait for the state too (a single check failed on a slow
+        // Windows runner, issue #241)
+        let open = r#""in":"Pad","out":"Pad","inOpen":true,"outOpen":true,"ins":["Pad"],"outs":["Pad"]"#;
+        let t = std::time::Instant::now();
+        while !state().contains(open) {
+            assert!(t.elapsed() < Duration::from_secs(3), "timed out: the state shows the open ports\n{}", state());
+            std::thread::sleep(Duration::from_millis(5));
+        }
         assert_eq!(cmd("op=midibind&src=cc:1:7&target=/strips/1/gain_db"), Ok("CC 7 · ch 1 → Strip 1: fader".into()));
         assert_eq!(cmd("op=midibind&src=note:1:16&target=/strips/1/mute"), Ok("Note 16 · ch 1 → Strip 1: mute".into()));
         assert_eq!(
