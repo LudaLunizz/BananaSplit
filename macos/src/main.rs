@@ -372,6 +372,10 @@ fn run_gui(ctx: &mut Ctx, cfg: &mut Config, notes: Vec<String>, opts: &GuiOpts, 
                     cfg.gui.look = l;
                     hub.set_look(&cfg.gui);
                 }
+                Request::SkyAutopause(on) => {
+                    cfg.gui.sky_autopause = on;
+                    hub.set_look(&cfg.gui);
+                }
                 Request::Zoom(z) => {
                     cfg.gui.zoom = z;
                     hub.set_look(&cfg.gui);

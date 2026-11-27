@@ -361,6 +361,9 @@ scene = Live Room
 # once it has been out for two days (default false:
 # BananaSplit checks only when you click Check now)
 auto_update = false
+# the Milky Way look's sky pauses while the graphics card is 60 % busy or more
+# (default true; written only when false)
+sky_autopause = true
 
 [strip1]
 name = Mic
@@ -608,6 +611,10 @@ New in 2.6:
 ## Version history
 
 The changes in each version, newest first.
+
+### Not released yet
+
+* **Pause the Milky Way sky**: in the Milky Way look a pause button sits left of VBAN at the top; it stops the sky (the picture stays) and turns into a play button that lets it move on from there. The sky also **pauses by itself while the graphics card is busy**: 60 % or more over 5 seconds (a game, a video export) pauses it for at least 5 minutes, then until the card is at most 40 % busy again; play moves it at once and keeps that pause away for 5 minutes. MENU ▸ **Auto-pause the sky at 60% GPU** turns that off (config `[gui] sky_autopause = false`, API `op=skyauto`; the button is `op=skypause`; both in the state's new `sky` part). The load is read from amdgpu on Linux; other graphics cards and Windows and macOS do not report one, so there the sky pauses only with the button.
 
 ### What's new in 2.9.16
 

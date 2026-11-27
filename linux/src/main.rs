@@ -1368,6 +1368,10 @@ fn run_gui(
                     cfg.gui.look = l;
                     hub.set_look(&cfg.gui);
                 }
+                gui::Request::SkyAutopause(on) => {
+                    cfg.gui.sky_autopause = on;
+                    hub.set_look(&cfg.gui);
+                }
                 gui::Request::Zoom(z) => {
                     cfg.gui.zoom = z;
                     hub.set_look(&cfg.gui);

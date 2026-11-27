@@ -372,6 +372,14 @@ pub fn apply(hub: &Hub, cmd: Cmd) -> Result<String, ApiError> {
             hub.request(Request::CloseToTray(on));
             ok()
         }
+        Cmd::SkyPause(on) => {
+            hub.sky_pause(on);
+            ok()
+        }
+        Cmd::SkyAutopause(on) => {
+            hub.request(Request::SkyAutopause(on));
+            ok()
+        }
         Cmd::Zoom(z) => {
             hub.request(Request::Zoom(z));
             ok()

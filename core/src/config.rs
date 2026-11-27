@@ -66,6 +66,7 @@
 //! window = 1780x1000  # size of the app window (written when it closes; empty = fit the screen)
 //! scene = Live Room   # the scene loaded or saved last (shown in the GUI)
 //! auto_update = false # install new versions by itself (default off: check only when asked)
+//! sky_autopause = true  # Milky Way look: the sky pauses while the GPU is 60 % busy (written only when off)
 //! ```
 //!
 //! Every strip and bus also has `eq = on | off` and up to six bands,
@@ -405,6 +406,10 @@ pub struct GuiConfig {
     /// `None` = not asked yet (the page asks once); `Some("")` = none.
     /// Written only once chosen, so an older BananaSplit can still read the file.
     pub listen: Option<String>,
+    /// The Milky Way look's sky pauses by itself while the graphics card is
+    /// busy (60 % or more). Written only when off, so an older BananaSplit
+    /// can still read the file.
+    pub sky_autopause: bool,
 }
 
 impl Default for GuiConfig {
@@ -418,6 +423,7 @@ impl Default for GuiConfig {
             scene: String::new(),
             auto_update: false,
             listen: None,
+            sky_autopause: true,
         }
     }
 }
@@ -861,6 +867,7 @@ impl Config {
                     }
                     "auto_update" => cfg.gui.auto_update = parse_bool(v).map_err(err)?,
                     "listen" => cfg.gui.listen = Some(parse_listen(v).map_err(err)?),
+                    "sky_autopause" => cfg.gui.sky_autopause = parse_bool(v).map_err(err)?,
                     _ => return Err(err(format!("unknown key {k:?} in [gui]"))),
                 },
                 Section::Strip(i) => {
@@ -1045,6 +1052,9 @@ impl Config {
         }
         if let Some(l) = &g.listen {
             let _ = writeln!(o, "listen = {l}");
+        }
+        if !g.sky_autopause {
+            let _ = writeln!(o, "sky_autopause = false");
         }
         for (i, s) in self.strips.iter().enumerate() {
             let _ = writeln!(o, "\n[strip{}]", i + 1);
@@ -1516,6 +1526,7 @@ mod tests {
             scene: "Live Room 06".into(),
             auto_update: false,
             listen: None,
+            sky_autopause: true,
         };
         let text = c.to_ini();
         assert_eq!(Config::parse(&text).unwrap(), c);
@@ -1534,6 +1545,14 @@ mod tests {
         assert_eq!(Look::parse(" Milkyway ").unwrap(), Look::MilkyWay);
         assert!(!text.contains("auto_update"), "off (the default) is not written: an older BananaSplit reads the file");
         assert!(!text.contains("listen"), "not asked yet: not written");
+        assert!(
+            !text.contains("sky_autopause"),
+            "on (the default) is not written: an older BananaSplit reads the file"
+        );
+        let mut s = c.clone();
+        s.gui.sky_autopause = false;
+        assert!(s.to_ini().contains("\nsky_autopause = false\n"));
+        assert_eq!(Config::parse(&s.to_ini()).unwrap(), s);
         // the device the user listens on: kept as written, "" = none chosen
         for l in ["Starship/Matisse HD Audio Controller Analog Stereo", ""] {
             let mut d = c.clone();

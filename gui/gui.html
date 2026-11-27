@@ -1284,6 +1284,10 @@ body { background: transparent; }
 <style id="sky-css">
 #sky { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: -1; pointer-events: none; display: block; }
 #sky[hidden] { display: none; }
+/* its pause/play button (left of VBAN) and the menu's automatic pause: only in that look */
+#skybtn { display: none; padding: 0; width: 36px; justify-content: center; }
+html[data-look="milkyway"] #skybtn { display: inline-flex; }
+html:not([data-look="milkyway"]) #m-skyauto { display: none; }
 /* no WebGL2 here: a painted sky instead of the shader */
 html.sky-none[data-look="milkyway"] {
   background: radial-gradient(ellipse 70% 22% at 62% 46%, rgba(255, 214, 160, .22), transparent 70%),
@@ -1337,6 +1341,7 @@ useLook(document.documentElement.dataset.look || "classic");
   <div class="topright">
     <div class="engine" id="engine" role="status"><i class="dot"></i><span id="engtxt">Engine online</span></div>
     <div class="fmt num" id="fmt" title="Sample rate and period of the audio server">– kHz</div>
+    <button class="hbtn" id="skybtn" aria-pressed="false" aria-label="Pause the moving sky" title="Pause the moving sky"><i class="ic pause"></i></button>
     <button class="hbtn" id="vbanbtn" title="Network audio (VBAN, Voicemeeter-compatible)"><i class="dot" id="vbandot"></i>VBAN<span class="vbip" id="vbanip"></span></button>
     <div class="menuwrap">
       <button class="hbtn" id="scenebtn" aria-haspopup="menu" aria-expanded="false">Scene &nbsp;/&nbsp; <span id="scenename">None</span> <span class="caret">▼</span></button>
@@ -1357,6 +1362,7 @@ useLook(document.documentElement.dataset.look || "classic");
         <div class="msep"></div>
         <button class="mi" role="menuitemcheckbox" id="m-autostart" aria-checked="false"><span class="chk"></span>Start with the system</button>
         <button class="mi" role="menuitemcheckbox" id="m-tray" aria-checked="true"><span class="chk"></span>Closing the window keeps it running</button>
+        <button class="mi" role="menuitemcheckbox" id="m-skyauto" aria-checked="true"><span class="chk"></span>Auto-pause the sky at 60% GPU</button>
         <button class="mi" role="menuitem" id="m-install" hidden><span class="chk"></span>Add BananaSplit to the app menu</button>
         <button class="mi" role="menuitem" id="m-listen"><span class="chk"></span>Listening on…<span class="kb" id="m-listenkb"></span></button>
         <button class="mi" role="menuitem" id="m-midi"><span class="chk"></span>MIDI controllers…<span class="kb" id="m-midikb"></span></button>
@@ -3042,7 +3048,9 @@ const sky = (() => {
   let shown = false, raf = 0, lastNow = 0, lastDraw = -1e9, t = 0, cloudT = -1e9, phc = [0, 0, 0, 0];
   // the slow phases (radians) at time s: pan x, pan y, roll, cloud flow (the Planner's periods)
   const phases = (s) => [[210, 0], [290, 0.15], [380, 0], [170, 0]].map(([p, a]) => ((s / p + a) % 1) * 2 * Math.PI);
-  const moving = () => !reduced.matches && !soft;
+  // paused: by the button, or by the mixer while the GPU is busy (`sky` in the state)
+  let paused = false;
+  const moving = () => !reduced.matches && !soft && !paused;
   // the flashbang or the black hole is playing: the page moves as one picture then
   const fxBusy = () => fxFreeze || themeFxPending || !!document.querySelector(".fb, .bh");
   function prog(define) {
@@ -3161,8 +3169,46 @@ const sky = (() => {
   addEventListener("resize", () => { if (shown && !moving()) draw(); });
   document.addEventListener("visibilitychange", run);
   reduced.addEventListener("change", run);
-  return { show, resume: run };
+  // Pause: the picture stays as it is (the canvas keeps its last frame); play: on from there.
+  function pause(on) {
+    if (paused === on) return;
+    paused = on;
+    if (on && raf) { cancelAnimationFrame(raf); raf = 0; }
+    if (!on) run();
+  }
+  return { show, resume: run, pause };
 })();
+// The pause/play button left of VBAN: pause shows while the sky moves, play while it stands still.
+let skyPaused = "";
+function showSkyBtn(why, sk) {
+  const b = $("skybtn"), still = why !== "";
+  setPressed(b, still);
+  setClass(b.firstChild, "ic " + (still ? "play" : "pause"));
+  const gpu = sk && sk.gpu !== null ? " (GPU " + sk.gpu + "%)" : "";
+  const tip = why === "manual" ? "Paused: press to let the sky move again"
+    : why === "busy" ? "Paused because the GPU is busy" + (sk && sk.left > 0 ? ": at least " + Math.floor(sk.left / 60) + ":" + String(sk.left % 60).padStart(2, "0") + " more, then until it is idle" : ", until it is idle") + gpu + ". Press to move again now"
+    : "Pause the moving sky" + gpu;
+  setTitle(b, tip);
+  if (b.getAttribute("aria-label") !== (still ? "Let the sky move" : "Pause the moving sky")) b.setAttribute("aria-label", still ? "Let the sky move" : "Pause the moving sky");
+}
+$("skybtn").addEventListener("click", () => {
+  const on = skyPaused === "";
+  skyPaused = on ? "manual" : "";
+  hold("skypause", 1500);
+  showSkyBtn(skyPaused, null);
+  sky.pause(on);
+  send({ op: "skypause", v: on ? 1 : 0 }, true);
+});
+function renderSky(S) {
+  const sk = S.sky;
+  if (!sk) return;
+  if (!held("skyauto")) setChecked($("m-skyauto"), sk.auto);
+  setTitle($("m-skyauto"), sk.auto && sk.gpu === null ? "This computer does not tell how busy its graphics card is: the sky only pauses with the button" : "");
+  if (held("skypause")) return;
+  skyPaused = sk.paused;
+  showSkyBtn(sk.paused, sk);
+  sky.pause(sk.paused !== "");
+}
 
 // The look (theme set): its own stylesheet, so sizes change: lay out again.
 function applyLook(l) {
@@ -3257,6 +3303,12 @@ $("m-tray").addEventListener("click", () => {
   hold("tray", 1500);
   setChecked($("m-tray"), on);
   send({ op: "closetray", v: on ? 1 : 0 }, true);
+});
+$("m-skyauto").addEventListener("click", () => {
+  const on = $("m-skyauto").getAttribute("aria-checked") !== "true";
+  hold("skyauto", 1500);
+  setChecked($("m-skyauto"), on);
+  send({ op: "skyauto", v: on ? 1 : 0 }, true);
 });
 $("m-install").addEventListener("click", () => { closeMenus(); send({ op: "install" }, false); });
 function setChecked(b, on) {
@@ -3653,6 +3705,7 @@ function render(S) {
   renderEq(S);
   renderDyn(S);
   renderVban(S);
+  renderSky(S);
   renderMidi(S);
   renderUpdate(S);
   if (menuCh >= 0 && S.devRev !== menuRev && !menuLoading) loadChanMenu(false);
