@@ -609,6 +609,10 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### Not released yet
+
+* **Milky Way theme**: MENU ▸ Theme ▸ **Milky Way** puts the mixer over a slowly moving night sky with the Milky Way across it (drawn with WebGL2 at 30 frames a second); the panels are glass in light colours, in Dark and Light. The sky stands still while the window is hidden, during the flashbang and the black hole, with reduced motion, and on software rendering; without WebGL2 a painted sky is shown. Config `[gui] look = milkyway`, API `op=look&v=milkyway`. Classic and Console are unchanged.
+
 ### What's new in 2.9.14
 
 * **VBAN: the incoming streams and the port need the token too** (#230): `op=vbanin`, `op=vbanport`, and the v1 paths `/vban/in/...` and `/vban/port` are protected like `vban` and `vbanout`, since a stream from `any` sender opens audio from the network into a strip. The page, the deck and MIDI work as before; a script that sets them now sends the token ([docs/api.md](../docs/api.md#the-token)).

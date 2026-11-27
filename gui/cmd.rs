@@ -663,6 +663,7 @@ mod tests {
         assert_eq!(p("op=quit"), Ok(Cmd::Quit));
         assert_eq!(p("op=theme&v=light"), Ok(Cmd::Theme(Theme::Light)));
         assert_eq!(p("op=look&v=console"), Ok(Cmd::Look(Look::Console)));
+        assert_eq!(p("op=look&v=milkyway"), Ok(Cmd::Look(Look::MilkyWay)));
         assert!(p("op=look&v=fancy").is_err());
         assert_eq!(p("op=scene&name=Live&act=save"), Ok(Cmd::Scene { name: "Live".into(), act: SceneAct::Save }));
         assert_eq!(p("op=vbanport&v=6981"), Ok(Cmd::VbanPort { port: 6981 }));
