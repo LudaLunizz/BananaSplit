@@ -94,6 +94,23 @@ case "${1:-}" in
     REPO=LudaLunizz/BananaSplit
     WORK=$(mktemp -d)
     trap 'rm -rf "$WORK"' EXIT
+    NAME="bananasplit-$TAG"
+    # The files release.yml left for the tag (the newest run, if it ran more
+    # than once), into $1: only from a finished, successful run of
+    # release.yml in this repository (a pull request's run could leave files
+    # of the same name). Sets RUN; empty when there are none (expired after
+    # 90 days, or not run).
+    run_files() {
+      RUN=$(gh api "repos/$REPO/actions/artifacts?name=$NAME" \
+        --jq '[.artifacts[] | select(.expired | not)] | sort_by(.created_at) | last | .workflow_run.id // empty')
+      [ -n "$RUN" ] || return 0
+      FROM=$(gh api "repos/$REPO/actions/runs/$RUN" --jq '"\(.path) \(.event) \(.conclusion) \(.head_repository.full_name)"')
+      case "$FROM" in
+        ".github/workflows/release.yml push success $REPO" | ".github/workflows/release.yml workflow_dispatch success $REPO") ;;
+        *) fail "$NAME is from run $RUN ($FROM), not a successful run of release.yml" ;;
+      esac
+      gh run download "$RUN" --repo "$REPO" --name "$NAME" --dir "$1"
+    }
     if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
       # a release that exists already (the workflow made them up to 2.8.2)
       gh release download "$TAG" --repo "$REPO" --pattern SHA256SUMS.txt --dir "$WORK"
@@ -102,34 +119,34 @@ case "${1:-}" in
         gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name' | grep -qx "$f" \
           || fail "SHA256SUMS.txt lists $f, which the release does not have"
       done
-      # and they are what the list says: a file swapped on GitHub (with its
-      # line in SHA256SUMS.txt) must not get our signature
+      # and they are what the list says
       mkdir "$WORK/files"
       for f in $(listed_files "$WORK/SHA256SUMS.txt"); do
         gh release download "$TAG" --repo "$REPO" --pattern "$f" --dir "$WORK/files"
       done
       (cd "$WORK/files" && sha256sum --check --quiet --strict ../SHA256SUMS.txt) \
         || fail "$TAG's files don't match its SHA256SUMS.txt"
+      # The list itself is on the same release: someone who swapped a file
+      # could have changed its line too. Compare it with what the release
+      # workflow built (files on the release can be replaced by hand; a
+      # run's files only by running release.yml again).
+      run_files "$WORK/run"
+      if [ -n "$RUN" ]; then
+        [ -s "$WORK/run/SHA256SUMS.txt" ] || fail "run $RUN left no SHA256SUMS.txt"
+        [ "$(grep -v '^#' "$WORK/SHA256SUMS.txt" | sort)" = "$(grep -v '^#' "$WORK/run/SHA256SUMS.txt" | sort)" ] \
+          || fail "$TAG's SHA256SUMS.txt is not the one release.yml run $RUN built"
+      elif [ "${BANANASPLIT_SIGN_UNCHECKED:-}" != 1 ]; then
+        fail "no files of release.yml left for $TAG to compare its SHA256SUMS.txt with (they expire after 90 days); check its checksums another way, then run again with BANANASPLIT_SIGN_UNCHECKED=1"
+      fi
       stamp "$WORK/SHA256SUMS.txt" "$VER"
       sign "$WORK/SHA256SUMS.txt"
       gh release upload "$TAG" --repo "$REPO" --clobber "$WORK/SHA256SUMS.txt" "$WORK/SHA256SUMS.txt.sig"
       echo "uploaded SHA256SUMS.txt and its .sig to $TAG; untick pre-release when it is ready for everyone"
       exit 0
     fi
-    # No release yet: make it from the files the release workflow left for
-    # the tag (the newest, if it ran more than once).
-    NAME="bananasplit-$TAG"
-    RUN=$(gh api "repos/$REPO/actions/artifacts?name=$NAME" \
-      --jq '[.artifacts[] | select(.expired | not)] | sort_by(.created_at) | last | .workflow_run.id // empty')
+    # No release yet: make it from the files the release workflow left.
+    run_files "$WORK/files"
     [ -n "$RUN" ] || fail "no release files for $TAG: has the release workflow finished for it?"
-    # Only from a finished, successful run of release.yml in this repository:
-    # a pull request's run could leave files of the same name.
-    FROM=$(gh api "repos/$REPO/actions/runs/$RUN" --jq '"\(.path) \(.event) \(.conclusion) \(.head_repository.full_name)"')
-    case "$FROM" in
-      ".github/workflows/release.yml push success $REPO" | ".github/workflows/release.yml workflow_dispatch success $REPO") ;;
-      *) fail "$NAME is from run $RUN ($FROM), not a successful run of release.yml" ;;
-    esac
-    gh run download "$RUN" --repo "$REPO" --name "$NAME" --dir "$WORK/files"
     cd "$WORK/files"
     [ -s SHA256SUMS.txt ] || fail "run $RUN left no SHA256SUMS.txt"
     sha256sum --check --quiet --strict SHA256SUMS.txt || fail "run $RUN's files don't match its SHA256SUMS.txt"
