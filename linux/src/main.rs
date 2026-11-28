@@ -1399,6 +1399,7 @@ fn run_gui(
                         quit = true;
                     }
                 }
+                gui::Request::Dev(_, reply) if reply.abandoned() => {}
                 gui::Request::Dev(op, reply) => {
                     let list = op == gui::DevOp::List;
                     let info = pulse.snapshot().1;
