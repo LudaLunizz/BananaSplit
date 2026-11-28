@@ -136,22 +136,28 @@ case "${1:-}" in
       RUNS=$(gh api "repos/$REPO/actions/artifacts?name=$NAME" \
         --jq '[.artifacts[] | select(.expired | not)] | sort_by(.created_at) | reverse | .[].workflow_run.id')
       MATCH=
+      CHECKED=0
       for RUN in $RUNS; do
-        FROM=$(gh api "repos/$REPO/actions/runs/$RUN" --jq '"\(.path) \(.event) \(.conclusion) \(.head_repository.full_name)"')
+        FROM=$(gh api "repos/$REPO/actions/runs/$RUN" --jq '"\(.path) \(.event) \(.conclusion) \(.head_repository.full_name)"') || continue
         case "$FROM" in
           ".github/workflows/release.yml push success $REPO" | ".github/workflows/release.yml workflow_dispatch success $REPO") ;;
           *) continue ;;
         esac
-        gh run download "$RUN" --repo "$REPO" --name "$NAME" --dir "$WORK/run-$RUN"
-        if [ -s "$WORK/run-$RUN/SHA256SUMS.txt" ] \
-          && [ "$(grep -v '^#' "$WORK/SHA256SUMS.txt" | sort)" = "$(grep -v '^#' "$WORK/run-$RUN/SHA256SUMS.txt" | sort)" ]; then
+        # (one that cannot be downloaded: try the next)
+        gh run download "$RUN" --repo "$REPO" --name "$NAME" --dir "$WORK/run-$RUN" || continue
+        [ -s "$WORK/run-$RUN/SHA256SUMS.txt" ] || continue
+        CHECKED=$((CHECKED + 1))
+        if [ "$(grep -v '^#' "$WORK/SHA256SUMS.txt" | sort)" = "$(grep -v '^#' "$WORK/run-$RUN/SHA256SUMS.txt" | sort)" ]; then
           MATCH=$RUN
           break
         fi
       done
+      # BANANASPLIT_SIGN_UNCHECKED only stands in for a build there is no
+      # copy of any more; a list that a build there is does not match is
+      # never signed
       if [ -n "$MATCH" ]; then
         echo "$TAG's SHA256SUMS.txt is the one release.yml run $MATCH built"
-      elif [ -n "$RUNS" ] && [ "${BANANASPLIT_SIGN_UNCHECKED:-}" != 1 ]; then
+      elif [ "$CHECKED" -gt 0 ]; then
         fail "$TAG's SHA256SUMS.txt is not one that a successful release.yml run built"
       elif [ "${BANANASPLIT_SIGN_UNCHECKED:-}" != 1 ]; then
         fail "no files of release.yml left for $TAG to compare its SHA256SUMS.txt with (they expire after 90 days); check its checksums another way, then run again with BANANASPLIT_SIGN_UNCHECKED=1"
