@@ -417,11 +417,17 @@ fn side_gains(silenced: bool, fader_db: f32, trim_db: f32, pan: f32) -> [f32; 2]
     [g * l, g * r]
 }
 
-/// Replace NaN/inf (from a misbehaving client) with silence so that one bad
-/// application can never poison every bus.
+/// The largest sample the mixer takes in: +36 dBFS, far beyond any real
+/// signal. A corrupt VBAN float of 1e35 is finite, and in the hum notches or
+/// the suppressor it left state that never settled (the strip silent).
+pub(crate) const MAX_SAMPLE: f32 = 64.0;
+
+/// Replace NaN/inf (from a misbehaving client) with silence, and hold absurd
+/// values to [`MAX_SAMPLE`], so that one bad application can never poison
+/// every bus.
 #[inline(always)]
-fn sanitize(x: f32) -> f32 {
-    if x.is_finite() { x } else { 0.0 }
+pub(crate) fn sanitize(x: f32) -> f32 {
+    if x.is_finite() { x.clamp(-MAX_SAMPLE, MAX_SAMPLE) } else { 0.0 }
 }
 
 /// What reaches one bus, as channel bits: strips 1..6 are bits 0..5, bus
