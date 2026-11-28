@@ -426,11 +426,14 @@ function render(S) {
     const lvl = Math.max(...(c.m || [-60]));
     col.u.cover.style.height = (100 - clamp((lvl + 60) / 60, 0, 1) * 100).toFixed(1) + "%";
   });
-  // Which strips feed each bus (shown under the bus).
+  // What feeds each bus straight in (shown under the bus): strips routed to
+  // it and buses sent into it (the state's `from` channel bits).
   cols.forEach((col, ch) => {
     if (!col || !col.feeds) return;
-    const b = ch - NUM_STRIPS;
-    const from = S.ch.slice(0, NUM_STRIPS).filter((c) => (c.routes >> b) & 1).map((c) => c.name);
+    const b = ch - NUM_STRIPS, bits = S.ch[ch].from;
+    const from = typeof bits === "number"
+      ? S.ch.filter((c, k) => (bits >> k) & 1).map((c) => c.name || c.id)
+      : S.ch.slice(0, NUM_STRIPS).filter((c) => (c.routes >> b) & 1).map((c) => c.name);
     setText(col.feeds, from.length ? "from " + from.join(", ") : "nothing routed");
   });
   const R = S.rec || {};
