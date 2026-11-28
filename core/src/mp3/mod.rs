@@ -119,7 +119,8 @@ fn frame_at(b: &[u8], last_ok: bool) -> Option<Header> {
     let h = Header::parse(b)?;
     match b.get(h.frame_len..h.frame_len + 4) {
         Some(next) => Header::parse(next).filter(|n| n.same_stream(&h)).map(|_| h),
-        None => (last_ok && b.len() >= h.frame_len.min(b.len())).then_some(h),
+        // the last frame: only when all of it is there
+        None => (last_ok && b.len() >= h.frame_len).then_some(h),
     }
 }
 
@@ -841,6 +842,20 @@ mod tests {
         let (info, out) = read_all(&p);
         assert!(info.vbr && !info.exact);
         assert_eq!(info.samples * 2, out.len() as u64, "{:.2} s counted", info.secs());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// Four bytes that look like a frame header near the end of a small
+    /// file, with no frame behind them, do not make it an MP3.
+    #[test]
+    fn a_lone_false_sync_is_not_an_mp3() {
+        let d = tmpdir("false-sync");
+        let p = d.join("notes.mp3");
+        let mut b = vec![0u8; 300];
+        b.extend_from_slice(&[0xFF, 0xFB, 0x90, 0x64]); // 128 kbit/s, 44.1 kHz: 417 bytes
+        b.extend_from_slice(&[0u8; 100]);
+        std::fs::write(&p, &b).unwrap();
+        assert!(probe(&p).is_err_and(|e| e.contains("not an MP3")));
         let _ = std::fs::remove_dir_all(d);
     }
 
