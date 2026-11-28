@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.18" date="2026-11-29">
+      <description>
+        <p>Fifty review fixes: noise suppressor, recorder and player, device menus, MIDI, deck, limiter, scenes, the Milky Way sky, the API and Windows devices.</p>
+      </description>
+    </release>
     <release version="2.9.17" date="2026-11-27">
       <description>
         <p>Milky Way theme: a pause button for the moving sky, and the sky pauses by itself while the graphics card is 60% busy or more (switch off in the menu).</p>

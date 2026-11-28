@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "bananasplit"
-version = "2.9.17"
+version = "2.9.18"
 dependencies = [
  "bananasplit-core",
 ]
