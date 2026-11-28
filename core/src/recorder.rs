@@ -57,7 +57,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, BufWriter, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering::{Acquire, Relaxed, Release, SeqCst};
-use std::sync::atomic::{AtomicU32, AtomicUsize};
+use std::sync::atomic::{AtomicU8, AtomicU32, AtomicUsize};
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -1612,6 +1612,15 @@ impl Take {
     fn finish(mut self) -> io::Result<()> {
         self.end()
     }
+
+    /// A take that was never recorded: its (empty) files go.
+    fn discard(self) {
+        let files = self.files.clone();
+        let _ = self.finish();
+        for f in files {
+            let _ = std::fs::remove_file(f);
+        }
+    }
 }
 
 impl Drop for Take {
@@ -1694,8 +1703,14 @@ impl Status {
     }
 }
 
+/// Where a take handed to the writer is: waiting, taken by the writer, or
+/// given up on by `start` (only while waiting: a take taken is recorded).
+const HANDED: u8 = 0;
+const TAKEN: u8 = 1;
+const GIVEN_UP: u8 = 2;
+
 enum Cmd {
-    Start(Box<Take>, mpsc::Sender<()>),
+    Start(Box<Take>, mpsc::Sender<()>, Arc<AtomicU8>),
     Stop { cycles: u32 },
     Exit,
 }
@@ -1722,6 +1737,8 @@ pub struct Recorder {
     clock: Clock,
     free_space: Option<FreeSpace>,
     disk_every: Duration,
+    /// How long `start` waits for the writer to take the take.
+    start_wait: Duration,
     inner: Mutex<Inner>,
     status: Arc<Mutex<Status>>,
     thread: Mutex<Option<JoinHandle<()>>>,
@@ -1761,6 +1778,7 @@ impl Recorder {
             clock: no_clock,
             free_space: None,
             disk_every: DISK_CHECK,
+            start_wait: Duration::from_secs(5),
             inner: Mutex::new(Inner { settings, session: 0, tx: thread.as_ref().map(|_| tx) }),
             status,
             thread: Mutex::new(thread),
@@ -1894,9 +1912,16 @@ impl Recorder {
 
         // The writer must own the take before the audio thread produces
         // blocks for it, otherwise the first blocks would be discarded.
+        // (Given up on after a while, a take the writer has not taken is
+        // dropped with its files; one it has taken goes on as if in time.)
         let (ack_tx, ack_rx) = mpsc::channel();
-        tx.send(Cmd::Start(Box::new(take), ack_tx)).map_err(|_| "the recorder thread has stopped")?;
-        ack_rx.recv_timeout(Duration::from_secs(5)).map_err(|_| "the recorder thread is not responding")?;
+        let state = Arc::new(AtomicU8::new(HANDED));
+        tx.send(Cmd::Start(Box::new(take), ack_tx, state.clone())).map_err(|_| "the recorder thread has stopped")?;
+        if ack_rx.recv_timeout(self.start_wait).is_err()
+            && state.compare_exchange(HANDED, GIVEN_UP, SeqCst, SeqCst).is_ok()
+        {
+            return Err("the recorder thread is not responding".into());
+        }
         {
             let mut st = lock(&self.status);
             *st = Status {
@@ -1964,13 +1989,19 @@ fn writer_thread(tap: &RecTap, status: &Mutex<Status>, rx: &mpsc::Receiver<Cmd>)
         };
         let exit = matches!(cmd, Some(Cmd::Exit));
         match cmd {
-            Some(Cmd::Start(take, ack)) => {
+            Some(Cmd::Start(take, ack, state)) => {
                 drain(tap, &mut cur, status); // anything left belongs to an old session
                 if let Some(old) = cur.take() {
                     finish(old, status);
                 }
-                cur = Some(*take);
-                let _ = ack.send(());
+                if state.compare_exchange(HANDED, TAKEN, SeqCst, SeqCst).is_ok() {
+                    cur = Some(*take);
+                    let _ = ack.send(());
+                } else {
+                    // `start` gave up waiting and said so: no hidden take
+                    // writing nothing, and no empty files left behind
+                    take.discard();
+                }
             }
             Some(Cmd::Stop { cycles }) => {
                 wait_for_audio(tap, cycles);
@@ -2992,6 +3023,52 @@ mod tests {
         assert_eq!(rec.status().error, None);
         rec.shutdown();
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A start that gives up waiting for the writer leaves no take behind:
+    /// either it says so and its files are gone, or it records.
+    #[test]
+    fn a_start_given_up_on_leaves_no_files() {
+        let dir = tmpdir("start-wait");
+        let tap = RecTap::new();
+        let mut rec = Recorder::new(tap.clone(), 48000, wav_settings(&dir));
+        rec.start_wait = Duration::ZERO;
+        let names: Vec<String> = (0..NUM_SOURCES).map(|i| i.to_string()).collect();
+        let (mut gave_up, mut went) = (0, 0);
+        for k in 0..20 {
+            match rec.start(1, &names, &format!("S{k}")) {
+                Err(e) => {
+                    assert!(e.contains("not responding"), "{e}");
+                    assert!(!rec.is_recording());
+                    gave_up += 1;
+                }
+                Ok(files) => {
+                    assert!(rec.is_recording() && tap.is_active(), "taken in time: it records");
+                    assert!(files.iter().all(|f| f.exists()));
+                    rec.stop();
+                    let t0 = Instant::now();
+                    while rec.is_recording() && t0.elapsed() < Duration::from_secs(5) {
+                        std::thread::sleep(Duration::from_millis(2));
+                    }
+                    went += 1;
+                }
+            }
+        }
+        rec.shutdown();
+        // what is on disk: only the takes that were recorded
+        fn wavs(d: &Path) -> usize {
+            std::fs::read_dir(d)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.path())
+                .map(|p| if p.is_dir() { wavs(&p) } else { usize::from(p.extension().is_some_and(|e| e == "wav")) })
+                .sum()
+        }
+        let wavs = wavs(&dir);
+        assert_eq!(wavs, went, "{gave_up} given up, {went} recorded");
+        assert!(gave_up > 0, "the zero wait never ran out (try again)");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
