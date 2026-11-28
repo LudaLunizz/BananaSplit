@@ -102,6 +102,14 @@ case "${1:-}" in
         gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name' | grep -qx "$f" \
           || fail "SHA256SUMS.txt lists $f, which the release does not have"
       done
+      # and they are what the list says: a file swapped on GitHub (with its
+      # line in SHA256SUMS.txt) must not get our signature
+      mkdir "$WORK/files"
+      for f in $(listed_files "$WORK/SHA256SUMS.txt"); do
+        gh release download "$TAG" --repo "$REPO" --pattern "$f" --dir "$WORK/files"
+      done
+      (cd "$WORK/files" && sha256sum --check --quiet --strict ../SHA256SUMS.txt) \
+        || fail "$TAG's files don't match its SHA256SUMS.txt"
       stamp "$WORK/SHA256SUMS.txt" "$VER"
       sign "$WORK/SHA256SUMS.txt"
       gh release upload "$TAG" --repo "$REPO" --clobber "$WORK/SHA256SUMS.txt" "$WORK/SHA256SUMS.txt.sig"
