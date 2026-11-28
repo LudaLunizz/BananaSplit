@@ -182,7 +182,13 @@ pub enum DevOp {
 }
 
 /// Where the main loop sends the answer to a [`Request::Dev`].
-pub struct Reply(pub mpsc::Sender<Result<String, String>>, Arc<AtomicBool>);
+pub struct Reply(pub mpsc::Sender<Result<String, String>>, Arc<AtomicU8>);
+
+/// Where a [`Reply`]'s request is: waiting, taken by the main loop, or given
+/// up on by the asker (only from waiting: a request taken is done).
+const QUEUED: u8 = 0;
+const TAKEN: u8 = 1;
+const GIVEN_UP: u8 = 2;
 
 impl PartialEq for Reply {
     fn eq(&self, _: &Reply) -> bool {
@@ -197,10 +203,11 @@ impl std::fmt::Debug for Reply {
 }
 
 impl Reply {
-    /// The asker stopped waiting (and told the page "try again"): the main
-    /// loop must not do it anyway, later, behind the page's back.
-    pub fn abandoned(&self) -> bool {
-        self.1.load(SeqCst)
+    /// The main loop takes the request: true if it is to be done, false if
+    /// the asker gave up on it first (and told the page "try again"), so
+    /// that it is not done later behind the page's back.
+    pub fn claim(&self) -> bool {
+        self.1.compare_exchange(QUEUED, TAKEN, SeqCst, SeqCst).is_ok()
     }
 
     pub fn send(self, r: Result<String, String>) {
@@ -362,11 +369,15 @@ impl Hub {
 
     fn ask_within(&self, op: DevOp, limit: Duration) -> Result<String, String> {
         let (tx, rx) = mpsc::channel();
-        let gone = Arc::new(AtomicBool::new(false));
-        self.request(Request::Dev(op, Reply(tx, gone.clone())));
+        let state = Arc::new(AtomicU8::new(QUEUED));
+        self.request(Request::Dev(op, Reply(tx, state.clone())));
         rx.recv_timeout(limit).map_err(|_| {
-            gone.store(true, SeqCst);
-            "BananaSplit is busy; try again".to_string()
+            if state.compare_exchange(QUEUED, GIVEN_UP, SeqCst, SeqCst).is_ok() {
+                "BananaSplit is busy; try again".to_string()
+            } else {
+                // taken already: it is being done, a retry would do it twice
+                "BananaSplit is still doing it; look at the menu again in a moment".to_string()
+            }
         })?
     }
 
@@ -1804,7 +1815,20 @@ mod tests {
         let r = h.ask_within(DevOp::List, Duration::from_millis(10));
         assert_eq!(r, Err("BananaSplit is busy; try again".into()));
         let reqs = h.take_requests();
-        assert!(matches!(&reqs[..], [Request::Dev(DevOp::List, reply)] if reply.abandoned()), "{reqs:?}");
+        assert!(matches!(&reqs[..], [Request::Dev(DevOp::List, reply)] if !reply.claim()), "{reqs:?}");
+        // taken in time, but slow: the page is told it is still being done
+        let hub2 = h.clone();
+        let t = std::thread::spawn(move || hub2.ask_within(DevOp::List, Duration::from_millis(100)));
+        let reply = loop {
+            if let Some(Request::Dev(_, r)) = h.take_requests().pop() {
+                break r;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        };
+        assert!(reply.claim(), "taken before the time ran out");
+        let r = t.join().unwrap();
+        assert_eq!(r, Err("BananaSplit is still doing it; look at the menu again in a moment".into()));
+        drop(reply);
     }
 
     /// A client sending a byte at a time, slowly.
