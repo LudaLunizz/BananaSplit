@@ -1754,7 +1754,7 @@ mod tests {
     /// A hub in a folder of its own. Tests run in parallel and `hub_in`
     /// starts by removing its folder, so two tests sharing one would delete
     /// each other's recordings (on Windows, mid-take).
-    fn hub() -> Arc<Hub> {
+    pub(super) fn hub() -> Arc<Hub> {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         hub_in(&format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Relaxed)))
     }
