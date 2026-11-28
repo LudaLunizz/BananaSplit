@@ -104,16 +104,26 @@ install -D -m 0644 "$WORK/bananasplit.service" "$DOC/examples/bananasplit.servic
   echo " version 3 can be found in /usr/share/common-licenses/GPL-3."
 } > "$DOC/copyright"
 chmod 0644 "$DOC/copyright"
+# This version's changes from CHANGELOG.md, as Debian changelog lines: one
+# "  * " entry per top-level bullet, markdown marks taken out, wrapped at 76.
+deb_changes() {
+  awk -v head="## [$1]" '
+    index($0, head) == 1 { f = 1; next }
+    /^## \[/ { if (f) exit }
+    f && /^\* / { if (b != "") print b; b = substr($0, 3); next }
+    f && /^[ \t]+[^ \t]/ && b != "" { sub(/^[ \t]+/, ""); b = b " " $0; next }
+    END { if (b != "") print b }
+  ' "$2" | sed 's/\*\*//g; s/`//g' | while IFS= read -r line; do
+    printf '%s\n' "$line" | fold -s -w 72 | sed 's/ *$//; 1s/^/  * /; 2,$s/^/    /'
+  done
+}
+CHANGES=$(deb_changes "$VER" "$ROOT/../CHANGELOG.md")
+# (a test build of an unreleased version has no section yet)
+[ -n "$CHANGES" ] || CHANGES="  * Version $VER (no CHANGELOG.md section for it)."
 {
   echo "bananasplit ($VER) stable; urgency=medium"
   echo
-  echo "  * New studio interface: input gain, pan/balance, segmented meters with"
-  echo "    peak hold, quick mix, session panel; dark and light themes, zoom."
-  echo "  * Desktop app: its own window (GTK 3 + WebKitGTK), tray icon, closing"
-  echo "    keeps it running, start with the system, app-menu entry and icon."
-  echo "  * Player for recordings, into the buses of your choice; scenes."
-  echo "  * Uses PipeWire's libjack by itself when the system's finds no JACK"
-  echo "    server: no pw-jack needed."
+  printf '%s\n' "$CHANGES"
   echo
   echo " -- BananaSplit developers <noreply@bananasplit.invalid>  $(date -u -R -d "@$SOURCE_DATE_EPOCH")"
 } > "$WORK/changelog"
