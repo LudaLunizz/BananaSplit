@@ -305,10 +305,12 @@ fn candidates(o: &mut String, devs: &[DevInfo], default: Option<&str>) {
 }
 
 /// The devices a channel's `connect` entries bring in now (full names, each
-/// once), its cable left out.
+/// once), its cable left out, and `@default` / `@physical` too: they have an
+/// item of their own ("Follow the desktop"), and unticking the device they
+/// pick leaves them alone (see `connects`), so the tick would come back.
 fn connected<'a>(connect: &[String], devs: &'a [DevInfo], def: Option<&str>, cable: Option<&str>) -> Vec<&'a str> {
     let mut v: Vec<&str> = Vec::new();
-    for x in connect {
+    for x in connect.iter().filter(|x| *x != DEFAULT_DEVICE && *x != PHYSICAL) {
         if let Some(d) = route::resolve(x, devs, def)
             && Some(d.name.as_str()) != cable
             && !v.contains(&d.name.as_str())
@@ -724,6 +726,17 @@ mod tests {
             ),
             "{o}"
         );
+        // V1 on @default (the HyperX): its own item, no device tick that
+        // could not be unticked
+        assert!(
+            o.contains(r#"{"id":"V1","cable":{"on":false,"name":"Virtual cable"},"conn":[],"connect":["@default"]}"#),
+            "{o}"
+        );
+        cfg.buses[0].connect = vec!["@default".into(), "Speakers (HyperX Virtual Surround Sound)".into()];
+        let (mut caps, mut rens) = splitter(&[]);
+        caps.push(DevInfo { name: "Microphone (Realtek(R) Audio)".into(), id: "mic".into() });
+        rens.push(DevInfo { name: "Speakers (HyperX Virtual Surround Sound)".into(), id: "hx".into() });
+        let o = list_with(&cfg, &Ok(Devs { caps, rens, def_cap: None, def_ren: Some("hx".into()) }));
         assert!(o.contains(r#"{"id":"V1","cable":{"on":false,"name":"Virtual cable"},"conn":["Speakers (HyperX Virtual Surround Sound)"],"#), "{o}");
         // the devices could not be read: empty lists and the reason
         assert_eq!(
