@@ -289,6 +289,9 @@ function fader(col, ch) {
   // Drag moves the fader by the finger's travel (a tap never jumps it);
   // a double tap puts it at 0 dB.
   track.addEventListener("pointerdown", (e) => {
+    // a finger, a pen tip or the left mouse button (not right, middle or
+    // a pen's eraser)
+    if (e.button !== 0) return;
     e.preventDefault();
     track.setPointerCapture(e.pointerId);
     u.drag = { id: e.pointerId, y: e.clientY, pos: dbToPos(u.gain), moved: false };
