@@ -1487,6 +1487,8 @@ impl Take {
         next.frames = self.frames;
         next.prior_secs = before;
         next.clipped = self.clipped;
+        // the take goes on: so does its disk-space guard (only a start sets it)
+        (next.free_space, next.disk_every, next.disk_checked) = (self.free_space, self.disk_every, self.disk_checked);
         let new_file = next.files.first().cloned();
         let mut files = std::mem::take(&mut self.files);
         files.append(&mut next.files);
@@ -2514,6 +2516,24 @@ mod tests {
                 .unwrap();
         assert!(t3.files()[0].ends_with("S-3_mix.wav"), "{:?}", t3.files());
         t3.finish().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_rate_change_keeps_the_disk_guard() {
+        fn probe(_: &Path) -> Option<(u64, u64)> {
+            Some((1, 1))
+        }
+        let dir = tmpdir("rate-guard");
+        let labels = vec!["1-Mic".to_string()];
+        let mut t =
+            Take::create(&dir, "G", &labels, spec(Format::Wav16, 48000, MAX_WAV_DATA_BYTES, 0), no_clock).unwrap();
+        (t.free_space, t.disk_every) = (Some(probe as FreeSpace), Duration::from_millis(7));
+        t.emit(480, |_, _| (0.25, -0.25)).unwrap();
+        t.change_rate(44100).unwrap();
+        assert!(t.free_space.is_some(), "the guard went with the old files");
+        assert_eq!(t.disk_every, Duration::from_millis(7));
+        t.finish().unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
