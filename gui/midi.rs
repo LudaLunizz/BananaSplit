@@ -577,8 +577,9 @@ impl Learn {
             self.nrpn = Some(n);
         }
         let [st, d1, _] = unpack(m);
-        // a release, or NRPN addressing on its own, is not what to learn
-        let addressing = st & 0xf0 == 0xb0 && matches!(d1, 98..=101);
+        // a release, NRPN addressing on its own, or pressure (aftertouch from
+        // a pad held harder: no control a binding can use) is not what to learn
+        let addressing = st & 0xf0 == 0xb0 && matches!(d1, 98..=101) || matches!(st & 0xf0, 0xa0 | 0xd0);
         let release = src.iter().any(|s| s.1 == Input::Release);
         match self.first {
             None if !addressing && !release => self.first = Some((now, m)),
@@ -1483,5 +1484,11 @@ mod tests {
             Some((Src::Nrpn { ch: 0, param: 300 }, Some(Mode::Abs)))
         );
         assert_eq!(learned(&[[0xc3, 9, 0]]), Some((Src::Program { ch: 3, prog: 9 }, None)));
+        assert_eq!(
+            learned(&[[0xd0, 69, 0], [0xa0, 36, 50], [0xb0, 7, 10]]),
+            Some((Src::Cc { ch: 0, cc: 7 }, None)),
+            "pressure is not learned as a CC"
+        );
+        assert_eq!(learned(&[[0xd2, 69, 0]]), None);
     }
 }
