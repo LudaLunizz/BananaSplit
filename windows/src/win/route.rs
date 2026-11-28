@@ -29,6 +29,7 @@ pub fn is_virtual(name: &str) -> bool {
         || n.contains("voicemeeter")
         || n.contains("virtual audio cable")
         || n.contains("virtual audio device")
+        || n.contains("virtual desktop audio")
         || n.contains("hi-fi cable")
         || is_splitter(name)
 }
@@ -332,6 +333,7 @@ mod tests {
         assert!(is_virtual("Line 1 (Virtual Audio Cable)"));
         assert!(is_virtual("Speakers (NVIDIA Virtual Audio Device (Wave Extensible) (WDM))"));
         assert!(is_virtual("CABLE Input (VB-Audio Virtual Cable)"));
+        assert!(is_virtual("Speakers (Virtual Desktop Audio)"), "the VR app's audio device");
         assert!(names_cable("CABLE-D Output"));
         assert_eq!(short_name("CABLE Output (VB-Audio Virtual Cable)"), "CABLE Output");
         assert_eq!(short_name("Mic"), "Mic");
