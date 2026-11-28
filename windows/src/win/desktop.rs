@@ -177,20 +177,23 @@ pub fn autostart_enabled() -> bool {
     run_value().is_some_and(|v| run_targets(&v, &exe_path()))
 }
 
+/// Makes the shortcut `$env:BS_LNK` to `$env:BS_EXE --gui`.
+const SHORTCUT_SCRIPT: &str = "$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:BS_LNK);\
+     $s.TargetPath=$env:BS_EXE;$s.Arguments='--gui';$s.IconLocation=$env:BS_EXE;$s.Save()";
+
 /// `bananasplit --install`: a Start Menu shortcut to this program.
 pub fn install() -> Result<String, String> {
     let exe = exe_path();
     let start_menu = std::env::var_os("APPDATA")
         .map(|a| PathBuf::from(a).join("Microsoft\\Windows\\Start Menu\\Programs\\BananaSplit.lnk"));
     if let Some(lnk) = start_menu {
-        let ps = format!(
-            "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{}');$s.TargetPath='{}';$s.Arguments='--gui';$s.IconLocation='{}';$s.Save()",
-            lnk.to_string_lossy().replace('\'', "''"),
-            exe.to_string_lossy().replace('\'', "''"),
-            exe.to_string_lossy().replace('\'', "''")
-        );
+        // The paths go in through the environment, not into the script's
+        // text: PowerShell also ends a '...' string at the curly quotes
+        // U+2018..U+201B (a folder of O’Brien's), which doubling ' misses.
         let status = Command::new("powershell")
-            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &ps])
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", SHORTCUT_SCRIPT])
+            .env("BS_LNK", &lnk)
+            .env("BS_EXE", &exe)
             .creation_flags(CREATE_NO_WINDOW)
             .status();
         if matches!(status, Ok(s) if s.success()) && lnk.exists() {
