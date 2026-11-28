@@ -19,13 +19,16 @@ pub struct DevInfo {
 
 /// Virtual cables and other software devices. Never picked for `@physical`:
 /// if the Windows default output is "CABLE Input" (so all desktop audio
-/// goes through the mixer), V1 must still go to real speakers.
+/// goes through the mixer), V1 must still go to real speakers. Known
+/// drivers only: a bare "virtual" would take real headsets for cables
+/// ("Speakers (HyperX Virtual Surround Sound)", "Virtual 7.1" ones).
 pub fn is_virtual(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     n.contains("vb-audio")
         || n.starts_with("cable")
         || n.contains("voicemeeter")
-        || n.contains("virtual")
+        || n.contains("virtual audio cable")
+        || n.contains("virtual audio device")
         || n.contains("hi-fi cable")
         || is_splitter(name)
 }
@@ -324,6 +327,11 @@ mod tests {
         assert!(!is_vb_cable("Speakers (Realtek(R) Audio)"));
         assert!(is_virtual("VoiceMeeter Input (VB-Audio VoiceMeeter VAIO)"));
         assert!(!is_virtual("Microphone (HD Pro Webcam C920)"));
+        assert!(!is_virtual("Speakers (HyperX Virtual Surround Sound)"), "a headset, not a cable");
+        assert!(!is_virtual("Headset Earphone (Razer Kraken Virtual 7.1)"));
+        assert!(is_virtual("Line 1 (Virtual Audio Cable)"));
+        assert!(is_virtual("Speakers (NVIDIA Virtual Audio Device (Wave Extensible) (WDM))"));
+        assert!(is_virtual("CABLE Input (VB-Audio Virtual Cable)"));
         assert!(names_cable("CABLE-D Output"));
         assert_eq!(short_name("CABLE Output (VB-Audio Virtual Cable)"), "CABLE Output");
         assert_eq!(short_name("Mic"), "Mic");
