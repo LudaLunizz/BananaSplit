@@ -124,32 +124,51 @@ fn frame_at(b: &[u8], last_ok: bool) -> Option<Header> {
     }
 }
 
-/// Frames from `info.audio_start`, header after header, and whether the walk
-/// reached the end of the audio. `None`: too big to walk (over 256 MiB) or
-/// not one frame found.
-fn count_frames(f: &mut File, info: &Info, first: &Header) -> Option<(u64, bool)> {
-    if info.audio_end.saturating_sub(info.audio_start) > 256 << 20 {
-        return None;
-    }
+/// How much of a VBR file without a frame count is walked frame by frame;
+/// the rest is estimated from the frames walked (a folder scan probes every
+/// file, and on a USB disk reading all of a long one is slow).
+const WALK_MAX: u64 = 16 << 20;
+
+/// Frames from `info.audio_start`, header after header, up to `max` bytes:
+/// exact when the walk reaches the end of the audio; else the frames walked
+/// plus the rest of the bytes at their average size (a walk cut short by the
+/// limit, or by trailing data that is no tag: padding, Lyrics3, a damaged
+/// frame). `None`: not one frame found.
+fn count_frames(f: &mut File, info: &Info, first: &Header, max: u64) -> Option<u64> {
     f.seek(SeekFrom::Start(info.audio_start)).ok()?;
     let mut r = std::io::BufReader::with_capacity(64 * 1024, f);
     let (mut pos, mut n) = (info.audio_start, 0u64);
     let mut hb = [0u8; 4];
+    // (true: to the end; false: stopped by the limit; None: by data that is
+    // no frame)
     let reached = loop {
         if pos + 4 > info.audio_end {
-            break true;
+            break Some(true);
+        }
+        if pos - info.audio_start >= max {
+            break Some(false);
         }
         if r.read_exact(&mut hb).is_err() {
-            break false;
+            break None;
         }
-        let Some(h) = Header::parse(&hb).filter(|h| h.same_stream(first)) else { break false };
+        let Some(h) = Header::parse(&hb).filter(|h| h.same_stream(first)) else { break None };
         n += 1;
         pos += h.frame_len as u64;
         if r.seek_relative(h.frame_len as i64 - 4).is_err() {
-            break false;
+            break None;
         }
     };
-    (n > 0).then_some((n, reached))
+    if n == 0 {
+        return None;
+    }
+    let left = info.audio_end.saturating_sub(pos);
+    // the end, or just trailing bytes after the last frame (padding, a tag
+    // of another kind): the frames walked are all there is
+    if reached == Some(true) || (reached.is_none() && left < 64 * 1024) {
+        return Some(n);
+    }
+    let walked = pos.min(info.audio_end) - info.audio_start;
+    Some(n + left * n / walked.max(1))
 }
 
 /// Read the headers of `path` (fast: the first frames and the tags only).
@@ -300,11 +319,7 @@ pub fn probe(path: &Path) -> Result<Info, String> {
                 // frame's bitrate alone can be far off, and the player stops
                 // at this count)
                 let guess = bytes / (h.frame_len as u64).max(1);
-                match count_frames(&mut f, &info, &h) {
-                    Some((n, true)) => n,
-                    Some((n, false)) => n.max(guess),
-                    None => guess,
-                }
+                count_frames(&mut f, &info, &h, WALK_MAX).unwrap_or(guess)
             }
         }
     };
@@ -856,6 +871,36 @@ mod tests {
         b.extend_from_slice(&[0u8; 100]);
         std::fs::write(&p, &b).unwrap();
         assert!(probe(&p).is_err_and(|e| e.contains("not an MP3")));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// A walk cut short (by its limit, or trailing data that is no tag) is
+    /// finished from the frames' average size, not the first frame's.
+    #[test]
+    fn a_short_walk_is_finished_from_the_average() {
+        let d = tmpdir("vbr-short");
+        let drop_info = |b: Vec<u8>| {
+            let skip = Header::parse(&b).unwrap().frame_len;
+            b[skip..].to_vec()
+        };
+        // opens low (the first frame's guess far too long), then goes high
+        let lo = drop_info(encode(48000, 128, &signal(48000, 48_000)));
+        let hi = drop_info(encode(48000, 320, &signal(48000, 5 * 48_000)));
+        let p = d.join("vbr.mp3");
+        std::fs::write(&p, [lo.clone(), hi.clone(), vec![0u8; 3000]].concat()).unwrap();
+        let (info, out) = read_all(&p);
+        assert_eq!(info.samples * 2, out.len() as u64, "padding after the frames");
+        // a walk stopped by its limit, halfway
+        let all = [lo, hi].concat();
+        std::fs::write(&p, &all).unwrap();
+        let mut f = File::open(&p).unwrap();
+        let mut info = probe(&p).unwrap();
+        let first = Header::parse(&all).unwrap();
+        let exact = count_frames(&mut f, &info, &first, u64::MAX).unwrap();
+        let half = count_frames(&mut f, &info, &first, all.len() as u64 / 2).unwrap();
+        assert!((half as f64 - exact as f64).abs() / (exact as f64) < 0.35, "{half} of {exact}");
+        info.audio_end = info.audio_start; // nothing to walk
+        assert_eq!(count_frames(&mut f, &info, &first, u64::MAX), None);
         let _ = std::fs::remove_dir_all(d);
     }
 
