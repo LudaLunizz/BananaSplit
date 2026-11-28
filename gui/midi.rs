@@ -40,6 +40,9 @@ pub const SCAN: Duration = Duration::from_secs(2);
 const FEEDBACK: Duration = Duration::from_millis(30);
 /// A binding that just received is not sent back to for this long.
 pub const ECHO_MS: u64 = 250;
+/// A message the same as what feedback sent this short a time ago is its
+/// echo, not the control moving.
+const ECHO_BACK: Duration = Duration::from_millis(150);
 /// How long learning collects messages after the first (to tell a 14-bit pair
 /// or a relative encoder from a plain CC).
 const LEARN_LISTEN: Duration = Duration::from_millis(600);
@@ -650,6 +653,10 @@ struct Rt {
     moved: Option<Instant>,
     /// The value last sent back (or written): feedback is sent when it changes.
     fed: Option<f32>,
+    /// What feedback last sent, and when: a port that echoes it back (Midi
+    /// Through, a controller with local echo) must not have it taken for a
+    /// move (an echoed note-on toggled a mute back off).
+    sent: Option<(Instant, Vec<[u8; 3]>)>,
     /// A momentary button is held.
     held: bool,
 }
@@ -917,6 +924,12 @@ impl Midi {
             let Inner { bindings, rt, .. } = &mut *i;
             for (src, input) in decoded {
                 for (k, (b, r)) in bindings.iter().zip(rt.iter_mut()).enumerate().filter(|(_, (b, _))| b.src == src) {
+                    let got = unpack(m);
+                    let same = |x: &[u8; 3]| x[..msg_len(x[0])] == got[..msg_len(got[0])];
+                    if r.sent.as_ref().is_some_and(|(t, ms)| now.duration_since(*t) < ECHO_BACK && ms.iter().any(same))
+                    {
+                        continue; // our own feedback, coming back
+                    }
                     r.moved = Some(now);
                     if let Some((a, v)) = resolve(b, r, input, hub) {
                         todo.push((k, a, v));
@@ -983,10 +996,12 @@ impl Midi {
             if r.wrote.is_some_and(|w| (w - t.norm_of(v)).abs() >= 1e-4) {
                 r.wrote = None; // moved by something else: pick up again
             }
-            for m in encode(b.src, t.norm_of(v)) {
+            let msgs = encode(b.src, t.norm_of(v));
+            for m in &msgs {
                 send(&m[..msg_len(m[0])])?;
             }
             r.fed = Some(v);
+            r.sent = Some((now, msgs));
         }
         Ok(())
     }
@@ -1280,6 +1295,36 @@ pub mod fake {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A port that echoes what feedback sends (Midi Through, a controller
+    /// with local echo): the echo of "mute on" must not toggle it back off.
+    #[test]
+    fn feedback_coming_back_is_not_a_press() {
+        let h = crate::gui::tests::hub();
+        let dir = std::env::temp_dir().join(format!("bs-midi-echo-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let midi = Midi::load(dir.join("midi.json"));
+        let t = super::super::v1::Target::parse("/strips/1/mute").unwrap();
+        let src = Src::Note { ch: 0, note: 8 };
+        midi.bind(Binding::new(src, Action::Value(t), Some(Mode::Toggle), None, Some(true)).unwrap()).unwrap();
+        let t0 = Instant::now();
+        // the GUI switches mute on; feedback lights the button
+        t.write(&h, 1.0).unwrap();
+        let mut sent: Vec<Vec<u8>> = Vec::new();
+        midi.feedback(&h, t0, |m| {
+            sent.push(m.to_vec());
+            Ok(())
+        })
+        .unwrap();
+        let on = sent.iter().find(|m| m[0] & 0xf0 == 0x90 && m[2] > 0).expect("a note-on sent").clone();
+        // ... and the port echoes it straight back
+        midi.handle(&h, pack(&on), t0 + Duration::from_millis(5));
+        assert_eq!(t.read(&h), 1.0, "the echo toggled the mute back off");
+        // a real press later still toggles
+        midi.handle(&h, pack(&on), t0 + Duration::from_millis(400));
+        assert_eq!(t.read(&h), 0.0, "a press after the echo window");
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     fn parse_all(bytes: &[u8]) -> Vec<[u8; 3]> {
         let mut v = Vec::new();
