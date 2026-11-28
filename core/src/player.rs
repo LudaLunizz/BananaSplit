@@ -558,11 +558,16 @@ impl TrackReader {
                 }
             };
             done += frames;
-            if frames < n {
+            if frames < n && self.left == u64::MAX {
+                // an MP3 of estimated length at its real end: on to the next part
+                self.left = 0;
+            } else if frames < n {
                 // the file is shorter than its header said (still being written)
                 self.left = 0;
                 self.part = self.parts.len();
-            } else {
+            } else if self.left != u64::MAX {
+                // (an open-ended part does not count down: it ends where
+                // the decoder says)
                 self.left -= frames as u64;
             }
         }
@@ -1926,6 +1931,13 @@ mod tests {
         let mut all = Vec::new();
         while r.read(1000, &mut all).unwrap() > 0 {}
         assert_eq!(all.len() as u64, 2 * decoded, "played to the file's end, not the estimate");
+        // as the first of two parts: the second plays after it
+        let (p, info) = r.parts[0].clone();
+        let mut r = TrackReader::open(&[(p.clone(), info.clone()), (p, info)]);
+        r.seek(0).unwrap();
+        let mut both = Vec::new();
+        while r.read(1000, &mut both).unwrap() > 0 {}
+        assert_eq!(both.len() as u64, 4 * decoded, "the next part follows");
         let _ = std::fs::remove_dir_all(d);
     }
 
