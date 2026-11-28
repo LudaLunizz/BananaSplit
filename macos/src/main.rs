@@ -402,7 +402,7 @@ fn run_gui(ctx: &mut Ctx, cfg: &mut Config, notes: Vec<String>, opts: &GuiOpts, 
                         quit = true;
                     }
                 }
-                Request::Dev(_, reply) if reply.abandoned() => {}
+                Request::Dev(_, reply) if !reply.claim() => {}
                 Request::Dev(op, reply) => {
                     let is_list = op == gui::DevOp::List;
                     let r = mac::chanmenu::handle(op, cfg);
