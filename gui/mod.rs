@@ -440,11 +440,14 @@ impl Hub {
     }
 
     /// The state's `sky` part: the GPU is read (once a second at most) only
-    /// while the Milky Way sky is shown with its automatic pause on.
+    /// while the Milky Way sky is shown with its automatic pause on, and a
+    /// page is open to show it (not from the tray: reading the load can wake
+    /// a sleeping graphics card, and costs the main loop for nothing).
     fn sky_json(&self, o: &mut String) {
         let now = std::time::Instant::now();
         let auto = self.sky_auto.load(SeqCst);
-        let shown = Look::ALL[self.look.load(SeqCst) as usize % Look::ALL.len()] == Look::MilkyWay;
+        let shown = Look::ALL[self.look.load(SeqCst) as usize % Look::ALL.len()] == Look::MilkyWay
+            && self.streams.load(SeqCst) > 0;
         let mut g = lock(&self.sky);
         if !(auto && shown) {
             g.release_busy();
@@ -1767,6 +1770,18 @@ mod tests {
 
     fn req(raw: &str) -> Result<Req, ApiError> {
         read_request(&mut raw.as_bytes())
+    }
+
+    #[test]
+    fn the_gpu_is_read_only_while_a_page_shows_the_sky() {
+        let h = hub();
+        h.set_look(&GuiConfig { look: Look::MilkyWay, sky_autopause: true, ..GuiConfig::default() });
+        let now = std::time::Instant::now();
+        h.sky_json(&mut String::new());
+        assert!(lock(&h.sky).due(now), "no page open: not read");
+        h.streams.fetch_add(1, SeqCst);
+        h.sky_json(&mut String::new());
+        assert!(!lock(&h.sky).due(std::time::Instant::now()), "a page open: read");
     }
 
     #[test]
