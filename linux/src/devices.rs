@@ -543,7 +543,10 @@ fn label_score(label: &str, client: &str) -> u8 {
     {
         return 2;
     }
-    if client.chars().count() >= 60 && label.starts_with(client) {
+    // JACK's limit is in bytes, and the cut can split a character (read back
+    // as U+FFFD): a Cyrillic or CJK name of 30 characters is already cut
+    let cut = client.trim_end_matches('\u{FFFD}');
+    if client.len() >= 60 && !cut.is_empty() && label.starts_with(cut) {
         return 1;
     }
     0
@@ -1250,6 +1253,22 @@ mod tests {
         };
         assert_eq!(client_score(&long, &"x".repeat(63)), 1);
         assert_eq!(client_score(&long, &"x".repeat(20)), 0);
+        // non-Latin: JACK cuts at 63 bytes (here 34 characters), maybe inside
+        // a character (read back as U+FFFD)
+        let ru = Device {
+            description: "Микрофонгарнитуры USB с шумоподавлением и подсветкой".into(), ..long.clone()
+        };
+        let mut cut = String::new();
+        for c in ru.description.chars() {
+            if cut.len() + c.len_utf8() > 63 {
+                break;
+            }
+            cut.push(c);
+        }
+        assert!(cut.len() >= 60 && cut.chars().count() < 60, "{} bytes, {} chars", cut.len(), cut.chars().count());
+        assert_eq!(client_score(&ru, &cut), 1, "cut between characters");
+        let split = format!("{}\u{FFFD}", &cut[..cut.len() - 2]);
+        assert_eq!(client_score(&ru, &split), 1, "cut inside a character");
     }
 
     #[test]
