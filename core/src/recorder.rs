@@ -1411,8 +1411,10 @@ impl Take {
     }
 
     /// Seconds since the last audible sample (since the start if none).
+    /// Frames count at the server's rate, not the files' (an MP3 take at
+    /// 96 kHz is written at 48).
     pub fn quiet_secs(&self) -> f64 {
-        (self.frames - self.heard) as f64 / f64::from(self.sample_rate().max(1))
+        (self.frames - self.heard) as f64 / f64::from(self.spec.rate.max(1))
     }
 
     /// Length so far, in seconds (each part at its own sample rate).
@@ -1487,6 +1489,7 @@ impl Take {
         next.frames = self.frames;
         next.prior_secs = before;
         next.clipped = self.clipped;
+        next.heard = self.heard;
         // the take goes on: so does its disk-space guard (only a start sets it)
         (next.free_space, next.disk_every, next.disk_checked) = (self.free_space, self.disk_every, self.disk_checked);
         let new_file = next.files.first().cloned();
@@ -2516,6 +2519,26 @@ mod tests {
                 .unwrap();
         assert!(t3.files()[0].ends_with("S-3_mix.wav"), "{:?}", t3.files());
         t3.finish().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn quiet_time_is_in_seconds_of_the_server() {
+        let dir = tmpdir("quiet-rate");
+        let labels = vec!["1-Mic".to_string()];
+        // an MP3 take at 96 kHz (files at 48): 0.1 s of silence is 0.1 s
+        let mut t =
+            Take::create(&dir, "Q", &labels, spec(Format::Mp3, 96000, MAX_WAV_DATA_BYTES, 0), no_clock).unwrap();
+        t.emit(9600, |_, _| (0.0, 0.0)).unwrap();
+        assert!((t.quiet_secs() - 0.1).abs() < 1e-6, "{}", t.quiet_secs());
+        t.finish().unwrap();
+        // heard just now, then the rate changes: still just heard
+        let mut t =
+            Take::create(&dir, "Q2", &labels, spec(Format::Wav16, 48000, MAX_WAV_DATA_BYTES, 0), no_clock).unwrap();
+        t.emit(4800, |_, _| (0.25, -0.25)).unwrap();
+        t.change_rate(44100).unwrap();
+        assert!(t.quiet_secs() < 0.001, "{}", t.quiet_secs());
+        t.finish().unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
