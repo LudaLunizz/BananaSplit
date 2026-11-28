@@ -122,6 +122,9 @@ const PAGE: &str = include_str!("gui.html");
 const DECK: &str = bananasplit::DECK_PAGE;
 const MAX_HEAD: usize = 16 * 1024;
 const MAX_BODY: usize = 64 * 1024;
+/// The longest a request may take to arrive, head and body together (the 5 s
+/// socket timeout is per read: a byte every 4 s would hold a slot for hours).
+const REQUEST_TIME: Duration = Duration::from_secs(10);
 const MAX_CONNS: usize = 32;
 const MAX_STREAMS: usize = 8;
 const MAX_NAME: usize = 32;
@@ -1135,6 +1138,19 @@ impl Req {
 
 /// Read one request.
 pub fn read_request(s: &mut impl Read) -> Result<Req, ApiError> {
+    read_request_within(s, REQUEST_TIME)
+}
+
+/// Read one request that must be complete within `limit`.
+fn read_request_within(s: &mut impl Read, limit: Duration) -> Result<Req, ApiError> {
+    let start = std::time::Instant::now();
+    let read = |s: &mut dyn Read, tmp: &mut [u8]| {
+        let n = s.read(tmp).map_err(|_| ApiError::new(408, "request timeout"))?;
+        if start.elapsed() > limit {
+            return Err(ApiError::new(408, "request timeout"));
+        }
+        Ok(n)
+    };
     let mut buf = Vec::with_capacity(2048);
     let mut tmp = [0u8; 4096];
     let head_end = loop {
@@ -1144,7 +1160,7 @@ pub fn read_request(s: &mut impl Read) -> Result<Req, ApiError> {
         if buf.len() > MAX_HEAD {
             return Err(ApiError::new(431, "request header too large"));
         }
-        let n = s.read(&mut tmp).map_err(|_| ApiError::new(408, "request timeout"))?;
+        let n = read(s, &mut tmp)?;
         if n == 0 {
             return Err(ApiError::new(400, "incomplete request"));
         }
@@ -1181,7 +1197,7 @@ pub fn read_request(s: &mut impl Read) -> Result<Req, ApiError> {
     }
     let mut body = buf[head_end + 4..].to_vec();
     while body.len() < len {
-        let n = s.read(&mut tmp).map_err(|_| ApiError::new(408, "request timeout"))?;
+        let n = read(s, &mut tmp)?;
         if n == 0 {
             return Err(ApiError::new(400, "incomplete body"));
         }
@@ -1737,6 +1753,27 @@ mod tests {
 
     fn req(raw: &str) -> Result<Req, ApiError> {
         read_request(&mut raw.as_bytes())
+    }
+
+    /// A client sending a byte at a time, slowly.
+    struct Trickle(&'static [u8], Duration);
+    impl Read for Trickle {
+        fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+            std::thread::sleep(self.1);
+            let Some((&b, rest)) = self.0.split_first() else { return Ok(0) };
+            out[0] = b;
+            self.0 = rest;
+            Ok(1)
+        }
+    }
+
+    #[test]
+    fn a_trickled_request_runs_out_of_time() {
+        let raw = b"GET /api/state HTTP/1.1\r\nHost: 127.0.0.1:8790\r\n\r\n";
+        let slow = read_request_within(&mut Trickle(raw, Duration::from_millis(2)), Duration::from_millis(30));
+        assert_eq!(slow.err().map(|e| e.status), Some(408));
+        let fast = read_request_within(&mut Trickle(raw, Duration::ZERO), Duration::from_secs(5));
+        assert_eq!(fast.unwrap().path, "/api/state");
     }
 
     #[test]
