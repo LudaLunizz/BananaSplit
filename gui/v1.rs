@@ -585,9 +585,12 @@ impl Target {
     /// A value made valid for this target: clamped and rounded (a flag: 0 or
     /// 1; a choice: an index of its list).
     pub fn fit(&self, v: f32) -> f32 {
-        if !v.is_finite() {
+        if v.is_nan() {
             return self.read_default();
         }
+        // a JSON number beyond f32 (by -1e39) arrives as an infinity: that is
+        // "all the way", the limit, not the default
+        let v = v.clamp(-1e30, 1e30);
         let (step, min, max) = match self.kind() {
             Kind::Flag => return (v >= 0.5) as u8 as f32,
             Kind::Choice(l) => return v.round().clamp(0.0, (l.len() - 1) as f32),
@@ -1497,6 +1500,25 @@ mod tests {
 
     fn cmd(s: &str) -> Result<Command, String> {
         Command::parse(&json::parse(s).unwrap())
+    }
+
+    #[test]
+    fn numbers_beyond_f32_go_to_the_limit() {
+        let g = Target::parse("/strips/1/gain_db").unwrap();
+        assert_eq!(g.fit(f32::NEG_INFINITY), MIN_GAIN_DB);
+        assert_eq!(g.fit(f32::INFINITY), MAX_GAIN_DB);
+        assert_eq!(g.fit(f32::NAN), g.read_default());
+        let Ok(Command::Step { by, .. }) = cmd(r#"{"cmd":"step","path":"/strips/1/gain_db","by":-1e39}"#) else {
+            panic!("a step")
+        };
+        assert_eq!(g.fit(g.read_default() + by), MIN_GAIN_DB);
+        for t in Target::all() {
+            let (hi, lo) = (t.fit(f32::INFINITY), t.fit(f32::NEG_INFINITY));
+            assert!(hi.is_finite() && lo.is_finite() && hi >= lo, "{}: {lo} {hi}", t.path());
+            if let Kind::Number { min, max, .. } = t.kind() {
+                assert!((min..=max).contains(&hi) && (min..=max).contains(&lo), "{}: {lo} {hi}", t.path());
+            }
+        }
     }
 
     #[test]
