@@ -73,23 +73,32 @@ pub fn plan(
 ) -> Plan {
     let strip_of = |node: &str| cables.iter().position(|c| c.as_deref() == Some(node));
     let mut p = Plan::default();
+    // Where each app's streams play where someone put them: the strips, and
+    // whether one is on a device of the computer. Only an app whose streams
+    // all agree is learnt or forgotten (two tabs of a browser on two strips
+    // would else swap its strip on every look, and rewrite the file).
+    let mut put: BTreeMap<&str, (Vec<usize>, bool)> = BTreeMap::new();
     for s in streams {
-        let app = key(s);
-        let now = sink(s.target);
-        if !s.pinned.is_empty() && now.as_deref() == Some(s.pinned.as_str()) {
-            // playing where someone put it
+        if !s.pinned.is_empty() && sink(s.target).as_deref() == Some(s.pinned.as_str()) {
+            let e = put.entry(key(s)).or_default();
             match strip_of(&s.pinned) {
-                Some(k) => {
-                    if home_of(homes, app) != Some(k) && !p.learn.iter().any(|(a, _)| a == app) {
-                        p.learn.push((app.to_string(), k));
-                    }
-                }
-                None if !ours(&s.pinned) && home_of(homes, app).is_some() && !p.forget.iter().any(|a| a == app) => {
-                    p.forget.push(app.to_string())
-                }
+                Some(k) if !e.0.contains(&k) => e.0.push(k),
+                Some(_) => {}
+                None if !ours(&s.pinned) => e.1 = true,
                 None => {}
             }
         }
+    }
+    for (app, (strips, away)) in &put {
+        match (&strips[..], away) {
+            ([k], false) if home_of(homes, app) != Some(*k) => p.learn.push((app.to_string(), *k)),
+            ([], true) if home_of(homes, app).is_some() => p.forget.push(app.to_string()),
+            _ => {}
+        }
+    }
+    for s in streams {
+        let app = key(s);
+        let now = sink(s.target);
         if done.contains(&s.id) {
             continue;
         }
@@ -280,6 +289,25 @@ mod tests {
         assert_eq!(p.learn, [("Discord".to_string(), 1)]);
         assert!(p.moves.is_empty());
         assert_eq!(p.done, [7]);
+    }
+
+    /// Two streams of one app put on two strips (two browser tabs): neither
+    /// is learnt, so the remembered strip does not swap on every look.
+    #[test]
+    fn streams_of_one_app_that_disagree_teach_nothing() {
+        let both = [st(7, "firefox", 55, "bananasplit_in5"), st(8, "firefox", 52, "bananasplit_in2")];
+        for h in [BTreeMap::new(), homes(&[("firefox", 4)]), homes(&[("firefox", 1)])] {
+            let p = plan(&h, &both, sink, &cables(), ours, &HashSet::new());
+            assert!(p.learn.is_empty() && p.forget.is_empty(), "{h:?}: {p:?}");
+        }
+        // one on a strip, one on the speakers on purpose: no swap either
+        let mixed = [st(7, "Discord", 52, "bananasplit_in2"), st(8, "Discord", 50, "speakers")];
+        let p = plan(&homes(&[("Discord", 1)]), &mixed, sink, &cables(), ours, &HashSet::new());
+        assert!(p.learn.is_empty() && p.forget.is_empty(), "{p:?}");
+        // both on the same strip: learnt once
+        let same = [st(7, "firefox", 55, "bananasplit_in5"), st(8, "firefox", 55, "bananasplit_in5")];
+        let p = plan(&BTreeMap::new(), &same, sink, &cables(), ours, &HashSet::new());
+        assert_eq!(p.learn, [("firefox".to_string(), 4)]);
     }
 
     #[test]
