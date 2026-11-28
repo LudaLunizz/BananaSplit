@@ -130,11 +130,29 @@ case "${1:-}" in
       # could have changed its line too. Compare it with what the release
       # workflow built (files on the release can be replaced by hand; a
       # run's files only by running release.yml again).
-      run_files "$WORK/run"
-      if [ -n "$RUN" ]; then
-        [ -s "$WORK/run/SHA256SUMS.txt" ] || fail "run $RUN left no SHA256SUMS.txt"
-        [ "$(grep -v '^#' "$WORK/SHA256SUMS.txt" | sort)" = "$(grep -v '^#' "$WORK/run/SHA256SUMS.txt" | sort)" ] \
-          || fail "$TAG's SHA256SUMS.txt is not the one release.yml run $RUN built"
+      # Any successful run of release.yml for the tag will do: builds are
+      # not byte for byte the same, and the release may be from an earlier
+      # run than the newest.
+      RUNS=$(gh api "repos/$REPO/actions/artifacts?name=$NAME" \
+        --jq '[.artifacts[] | select(.expired | not)] | sort_by(.created_at) | reverse | .[].workflow_run.id')
+      MATCH=
+      for RUN in $RUNS; do
+        FROM=$(gh api "repos/$REPO/actions/runs/$RUN" --jq '"\(.path) \(.event) \(.conclusion) \(.head_repository.full_name)"')
+        case "$FROM" in
+          ".github/workflows/release.yml push success $REPO" | ".github/workflows/release.yml workflow_dispatch success $REPO") ;;
+          *) continue ;;
+        esac
+        gh run download "$RUN" --repo "$REPO" --name "$NAME" --dir "$WORK/run-$RUN"
+        if [ -s "$WORK/run-$RUN/SHA256SUMS.txt" ] \
+          && [ "$(grep -v '^#' "$WORK/SHA256SUMS.txt" | sort)" = "$(grep -v '^#' "$WORK/run-$RUN/SHA256SUMS.txt" | sort)" ]; then
+          MATCH=$RUN
+          break
+        fi
+      done
+      if [ -n "$MATCH" ]; then
+        echo "$TAG's SHA256SUMS.txt is the one release.yml run $MATCH built"
+      elif [ -n "$RUNS" ] && [ "${BANANASPLIT_SIGN_UNCHECKED:-}" != 1 ]; then
+        fail "$TAG's SHA256SUMS.txt is not one that a successful release.yml run built"
       elif [ "${BANANASPLIT_SIGN_UNCHECKED:-}" != 1 ]; then
         fail "no files of release.yml left for $TAG to compare its SHA256SUMS.txt with (they expire after 90 days); check its checksums another way, then run again with BANANASPLIT_SIGN_UNCHECKED=1"
       fi
