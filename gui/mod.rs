@@ -1809,8 +1809,12 @@ mod tests {
         h.sky_seen();
         h.sky_json(&mut String::new());
         assert!(!lock(&h.sky).due(std::time::Instant::now()), "a sky on screen: read");
-        *lock(&h.sky_seen) = Some(std::time::Instant::now() - SKY_SEEN_FOR);
-        assert!(!lock(&h.sky_seen).is_some_and(|t| t.elapsed() < SKY_SEEN_FOR), "and it lapses");
+        // the last "on screen" too long ago (and the last reading too): not read
+        let past = std::time::Instant::now() - SKY_SEEN_FOR - Duration::from_secs(2);
+        *lock(&h.sky_seen) = Some(past);
+        *lock(&h.sky) = sky::Governor::default();
+        h.sky_json(&mut String::new());
+        assert!(lock(&h.sky).due(std::time::Instant::now()), "it lapses");
     }
 
     #[test]
