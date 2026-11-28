@@ -2381,11 +2381,19 @@ async function loadChanMenu(focus) {
     const r = await fetch("/api/devices", { headers: { "Accept": "application/json" } });
     if (menuCh === want && want >= 0) {
       if (r.ok) { menuData = await r.json(); menuRev = rev; buildChanMenu(focus); }
-      else $("cmenu").replaceChildren(el("div", "empty", await answerText(r)));
+      else { $("cmenu").replaceChildren(el("div", "empty", await answerText(r))); menuRetry(want, rev); }
     }
-  } catch (e) { /* the next change tries again */ }
+  } catch (e) {
+    if (menuCh === want && want >= 0) { $("cmenu").replaceChildren(el("div", "empty", "BananaSplit did not answer; trying again…")); menuRetry(want, rev); }
+  }
   menuLoading = false;
   if (menuAgain) { menuAgain = false; if (menuCh >= 0) loadChanMenu(false); }
+}
+// A list that could not be loaded: the render loop asks again in 2 s (not
+// on every frame, ten times a second), or at once when the devices change.
+function menuRetry(want, rev) {
+  menuRev = rev;
+  setTimeout(() => { if (menuCh === want && menuRev === rev) menuRev = -2; }, 2000);
 }
 function placeChanMenu() {
   if (menuCh < 0) return;
