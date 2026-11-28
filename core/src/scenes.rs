@@ -47,7 +47,7 @@ impl std::fmt::Display for SceneError {
         match self {
             SceneError::Name => write!(
                 f,
-                "scene names are 1-{MAX_NAME} letters, digits, spaces and - _ . , ( ) & + ' ! (not starting with a dot)"
+                "scene names are 1-{MAX_NAME} letters, digits, spaces and - _ . , ( ) & + ' ! (not starting with a dot, and not a name Windows keeps for a device: CON, NUL, COM1 …)"
             ),
             SceneError::NotAScene(path) => {
                 write!(f, "{} is not a BananaSplit scene; it is left alone", path.display())
@@ -84,10 +84,23 @@ into_string!(SceneError);
 pub fn validate_name(name: &str) -> Result<&str, SceneError> {
     let n = name.trim();
     let ok_char = |c: char| c.is_alphanumeric() || " -_.,()&+'!".contains(c);
-    if n.is_empty() || n.chars().count() > MAX_NAME || n.starts_with('.') || !n.chars().all(ok_char) {
+    if n.is_empty() || n.chars().count() > MAX_NAME || n.starts_with('.') || !n.chars().all(ok_char) || reserved(n) {
         return Err(SceneError::Name);
     }
     Ok(n)
+}
+
+/// Windows' device names (CON, NUL, COM1 …), also with something after a
+/// dot ("nul.live"): `scenes\NUL.ini` is the null device there, so such a
+/// scene could never be saved or loaded. The same everywhere, so scenes
+/// copied between computers keep working.
+fn reserved(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (stem.len() == 4
+            && (stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.as_bytes()[3].is_ascii_digit()
+            && stem.as_bytes()[3] != b'0')
 }
 
 /// The first line of every scene file; only such files are listed,
@@ -310,6 +323,13 @@ mod tests {
         assert!(validate_name("Café").is_ok());
         for bad in ["", "  ", ".hidden", "a/b", "../x", "a\\b", "x\ny", &"a".repeat(41), "a:b", "nul\0"] {
             assert!(validate_name(bad).is_err(), "{bad:?}");
+        }
+        // Windows' device names, in any case, also before a dot
+        for bad in ["CON", "nul", "Aux", "prn", "COM1", "lpt9", "nul.live", "CON .x"] {
+            assert!(validate_name(bad).is_err(), "{bad:?}");
+        }
+        for ok in ["Console", "COM0", "COM10", "Null", "my con", "LPT"] {
+            assert!(validate_name(ok).is_ok(), "{ok:?}");
         }
     }
 
