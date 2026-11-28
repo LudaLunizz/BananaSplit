@@ -36,9 +36,9 @@ use crate::apphome::key;
 use crate::cables;
 use crate::devices::{PulseInfo, Stream};
 use bananasplit::engine::{BUS_IDS, NUM_BUSES, NUM_STRIPS};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 const FILE: &str = "app-buses";
 
@@ -164,8 +164,10 @@ pub struct AppBuses {
     /// The file's modification time when it was last read or written.
     stamp: Option<SystemTime>,
     done: HashSet<u32>,
-    /// Streams whose move failed and was reported: tried again, told once.
-    failed: HashSet<u32>,
+    /// Streams whose move failed, and when it first did: tried again (a
+    /// cable just made may not take streams yet), told once, given up on
+    /// after [`RETRY_FOR`].
+    failed: HashMap<u32, Instant>,
 }
 
 fn mtime(path: &Path) -> Option<SystemTime> {
@@ -178,7 +180,7 @@ impl AppBuses {
         let path = config.parent().map_or_else(|| PathBuf::from(FILE), |d| d.join(FILE));
         let rules = std::fs::read_to_string(&path).map(|t| parse(&t)).unwrap_or_default();
         let stamp = mtime(&path);
-        AppBuses { path, rules, stamp, done: HashSet::new(), failed: HashSet::new() }
+        AppBuses { path, rules, stamp, done: HashSet::new(), failed: HashMap::new() }
     }
 
     /// Read the file again if someone edited it.
@@ -238,9 +240,13 @@ impl AppBuses {
             match cables::pactl(&["move-source-output", &id.to_string(), node]) {
                 Ok(_) => notes.push(format!("{} is back on {}{name}", key(s), BUS_IDS[b])),
                 Err(e) => {
-                    retry.push(id); // not done: the next report tries again
-                    if self.failed.insert(id) {
+                    let now = Instant::now();
+                    let first = *self.failed.entry(id).or_insert(now);
+                    if first == now {
                         notes.push(format!("could not put {} back on {}{name}: {e}", key(s), BUS_IDS[b]));
+                    }
+                    if !gave_up(first, now) {
+                        retry.push(id); // not done: the next report tries again
                     }
                 }
             }
@@ -249,14 +255,30 @@ impl AppBuses {
         // forget streams that ended, so the sets stay small
         let live = |id: &u32| info.recording.iter().any(|s| s.id == *id);
         self.done.retain(live);
-        self.failed.retain(live);
+        self.failed.retain(|id, _| live(id));
         notes
     }
+}
+
+/// How long a stream whose move keeps failing is tried again (a stream that
+/// refuses to move would else get a pactl on every report while it lives).
+const RETRY_FOR: Duration = Duration::from_secs(30);
+
+fn gave_up(first: Instant, now: Instant) -> bool {
+    now.duration_since(first) >= RETRY_FOR
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_move_that_keeps_failing_is_given_up_after_a_while() {
+        let t = Instant::now();
+        assert!(!gave_up(t, t), "tried again at first");
+        assert!(!gave_up(t, t + Duration::from_secs(29)));
+        assert!(gave_up(t, t + RETRY_FOR), "then left alone");
+    }
 
     fn st(id: u32, binary: &str, target: u32, pinned: &str) -> Stream {
         Stream {
