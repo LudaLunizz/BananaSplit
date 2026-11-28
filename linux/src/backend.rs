@@ -560,6 +560,11 @@ impl Backend {
     /// port: to both sides), like a `connect = ^client:` line does.
     pub fn connect_client(&self, ch: usize, client: &str) -> Result<(), String> {
         let (_, ours, side) = self.channel(ch).ok_or("bad channel")?;
+        // our own ports: a strip fed by a bus (or a bus by itself) is a
+        // feedback loop the routing table can't see
+        if client == self.client_name {
+            return Err(format!("{client} can't be connected to itself"));
+        }
         // a device's capture ports, not the monitor ports of its other side
         // (PipeWire lists a device's input and output as one JACK client
         // when they have the same name)

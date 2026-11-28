@@ -301,6 +301,17 @@ try:
 finally:
     check(m.stop() == 0, "quit cleanly")
 
+# ---- the mixer's own ports are never offered as a device -------------------
+m = Mixer()
+try:
+    st, msg = m.post(op="dev", ch=0, client="BananaSplit", v=1)
+    check(st != 200, f"strip 1 can't take in BananaSplit itself: {st} {msg}")
+finally:
+    check(m.stop() == 0, "quit cleanly")
+rep = open(os.path.join(m.home, "report.txt")).read()
+check(not re.search(r"^CONN BananaSplit:\S+ -> BananaSplit:", rep, re.M), "no port of the mixer feeds the mixer")
+check("connect = ^BananaSplit:" not in m.section("strip1"), "and nothing of it is kept")
+
 # ---- a headset's mono mic, and its output's monitor in the same client ------
 mark = tempfile.mktemp(prefix="bs-jackfd-")
 m = Mixer(MOCKJACK_HEADSET="1", MOCKJACK_FD_MARK=mark)
