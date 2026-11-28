@@ -84,7 +84,7 @@ into_string!(SceneError);
 pub fn validate_name(name: &str) -> Result<&str, SceneError> {
     let n = name.trim();
     let ok_char = |c: char| c.is_alphanumeric() || " -_.,()&+'!".contains(c);
-    if n.is_empty() || n.chars().count() > MAX_NAME || n.starts_with('.') || !n.chars().all(ok_char) || reserved(n) {
+    if n.is_empty() || n.chars().count() > MAX_NAME || n.starts_with('.') || !n.chars().all(ok_char) {
         return Err(SceneError::Name);
     }
     Ok(n)
@@ -92,8 +92,10 @@ pub fn validate_name(name: &str) -> Result<&str, SceneError> {
 
 /// Windows' device names (CON, NUL, COM1 …), also with something after a
 /// dot ("nul.live"): `scenes\NUL.ini` is the null device there, so such a
-/// scene could never be saved or loaded. The same everywhere, so scenes
-/// copied between computers keep working.
+/// scene could never be saved or loaded. Refused for a new scene on every
+/// system (scenes are copied between computers); a scene file that is
+/// there already ("Aux.ini" on Linux) is still listed, loaded, updated and
+/// deleted, and a MIDI binding to it kept.
 fn reserved(name: &str) -> bool {
     let stem = name.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
     matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
@@ -272,6 +274,9 @@ impl SceneStore {
     /// name is not a scene, or [`SceneError::Io`].
     pub fn save(&self, name: &str, sh: &Shared) -> Result<(), SceneError> {
         let path = self.path(name)?;
+        if reserved(name.trim()) && !path.is_file() {
+            return Err(SceneError::Name);
+        }
         Self::check_ours(&path)?;
         std::fs::create_dir_all(&self.dir).map_err(|e| IoError::new(&self.dir, e))?;
         Ok(crate::config::write_replacing(&path, &to_ini(sh))?)
@@ -326,11 +331,32 @@ mod tests {
         }
         // Windows' device names, in any case, also before a dot
         for bad in ["CON", "nul", "Aux", "prn", "COM1", "lpt9", "nul.live", "CON .x"] {
-            assert!(validate_name(bad).is_err(), "{bad:?}");
+            assert!(reserved(bad), "{bad:?}");
         }
-        for ok in ["Console", "COM0", "COM10", "Null", "my con", "LPT"] {
-            assert!(validate_name(ok).is_ok(), "{ok:?}");
+        for ok in ["Console", "COM0", "COM10", "Null", "my con", "LPT", "con-live"] {
+            assert!(!reserved(ok), "{ok:?}");
         }
+    }
+
+    /// A Windows device name is no name for a new scene; a scene of that
+    /// name that is there already (made on Linux before) keeps working.
+    #[test]
+    fn device_names_only_for_scenes_that_are_there() {
+        let dir = std::env::temp_dir().join(format!("bs-scenes-dev-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = SceneStore::new(dir.clone());
+        let sh = Shared::new();
+        assert!(matches!(store.save("Aux", &sh), Err(SceneError::Name)), "a new one is refused");
+        assert!(!dir.join("Aux.ini").exists());
+        // one made before (by an older version): listed, loaded, updated, deleted
+        store.save("Mix", &sh).unwrap();
+        std::fs::rename(dir.join("Mix.ini"), dir.join("Aux.ini")).unwrap();
+        assert_eq!(store.list(), ["Aux"]);
+        store.load("Aux", &sh).unwrap();
+        store.save("Aux", &sh).unwrap();
+        store.delete("Aux").unwrap();
+        assert!(store.list().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

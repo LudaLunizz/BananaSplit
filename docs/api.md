@@ -269,7 +269,7 @@ number.
 
 | `op` | Fields | Does | Answers |
 |---|---|---|---|
-| `scene` | `name` (1 to 40 letters, digits, spaces and ``- _ . , ( ) & + ' !``, not starting with a dot, and not a Windows device name such as `CON`, `NUL` or `COM1`), `act` (`load`, `save`, `delete`) | | `scene "Live" saved` ... |
+| `scene` | `name` (1 to 40 letters, digits, spaces and ``- _ . , ( ) & + ' !``, not starting with a dot; a new scene also not a Windows device name such as `CON`, `NUL` or `COM1`), `act` (`load`, `save`, `delete`) | | `scene "Live" saved` ... |
 | `theme` | `v` (`dark`, `light`, `auto`) | | `ok` |
 | `look` | `v` (`classic`, `console`, from 2.9.15 `milkyway`) | From 2.9.1: the theme set: the page's whole look, each with its own dark and light (`theme`). | `ok` |
 | `zoom` | `v` (0.5 to 2.0) | | `ok` |
