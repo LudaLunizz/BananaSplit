@@ -4124,9 +4124,10 @@ function renderDyn(S, force) {
   setText($("dyn-h"), "Clean-up & dynamics · " + c.id + " " + (c.name || ""));
   if (!held("hum" + dynCh)) for (const hz of [0, 50, 60]) setPressed($("hum" + hz), (c.dyn.hum || 0) === hz);
   $("humcard").classList.toggle("off", !c.dyn.hum);
-  const dnOk = S.sr === 48000;
-  setText($("dnnote"), dnOk ? $("dnnote").dataset.text || $("dnnote").textContent : "Only works at 48 kHz; the sound server runs at " + S.sr + " Hz, so it passes the strip through unchanged.");
-  if (!$("dnnote").dataset.text && dnOk) $("dnnote").dataset.text = $("dnnote").textContent;
+  const dnOk = S.sr === 48000, dnNote = $("dnnote");
+  // keep the page's own text before the first render can replace it
+  if (dnNote.dataset.text === undefined) dnNote.dataset.text = dnNote.textContent;
+  setText(dnNote, dnOk ? dnNote.dataset.text : "Only works at 48 kHz; the sound server runs at " + S.sr + " Hz, so it passes the strip through unchanged.");
   for (const [which, on, card, sw] of [["g", c.dyn.gate, "gatecard", "gateon"], ["c", c.dyn.comp, "compcard", "compon"], ["d", !!c.dyn.dn, "dncard", "dnon"]]) {
     if (!held(sw + dynCh)) { setPressed($(sw), on); setText($(sw), on ? "On" : "Off"); }
     $(card).classList.toggle("off", !on);
