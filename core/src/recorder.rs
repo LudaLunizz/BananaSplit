@@ -92,6 +92,8 @@ const ACTIVE: u32 = 1 << 31;
 const MULTI: u32 = 1 << 16;
 const MASK_SHIFT: u32 = 17;
 const HEADER_REFRESH: Duration = Duration::from_secs(2);
+/// The longest one pass of the writer spends writing before its housekeeping.
+const DRAIN_BUDGET: Duration = Duration::from_millis(200);
 const CHUNK_FRAMES: usize = 4096;
 
 // ---------------------------------------------------------------------------
@@ -1979,7 +1981,7 @@ fn writer_thread(tap: &RecTap, status: &Mutex<Status>, rx: &mpsc::Receiver<Cmd>)
             }
             Some(Cmd::Exit) | None => {}
         }
-        drain(tap, &mut cur, status);
+        drain_for(tap, &mut cur, status, Some(DRAIN_BUDGET));
         if let Some(t) = cur.as_mut()
             && t.refreshed.elapsed() >= HEADER_REFRESH
             && let Err(e) = t.refresh()
@@ -2037,9 +2039,21 @@ fn stop_take(tap: &RecTap, word: u32, status: &Mutex<Status>, why: String) -> bo
 
 /// Consume every complete block in the ring, writing those of the current take.
 fn drain(tap: &RecTap, cur: &mut Option<Take>, status: &Mutex<Status>) {
+    drain_for(tap, cur, status, None);
+}
+
+/// Like [`drain`], but back after `budget` even with blocks left: while the
+/// disk is slower than the audio, the writer's loop must still get to the
+/// header refresh and the disk-space check (else a crash leaves a header of
+/// 0 bytes and the low-disk stop never comes).
+fn drain_for(tap: &RecTap, cur: &mut Option<Take>, status: &Mutex<Status>, budget: Option<Duration>) {
     let Some(ring) = tap.ring.get() else { return };
     let mut wrote = false;
+    let t0 = Instant::now();
     loop {
+        if budget.is_some_and(|b| t0.elapsed() >= b) {
+            break;
+        }
         let avail = ring.available();
         if avail < HDR {
             break;
@@ -2346,6 +2360,25 @@ mod tests {
         let v = (0..n * ch).map(|i| f32::from_bits(ring.peek(HDR + i))).collect();
         ring.consume(HDR + n * ch);
         (w0 & 0xFFFF, n, gap, ch, v)
+    }
+
+    #[test]
+    fn a_drain_with_a_budget_comes_back_with_blocks_left() {
+        let tap = RecTap::new();
+        let mut rig = Rig::new();
+        tap.activate(7, false, 0);
+        for _ in 0..20 {
+            rig.cycle(&tap, 1, 64);
+        }
+        let ring = tap.ring();
+        let full = ring.available();
+        let status = Mutex::new(Recorder::new(RecTap::new(), 48000, Settings::default()).status());
+        // no time at all: the first block's check ends it, nothing taken
+        drain_for(&tap, &mut None, &status, Some(Duration::ZERO));
+        assert_eq!(ring.available(), full, "came back at once");
+        // no budget: everything
+        drain_for(&tap, &mut None, &status, None);
+        assert_eq!(ring.available(), 0);
     }
 
     #[test]
