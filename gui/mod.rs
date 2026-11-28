@@ -1390,15 +1390,19 @@ fn handle(mut s: TcpStream, hub: &Hub, port: u16) {
             Err(e) => fail(&mut s, Some(&req), &ApiError::new(503, e), ""),
         },
         ("GET", "/api/wave") => {
-            let q = Form::parse(&req.query);
-            let r = q.and_then(|q| {
-                let key = q.req("key")?.to_string();
-                let n = q.get("n").map_or(Ok(480), |v| v.parse::<usize>().map_err(|_| "bad n".to_string()))?;
-                hub.takes.wave_json(&key, n.clamp(16, 2048))
+            // a bad request is 400; 404 only for a recording that is not there
+            // (a script takes that for "deleted")
+            let r = Form::parse(&req.query).map_err(|e| ApiError::new(400, e)).and_then(|q| {
+                let key = q.req("key").map_err(|e| ApiError::new(400, e))?.to_string();
+                let n = q.get("n").map_or(Ok(480), |v| v.parse::<usize>().map_err(|_| ApiError::new(400, "bad n")))?;
+                if hub.takes.find(&key).is_none() {
+                    return Err(ApiError::new(404, "no such recording"));
+                }
+                hub.takes.wave_json(&key, n.clamp(16, 2048)).map_err(|e| ApiError::new(500, e))
             });
             match r {
                 Ok(j) => respond(&mut s, 200, "application/json", j.as_bytes(), ""),
-                Err(e) => fail(&mut s, Some(&req), &ApiError::new(404, e), ""),
+                Err(e) => fail(&mut s, Some(&req), &e, ""),
             }
         }
         ("GET", "/api/state") => {
@@ -2322,6 +2326,9 @@ mod tests {
         assert!(get("/api/takes").contains(r#""label":"mix""#));
         assert!(get("/api/wave?key=2026-10-21_14-03-05&n=16").contains(r#""n":16,"#));
         assert!(get("/api/wave?key=nope").starts_with("HTTP/1.1 404"));
+        // a bad request is no missing recording
+        assert!(get("/api/wave").starts_with("HTTP/1.1 400"), "no key");
+        assert!(get("/api/wave?key=2026-10-21_14-03-05&n=abc").starts_with("HTTP/1.1 400"), "bad n");
         h.close();
         h.player.shutdown();
         h.takes.shutdown();
