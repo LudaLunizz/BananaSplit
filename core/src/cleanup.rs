@@ -58,6 +58,8 @@ const REFILL: usize = 3 * FRAME;
 pub const DENOISE_DELAY: usize = 2 * FRAME;
 /// RNNoise wants samples on the 16-bit scale.
 const SCALE: f32 = 32768.0;
+/// Largest sample fed to RNNoise (32x full scale, after [`SCALE`]).
+const INPUT_LIMIT: f32 = 32.0 * SCALE;
 
 /// The hum remover of one strip.
 #[derive(Clone)]
@@ -181,7 +183,10 @@ impl Denoise {
         let (mut e_in, mut e_out) = (0.0f32, 0.0f32);
         for c in 0..sides {
             for (w, x) in self.work_in.iter_mut().zip(&self.inb[c]) {
-                *w = x * SCALE;
+                // A huge finite sample (a corrupt VBAN float) would turn
+                // into inf here, and inf - inf in the input high-pass makes
+                // its memory NaN for good: the strip would stay silent.
+                *w = (x * SCALE).clamp(-INPUT_LIMIT, INPUT_LIMIT);
             }
             self.st[c].process_frame(&mut self.work_out, &self.work_in);
             for (o, y) in self.outb[c].iter_mut().zip(&self.work_out) {
@@ -512,5 +517,20 @@ mod tests {
         for i in 10_000..48_000 {
             assert!((y[i] - x[i - DENOISE_DELAY]).abs() < 1e-6, "sample {i}");
         }
+    }
+
+    /// One absurd sample (finite, but beyond what inf-free maths can square)
+    /// must not stop the suppressor for good.
+    #[test]
+    fn denoise_survives_a_huge_sample() {
+        let p = params();
+        p.denoise_on.store(true, Relaxed);
+        let mut c = CleanRt::new(48_000);
+        c.reset(&p);
+        let mut x = sine(300.0, 0.3, 0, 48_000);
+        x[10_000] = 1e35;
+        let y = run(&mut c, &p, &x, true);
+        assert!(y.iter().all(|v| v.is_finite()));
+        assert!(rms(&y[36_000..]) > 0.05, "silent after the spike: {}", rms(&y[36_000..]));
     }
 }
