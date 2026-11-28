@@ -179,7 +179,10 @@ impl Denoise {
                 // A huge finite sample (a corrupt VBAN float) would turn
                 // into inf here, and inf - inf in the input high-pass makes
                 // its memory NaN for good: the strip would stay silent.
-                *w = (x * SCALE).clamp(-INPUT_LIMIT, INPUT_LIMIT);
+                // (NaN too: the hum notches before this can make one from
+                // such a sample within the cycle, and clamp lets NaN through)
+                let v = x * SCALE;
+                *w = if v.is_nan() { 0.0 } else { v.clamp(-INPUT_LIMIT, INPUT_LIMIT) };
             }
             self.st[c].process_frame(&mut self.work_out, &self.work_in);
             for (o, y) in self.outb[c].iter_mut().zip(&self.work_out) {
@@ -298,7 +301,7 @@ impl CleanRt {
             self.dn.hold = REFILL;
         }
         self.dn.amount = DENOISE[D_AMOUNT].clamp(p.denoise[D_AMOUNT].load()) / 100.0;
-        let fin = |v: f32| if v.is_finite() { v } else { 0.0 };
+        let fin = crate::engine::sanitize;
         for i in 0..l.len().min(r.len()) {
             let (mut a, mut b) = (fin(l[i]), fin(r[i]));
             if mono {
@@ -571,15 +574,30 @@ mod tests {
     /// must not stop the suppressor for good.
     #[test]
     fn denoise_survives_a_huge_sample() {
-        let p = params();
-        p.denoise_on.store(true, Relaxed);
-        let mut c = CleanRt::new(48_000);
-        c.reset(&p);
-        let mut x = sine(300.0, 0.3, 0, 48_000);
-        x[10_000] = 1e35;
-        let y = run(&mut c, &p, &x, true);
-        assert!(y.iter().all(|v| v.is_finite()));
-        assert!(rms(&y[36_000..]) > 0.05, "silent after the spike: {}", rms(&y[36_000..]));
+        for hum in [0, 50] {
+            let p = params();
+            p.denoise_on.store(true, Relaxed);
+            p.hum.store(hum, Relaxed);
+            let mut c = CleanRt::new(48_000);
+            c.reset(&p);
+            let mut x = sine(330.0, 0.3, 0, 4 * 48_000);
+            // as the engine hands it over (sanitized)
+            x[10_000] = crate::engine::sanitize(1e35);
+            let y = run(&mut c, &p, &x, true);
+            assert!(y.iter().all(|v| v.is_finite()), "hum {hum}");
+            // the notches ring a while after a +36 dBFS click; then all is back
+            let r = rms(&y[3 * 48_000..]) / (0.3 / 2f32.sqrt());
+            assert!((0.8..1.2).contains(&r), "hum {hum}: not back after the spike: {r}");
+            // the same while muted (the suppressor listens)
+            let mut c = CleanRt::new(48_000);
+            c.reset(&p);
+            for chunk in x[..24_000].chunks(256) {
+                c.listen(&p, chunk, chunk, true);
+            }
+            let y = run(&mut c, &p, &x[24_000..], true);
+            let r = rms(&y[2 * 48_000..]) / (0.3 / 2f32.sqrt());
+            assert!((0.8..1.2).contains(&r), "hum {hum}, muted at the spike: not back after it: {r}");
+        }
     }
 
     /// The meter shows what really leaves: at amount 0 the dry signal
