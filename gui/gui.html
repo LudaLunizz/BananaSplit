@@ -2502,8 +2502,8 @@ function buildChanMenu(focus) {
     sub: (def ? "Now " + def.label + ". " : "") + "Follows what you pick in " + (MAC ? "System Settings › Sound" : "the sound settings"),
     act: (v) => menuSend({ op: "devdefault", ch, v: v ? 1 : 0 }),
   });
-  // a line that names a device is that device's tick above (a JACK pattern on Linux and Windows, the device on macOS)
-  const exact = new Set(cands.map((x) => (MAC ? x.client : "^" + reEscape(x.client) + ":")));
+  // a line that names a device is that device's tick above (a JACK pattern on Linux, the device's name on Windows and macOS)
+  const exact = new Set(cands.map((x) => (PLATFORM !== "linux" ? x.client : "^" + reEscape(x.client) + ":")));
   for (const p of C.connect.filter((p) => p !== "@default" && !exact.has(p))) {
     item({ on: true, label: "connect = " + p, sub: "A line of the config file; click to remove it", act: () => menuSend({ op: "devpattern", ch, pattern: p }) });
   }

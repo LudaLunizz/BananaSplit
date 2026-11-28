@@ -304,6 +304,21 @@ fn candidates(o: &mut String, devs: &[DevInfo], default: Option<&str>) {
     }
 }
 
+/// The devices a channel's `connect` entries bring in now (full names, each
+/// once), its cable left out.
+fn connected<'a>(connect: &[String], devs: &'a [DevInfo], def: Option<&str>, cable: Option<&str>) -> Vec<&'a str> {
+    let mut v: Vec<&str> = Vec::new();
+    for x in connect {
+        if let Some(d) = route::resolve(x, devs, def)
+            && Some(d.name.as_str()) != cable
+            && !v.contains(&d.name.as_str())
+        {
+            v.push(&d.name);
+        }
+    }
+    v
+}
+
 fn list(cfg: &Config) -> String {
     list_with(cfg, &read_devs())
 }
@@ -342,15 +357,16 @@ fn list_with(cfg: &Config, devs: &Result<Devs, String>) -> String {
         o.push_str(flag(cable.is_some()));
         o.push_str(",\"name\":");
         jstr(&mut o, route::short_name(label.as_deref().unwrap_or("Virtual cable")));
-        // what is connected, by short name: the entries, plus the cable
-        // unless an entry already names it
+        // the devices the entries bring in now, by their full names (the
+        // candidates' "client": the page ticks those), the cable left out
+        // (it has a section of its own)
         o.push_str("},\"conn\":[");
-        let extra = cable.as_ref().filter(|c| !connect.iter().any(|x| x.to_lowercase() == c.to_lowercase()));
-        for (k, x) in connect.iter().chain(extra).enumerate() {
+        let (devs, def) = if ch < NUM_STRIPS { (caps, def_cap) } else { (rens, def_ren) };
+        for (k, n) in connected(connect, devs, def, cable.as_deref()).iter().enumerate() {
             if k > 0 {
                 o.push(',');
             }
-            jstr(&mut o, route::short_name(x));
+            jstr(&mut o, n);
         }
         // and the entries as written
         o.push_str("],\"connect\":[");
@@ -687,19 +703,28 @@ mod tests {
         let devs = Devs { caps, rens, def_cap: Some("id0".into()), def_ren: None };
         let o = list_with(&cfg, &Ok(devs));
         assert!(o.starts_with(r#"{"cables":{"ok":true,"none":false,"why":""},"pulse":false,"strip":[{"client":"Splitter 1 Output (Splitter Cables)","label":"Splitter 1 Output","kind":"device","default":true},"#), "{o}");
-        assert!(o.contains(r#""ch":[{"id":"1","cable":{"on":true,"name":"Splitter 1"},"conn":["@default","Mic \"\u003c1\u003e\"","Splitter 1 Output"],"connect":["@default","Mic \"\u003c1\u003e\""]},"#), "{o}");
+        // only cables here: @default (a cable) and the mic line bring in nothing
+        assert!(o.contains(r#""ch":[{"id":"1","cable":{"on":true,"name":"Splitter 1"},"conn":[],"connect":["@default","Mic \"\u003c1\u003e\""]},"#), "{o}");
+        assert!(
+            o.contains(r#"{"id":"V1","cable":{"on":false,"name":"Virtual cable"},"conn":[],"connect":["@default"]}"#),
+            "{o}"
+        );
+        assert!(o.ends_with(r#"{"id":"B2","cable":{"on":true,"name":"Splitter B2"},"conn":[],"connect":[]}]}"#), "{o}");
+        // real devices: what a line brings in is named as the device list
+        // names it (the page ticks it), each once, the cable left out
+        let (mut caps, mut rens) = splitter(&[]);
+        caps.push(DevInfo { name: "Microphone (Realtek(R) Audio)".into(), id: "mic".into() });
+        rens.push(DevInfo { name: "Speakers (HyperX Virtual Surround Sound)".into(), id: "hx".into() });
+        cfg.strips[0].connect =
+            vec!["Microphone (Realtek(R) Audio)".into(), "micro".into(), "Splitter 1 Output".into()];
+        let o = list_with(&cfg, &Ok(Devs { caps, rens, def_cap: None, def_ren: Some("hx".into()) }));
         assert!(
             o.contains(
-                r#"{"id":"V1","cable":{"on":false,"name":"Virtual cable"},"conn":["@default"],"connect":["@default"]}"#
+                r#"{"id":"1","cable":{"on":true,"name":"Splitter 1"},"conn":["Microphone (Realtek(R) Audio)"],"#
             ),
             "{o}"
         );
-        assert!(
-            o.ends_with(
-                r#"{"id":"B2","cable":{"on":true,"name":"Splitter B2"},"conn":["Splitter B2 Input"],"connect":[]}]}"#
-            ),
-            "{o}"
-        );
+        assert!(o.contains(r#"{"id":"V1","cable":{"on":false,"name":"Virtual cable"},"conn":["Speakers (HyperX Virtual Surround Sound)"],"#), "{o}");
         // the devices could not be read: empty lists and the reason
         assert_eq!(
             list_with(&Config::default(), &Err("no COM".into())).split(",\"ch\"").next().unwrap(),
