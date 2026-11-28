@@ -978,32 +978,55 @@ impl Midi {
         now: Instant,
         mut send: impl FnMut(&[u8]) -> Result<(), String>,
     ) -> Result<(), String> {
-        let mut i = lockm(&self.inner);
-        let refeed = std::mem::take(&mut i.refeed);
-        let Inner { bindings, rt, .. } = &mut *i;
-        for (b, r) in bindings.iter().zip(rt.iter_mut()) {
-            let Action::Value(t) = &b.action else { continue };
-            if !b.feedback || matches!(b.src, Src::Program { .. }) {
-                continue;
+        // what to send, decided under the lock; sent without it (an ALSA
+        // client blocks while the kernel's queue is full: 256 NRPN bindings
+        // to a 31.25 kbaud DIN port take a second, and every API call and
+        // incoming message waits on this lock)
+        let mut out: Vec<(usize, Src, f32, Vec<[u8; 3]>)> = Vec::new();
+        {
+            let mut i = lockm(&self.inner);
+            let refeed = std::mem::take(&mut i.refeed);
+            let Inner { bindings, rt, .. } = &mut *i;
+            for (k, (b, r)) in bindings.iter().zip(rt.iter_mut()).enumerate() {
+                let Action::Value(t) = &b.action else { continue };
+                if !b.feedback || matches!(b.src, Src::Program { .. }) {
+                    continue;
+                }
+                if r.moved.is_some_and(|m| now.duration_since(m) < Duration::from_millis(ECHO_MS)) {
+                    continue;
+                }
+                let v = t.read(hub);
+                if !refeed && r.fed == Some(v) {
+                    continue;
+                }
+                if r.wrote.is_some_and(|w| (w - t.norm_of(v)).abs() >= 1e-4) {
+                    r.wrote = None; // moved by something else: pick up again
+                }
+                out.push((k, b.src, v, encode(b.src, t.norm_of(v))));
             }
-            if r.moved.is_some_and(|m| now.duration_since(m) < Duration::from_millis(ECHO_MS)) {
-                continue;
-            }
-            let v = t.read(hub);
-            if !refeed && r.fed == Some(v) {
-                continue;
-            }
-            if r.wrote.is_some_and(|w| (w - t.norm_of(v)).abs() >= 1e-4) {
-                r.wrote = None; // moved by something else: pick up again
-            }
-            let msgs = encode(b.src, t.norm_of(v));
-            for m in &msgs {
-                send(&m[..msg_len(m[0])])?;
-            }
-            r.fed = Some(v);
-            r.sent = Some((now, msgs));
         }
-        Ok(())
+        let mut done = 0;
+        let mut res = Ok(());
+        'send: for (_, _, _, msgs) in &out {
+            for m in msgs {
+                if let Err(e) = send(&m[..msg_len(m[0])]) {
+                    res = Err(e);
+                    break 'send;
+                }
+            }
+            done += 1;
+        }
+        // the ones sent are fed (a binding changed meanwhile is left out:
+        // the next round sends to it)
+        let mut i = lockm(&self.inner);
+        let Inner { bindings, rt, .. } = &mut *i;
+        for (k, src, v, msgs) in out.into_iter().take(done) {
+            if bindings.get(k).is_some_and(|b| b.src == src) {
+                rt[k].fed = Some(v);
+                rt[k].sent = Some((now, msgs));
+            }
+        }
+        res
     }
 }
 
@@ -1295,6 +1318,41 @@ pub mod fake {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Feedback is sent without the lock held: a send that blocks (a full
+    /// ALSA queue) must not hold up the API and the incoming messages.
+    #[test]
+    fn feedback_sends_without_the_lock() {
+        let h = crate::gui::tests::hub();
+        let dir = std::env::temp_dir().join(format!("bs-midi-lock-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let midi = Midi::load(dir.join("midi.json"));
+        let t = super::super::v1::Target::parse("/strips/2/mute").unwrap();
+        let src = Src::Note { ch: 0, note: 9 };
+        midi.bind(Binding::new(src, Action::Value(t), Some(Mode::Toggle), None, Some(true)).unwrap()).unwrap();
+        let mut sends = 0;
+        midi.feedback(&h, Instant::now(), |_| {
+            assert!(midi.inner.try_lock().is_ok(), "the lock was held while sending");
+            sends += 1;
+            Ok(())
+        })
+        .unwrap();
+        assert!(sends > 0);
+        // marked as fed: nothing again for the same value
+        midi.feedback(&h, Instant::now() + Duration::from_secs(1), |_| panic!("sent twice")).unwrap();
+        // a send that fails leaves it to the next round
+        t.write(&h, 1.0).unwrap();
+        let r = midi.feedback(&h, Instant::now() + Duration::from_secs(2), |_| Err("gone".into()));
+        assert!(r.is_err());
+        let mut again = 0;
+        midi.feedback(&h, Instant::now() + Duration::from_secs(3), |_| {
+            again += 1;
+            Ok(())
+        })
+        .unwrap();
+        assert!(again > 0, "sent again after the failure");
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     /// A port that echoes what feedback sends (Midi Through, a controller
     /// with local echo): the echo of "mute on" must not toggle it back off.
