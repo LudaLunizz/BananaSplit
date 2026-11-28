@@ -612,6 +612,20 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### What's new in 2.9.18
+
+* **Fifty review fixes** from five rounds over 2.9.17, each with a test where it can run:
+  * **Noise suppressor and hum remover**: a huge input sample no longer silences a strip for good; an unmuted strip is heard at once; the meter measures what leaves, after the amount; the 48 kHz warning in the clean-up window no longer sticks.
+  * **Recorder and player**: the low-disk stop survives a sample-rate change; a start that times out leaves no hidden take and no files; `rec.quietSecs` is right on MP3 at 96 kHz; a waveform that fails to load is asked for again; MP3 files without a frame count play to their end and hand over to the next part.
+  * **Devices and channel menus**: the mixer can't be connected to its own ports; a device list that fails is asked again; a long non-Latin name cut by JACK still finds its device; a stream that will not move is left alone after 30 s; two streams of one app on two strips no longer swap its strip.
+  * **MIDI**: pressure (aftertouch) is not learned as a CC; feedback echoed back by the port is not taken for a move, and it is sent without holding the lock.
+  * **Deck, limiter and scenes**: only a finger, pen tip or left button moves a deck fader; a bus's "from" line counts the buses sent into it; scrolling down from a positive limit lowers it instead of switching it off; Delete always asks for its second click; Windows device names are refused as names for new scenes.
+  * **Milky Way**: the GPU load is read only while a page has the sky on screen.
+  * **Engine and API**: a strip takes in at most +36 dBFS; a v1 API number beyond f32 goes to the limit, not the default; a request must arrive within 10 s; `/api/wave` answers 400 to a bad request and 404 only for a missing recording.
+  * **Windows**: a late capture packet no longer gets a period of silence; a headset with "Virtual" in its name is no cable, Virtual Desktop's audio device is virtual again; a picked device shows as ticked; `--install` works with a curly apostrophe in the path.
+  * **Releases**: the Debian package's changelog says what the version changed; no release without a CHANGELOG section; `sign-release.sh` checks an existing release's files against the build before signing and never signs a mismatch.
+* The NOTICE file links nnnoiseless to the right author (jneem).
+
 ### What's new in 2.9.17
 
 * **Pause the Milky Way sky** (#248): in the Milky Way look a pause button sits left of VBAN at the top; it stops the sky (the picture stays) and turns into a play button that lets it move on from there. The sky also **pauses by itself while the graphics card is busy**: 60 % or more over 5 seconds (a game, a video export) pauses it for at least 5 minutes, then until the card is at most 40 % busy again; play moves it at once and keeps that pause away for 5 minutes. MENU ▸ **Auto-pause the sky at 60% GPU** turns that off (config `[gui] sky_autopause = false`, API `op=skyauto`; the button is `op=skypause`; both in the state's new `sky` part). The load is read from amdgpu on Linux; other graphics cards and Windows and macOS do not report one, so there the sky pauses only with the button.
