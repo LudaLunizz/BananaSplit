@@ -142,10 +142,6 @@ struct Denoise {
     hold: usize,
     /// Amount 0..1 now (glides to the setting).
     amount: f32,
-    /// Sum of squares in and out over the last frame (for the meter), and how
-    /// many frames have been measured since the meter last read them.
-    e_in: f32,
-    e_out: f32,
 }
 
 impl Denoise {
@@ -163,8 +159,6 @@ impl Denoise {
             level: 1.0,
             hold: 0,
             amount: 1.0,
-            e_in: 0.0,
-            e_out: 0.0,
         }
     }
 
@@ -180,7 +174,6 @@ impl Denoise {
     /// copied to the right).
     fn run_frame(&mut self, mono: bool) {
         let sides = if mono { 1 } else { 2 };
-        let (mut e_in, mut e_out) = (0.0f32, 0.0f32);
         for c in 0..sides {
             for (w, x) in self.work_in.iter_mut().zip(&self.inb[c]) {
                 // A huge finite sample (a corrupt VBAN float) would turn
@@ -190,17 +183,12 @@ impl Denoise {
             }
             self.st[c].process_frame(&mut self.work_out, &self.work_in);
             for (o, y) in self.outb[c].iter_mut().zip(&self.work_out) {
-                let v = clean(y / SCALE);
-                *o = v;
-                e_out += v * v;
+                *o = clean(y / SCALE);
             }
-            e_in += self.inb[c].iter().map(|x| x * x).sum::<f32>();
         }
         if mono {
             self.outb[1] = self.outb[0];
         }
-        self.e_in = e_in;
-        self.e_out = e_out;
     }
 }
 
@@ -346,8 +334,6 @@ impl CleanRt {
                 if self.dn.path == Path::Delayed || want == Path::Delayed {
                     self.dn.run_frame(mono);
                     frames += 1;
-                    e_in += self.dn.e_in;
-                    e_out += self.dn.e_out;
                 }
             }
             // switching: fade the path in use out, change, hold, fade in
@@ -371,6 +357,15 @@ impl CleanRt {
                 Path::Direct => x,
                 Path::Delayed => mix(dry, wet, self.dn.amount),
             };
+            if self.dn.path == Path::Delayed {
+                // the meter: what leaves against the same (delayed) input,
+                // after the amount's mix
+                let sides = if mono { 1 } else { 2 };
+                for c in 0..sides {
+                    e_in += dry[c] * dry[c];
+                    e_out += y[c] * y[c];
+                }
+            }
             let g = self.dn.level;
             l[i] = y[0] * g;
             r[i] = if mono { y[0] * g } else { y[1] * g };
@@ -379,7 +374,7 @@ impl CleanRt {
             // just finished switching off: next cycles skip all of this
             self.dn.clear();
         }
-        if frames > 0 {
+        if frames > 0 || e_in > 1e-12 {
             let gr = if e_in > 1e-12 { (10.0 * (e_out.max(1e-20) / e_in).log10()).clamp(-60.0, 0.0) } else { 0.0 };
             p.denoise_gr.store(gr);
         }
@@ -532,5 +527,27 @@ mod tests {
         let y = run(&mut c, &p, &x, true);
         assert!(y.iter().all(|v| v.is_finite()));
         assert!(rms(&y[36_000..]) > 0.05, "silent after the spike: {}", rms(&y[36_000..]));
+    }
+
+    /// The meter shows what really leaves: at amount 0 the dry signal
+    /// passes, so nothing is taken away.
+    #[test]
+    fn denoise_meter_follows_the_amount() {
+        let p = params();
+        p.denoise_on.store(true, Relaxed);
+        p.denoise[D_AMOUNT].store(0.0);
+        let mut c = CleanRt::new(48_000);
+        c.reset(&p);
+        let mut seed = 0x0bad_cafe_1234_5678u64;
+        let x: Vec<f32> = (0..48_000)
+            .map(|_| {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                ((seed >> 40) as f32 / (1u64 << 24) as f32 - 0.5) * 0.004
+            })
+            .collect();
+        run(&mut c, &p, &x, true);
+        assert!(p.denoise_gr.load() > -0.5, "meter {} at amount 0", p.denoise_gr.load());
     }
 }
