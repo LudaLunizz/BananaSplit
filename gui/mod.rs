@@ -180,7 +180,7 @@ pub enum DevOp {
 }
 
 /// Where the main loop sends the answer to a [`Request::Dev`].
-pub struct Reply(pub mpsc::Sender<Result<String, String>>);
+pub struct Reply(pub mpsc::Sender<Result<String, String>>, Arc<AtomicBool>);
 
 impl PartialEq for Reply {
     fn eq(&self, _: &Reply) -> bool {
@@ -195,6 +195,12 @@ impl std::fmt::Debug for Reply {
 }
 
 impl Reply {
+    /// The asker stopped waiting (and told the page "try again"): the main
+    /// loop must not do it anyway, later, behind the page's back.
+    pub fn abandoned(&self) -> bool {
+        self.1.load(SeqCst)
+    }
+
     pub fn send(self, r: Result<String, String>) {
         let _ = self.0.send(r);
     }
@@ -346,9 +352,17 @@ impl Hub {
 
     /// Ask the main loop (JACK, the cables, the config) and wait for its answer.
     pub fn ask(&self, op: DevOp) -> Result<String, String> {
+        self.ask_within(op, Duration::from_secs(5))
+    }
+
+    fn ask_within(&self, op: DevOp, limit: Duration) -> Result<String, String> {
         let (tx, rx) = mpsc::channel();
-        self.request(Request::Dev(op, Reply(tx)));
-        rx.recv_timeout(Duration::from_secs(5)).map_err(|_| "BananaSplit is busy; try again".to_string())?
+        let gone = Arc::new(AtomicBool::new(false));
+        self.request(Request::Dev(op, Reply(tx, gone.clone())));
+        rx.recv_timeout(limit).map_err(|_| {
+            gone.store(true, SeqCst);
+            "BananaSplit is busy; try again".to_string()
+        })?
     }
 
     /// Which mixer this is (its JACK client name), for `/api/ping`.
@@ -1753,6 +1767,15 @@ mod tests {
 
     fn req(raw: &str) -> Result<Req, ApiError> {
         read_request(&mut raw.as_bytes())
+    }
+
+    #[test]
+    fn a_device_action_given_up_on_is_not_done_later() {
+        let h = hub();
+        let r = h.ask_within(DevOp::List, Duration::from_millis(10));
+        assert_eq!(r, Err("BananaSplit is busy; try again".into()));
+        let reqs = h.take_requests();
+        assert!(matches!(&reqs[..], [Request::Dev(DevOp::List, reply)] if reply.abandoned()), "{reqs:?}");
     }
 
     /// A client sending a byte at a time, slowly.
