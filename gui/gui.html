@@ -2700,8 +2700,11 @@ document.addEventListener("click", (e) => { if (!e.target.closest(".menuwrap")) 
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeMenus(); closeChanMenu(); } });
 document.querySelectorAll("#mainmenu [data-op]").forEach((b) => b.addEventListener("click", () => { closeMenus(); send({ op: b.dataset.op }, false); }));
 
-let sceneDelArm = 0;
+// the first click on Delete arms it for 3 s, for that scene in this opening
+// of the menu only (a menu opened again, or another scene, asks again)
+let sceneDelArm = 0, sceneDelName = "";
 function buildSceneMenu() {
+  sceneDelArm = 0;
   const m = $("scenemenu");
   m.replaceChildren();
   const cur = last ? last.scene : "";
@@ -2729,8 +2732,9 @@ function buildSceneMenu() {
     del.append(el("span", "chk"), document.createTextNode("Delete “" + cur + "”"));
     del.addEventListener("click", (e) => {
       e.stopPropagation();
-      if (performance.now() < sceneDelArm) { closeMenus(); send({ op: "scene", act: "delete", name: cur }, false); return; }
+      if (performance.now() < sceneDelArm && sceneDelName === cur) { closeMenus(); send({ op: "scene", act: "delete", name: cur }, false); return; }
       sceneDelArm = performance.now() + 3000;
+      sceneDelName = cur;
       del.lastChild.textContent = "Click again to delete “" + cur + "”";
     });
     m.append(upd, del);
