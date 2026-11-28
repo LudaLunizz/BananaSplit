@@ -2612,14 +2612,24 @@ function shownTake() {
   if (browseKey && takes.some((t) => t.key === browseKey)) return browseKey;
   return takes.length ? takes[takes.length - 1].key : null;
 }
+// A waveform that failed to load (the file not finished yet, a busy disk) is
+// asked for again after 2 s, up to 5 times for the same take and width.
+let waveTries = { want: "", n: 0 };
 async function loadWave(key, n, want) {
   waveFor = want;
+  let ok = false;
   try {
     const r = await fetch("/api/wave?" + new URLSearchParams({ key, n }));
-    if (!r.ok || waveFor !== want) return;
-    const j = await r.json();
-    if (waveFor === want) { wave = j; drawWave(); }
-  } catch (e) { /* ignore */ }
+    if (waveFor !== want) return;
+    if (r.ok) {
+      const j = await r.json();
+      if (waveFor === want) { wave = j; drawWave(); }
+      ok = true;
+    }
+  } catch (e) { /* tried again below */ }
+  if (ok || waveFor !== want) return;
+  if (waveTries.want !== want) waveTries = { want, n: 0 };
+  if (++waveTries.n < 5) setTimeout(() => { if (waveFor === want) waveFor = ""; }, 2000);
 }
 function stepTake(d) {
   const key = shownTake();
