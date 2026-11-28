@@ -39,6 +39,11 @@ jobs:
             echo "::error::Tag $TAG does not match linux/Cargo.toml version $version (v$version or 0.$version)"
             exit 1
           fi
+          # the .deb's changelog and the release notes come from it
+          if ! grep -q "^## \[$version\]" ../CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no section '## [$version]'"
+            exit 1
+          fi
 
       - name: Build and check packages
         run: sh packaging/build-packages.sh
