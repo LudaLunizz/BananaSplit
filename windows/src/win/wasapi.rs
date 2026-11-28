@@ -655,6 +655,10 @@ fn capture_thread(s: Stream, mut prod: Producer, stop: &AtomicBool, stats: &Stat
         return;
     }
     let quiet = s.period_frames.max(1) as usize;
+    // when the last packet came: only an endpoint that has sent nothing for
+    // IDLE_AFTER is idle (a packet a little late is not: silence pushed
+    // then would land in the middle of real audio, a click)
+    let mut last_packet = std::time::Instant::now();
     'run: while !stop.load(Relaxed) {
         let mut got_data = false;
         if !s.wait_ms(10) {
@@ -662,7 +666,7 @@ fn capture_thread(s: Stream, mut prod: Producer, stop: &AtomicBool, stats: &Stat
             // unplugged microphone) produces no packets at all. Feed its ring
             // silence at real-time pace, or the strip's reader runs dry thirty
             // times a second and reports xruns for a channel with no audio.
-            if prod.len() < quiet * 2 {
+            if feed_silence(last_packet.elapsed(), prod.len(), quiet) {
                 prod.push_silence(quiet);
             }
             continue;
@@ -707,12 +711,23 @@ fn capture_thread(s: Stream, mut prod: Producer, stop: &AtomicBool, stats: &Stat
             // SAFETY: releases the packet the successful GetBuffer above handed out, with its frame count.
             unsafe { (cap.vt().ReleaseBuffer)(cap.as_ptr(), frames) };
             got_data = true;
+            last_packet = std::time::Instant::now();
         }
-        if !got_data && prod.len() < quiet * 2 {
+        if !got_data && feed_silence(last_packet.elapsed(), prod.len(), quiet) {
             prod.push_silence(quiet);
         }
     }
     s.stop();
+}
+
+/// How long a capture endpoint sends nothing before it counts as idle (and
+/// its ring is fed silence): a few 10 ms periods, so a late packet is not.
+const IDLE_AFTER: std::time::Duration = std::time::Duration::from_millis(40);
+
+/// Feed an idle endpoint's ring `quiet` frames of silence now? Only once no
+/// packet came for [`IDLE_AFTER`], and while the ring holds under two periods.
+fn feed_silence(since_packet: std::time::Duration, ring_len: usize, quiet: usize) -> bool {
+    since_packet >= IDLE_AFTER && ring_len < quiet * 2
 }
 
 fn sink_thread(s: Stream, mut rd: DriftReader, stop: &AtomicBool, stats: &Stats, shared: &Shared) {
@@ -889,5 +904,20 @@ fn master_thread(
     }
     if let Some(s) = &out {
         s.stop();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn a_late_packet_is_not_silence() {
+        // a 10 ms period, the packet 11 ms late, the ring low: wait for it
+        assert!(!feed_silence(Duration::from_millis(11), 500, 480));
+        // nothing for 50 ms: an idle endpoint, fed at real-time pace
+        assert!(feed_silence(Duration::from_millis(50), 500, 480));
+        assert!(!feed_silence(Duration::from_millis(50), 960, 480), "the ring is full enough");
     }
 }
