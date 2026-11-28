@@ -546,6 +546,7 @@ A request that cannot be done is answered with a 4xx or 5xx status and its messa
 | 400 | A command that is wrong or cannot be done (the message says why), a body that is not UTF-8, a request that cannot be read. |
 | 403 | Another user, a wrong `Host`, a request from another site or without `X-BananaSplit: 1`, a protected operation without the right [token](#the-token). |
 | 404 | An unknown path, a recording that is not there, no updater. |
+| 500 | A recording that is there but cannot be read (`/api/wave`). |
 | 405 | A method other than `GET` or `POST`. |
 | 408, 411, 413, 431 | A request that did not arrive in time, has no `Content-Length`, is too large, or has too large a header. |
 | 503 | Too many connections or event streams, the main loop is busy, or the system's devices cannot be listed. |
