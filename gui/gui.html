@@ -3184,6 +3184,14 @@ const sky = (() => {
     if (!raf && moving() && !document.hidden) { lastNow = performance.now(); raf = requestAnimationFrame(tick); }
     if (!moving()) draw();
   }
+  // Tell BananaSplit while the sky is on screen: only then does it read the
+  // graphics card's load for the automatic pause (not in the tray).
+  const seen = () => {
+    if (shown && !document.hidden)
+      fetch("/api/cmd", { method: "POST", headers: cmdHeaders(), body: "op=skyseen" }).catch(() => {});
+  };
+  setInterval(seen, 2000);
+  document.addEventListener("visibilitychange", seen);
   function show(on) {
     if (on && !gl && !failed) {
       try { failed = !build(); } catch (e) { failed = true; }

@@ -340,6 +340,8 @@ pub enum Cmd {
     SkyPause(bool),
     /// The sky's automatic pause while the GPU is busy (`skyauto`).
     SkyAutopause(bool),
+    /// A page has the sky on screen (`skyseen`, every 2 s while it has).
+    SkySeen,
     Zoom(f32),
     /// The output device the user listens on ("" = none).
     Listen(String),
@@ -536,6 +538,7 @@ impl Cmd {
             "closetray" => Cmd::CloseToTray(f.flag()?),
             "skypause" => Cmd::SkyPause(f.flag()?),
             "skyauto" => Cmd::SkyAutopause(f.flag()?),
+            "skyseen" => Cmd::SkySeen,
             "zoom" => Cmd::Zoom(parse_zoom(f.req("v")?)?),
             "listen" => Cmd::Listen(parse_listen(f.get("v").unwrap_or(""))?),
             "autostart" => Cmd::Autostart(f.flag()?),
@@ -675,6 +678,7 @@ mod tests {
         assert_eq!(p("op=skypause&v=0"), Ok(Cmd::SkyPause(false)));
         assert_eq!(p("op=skyauto&v=off"), Ok(Cmd::SkyAutopause(false)));
         assert!(p("op=skypause").is_err());
+        assert_eq!(p("op=skyseen"), Ok(Cmd::SkySeen));
         assert_eq!(p("op=scene&name=Live&act=save"), Ok(Cmd::Scene { name: "Live".into(), act: SceneAct::Save }));
         assert_eq!(p("op=vbanport&v=6981"), Ok(Cmd::VbanPort { port: 6981 }));
     }
