@@ -85,6 +85,10 @@ case "${1:-}" in
   --release)
     TAG=${2:-}
     [ -n "$TAG" ] || fail "--release needs a tag (v2.8.1)"
+    # the version the updater reads from the file names: v2.9.17 and the old
+    # 0.2.9.17 style (release.yml takes both) are both 2.9.17
+    VER=${TAG#v}
+    case $TAG in 0.*) VER=${TAG#0.} ;; esac
     command -v gh >/dev/null || fail "--release needs gh (GitHub's command line)"
     command -v sha256sum >/dev/null || fail "--release needs sha256sum"
     REPO=LudaLunizz/BananaSplit
@@ -98,7 +102,7 @@ case "${1:-}" in
         gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name' | grep -qx "$f" \
           || fail "SHA256SUMS.txt lists $f, which the release does not have"
       done
-      stamp "$WORK/SHA256SUMS.txt" "${TAG#v}"
+      stamp "$WORK/SHA256SUMS.txt" "$VER"
       sign "$WORK/SHA256SUMS.txt"
       gh release upload "$TAG" --repo "$REPO" --clobber "$WORK/SHA256SUMS.txt" "$WORK/SHA256SUMS.txt.sig"
       echo "uploaded SHA256SUMS.txt and its .sig to $TAG; untick pre-release when it is ready for everyone"
@@ -125,10 +129,10 @@ case "${1:-}" in
     listed=$(listed_files SHA256SUMS.txt | sort)
     present=$(ls | grep -vx SHA256SUMS.txt | sort || true)
     [ "$listed" = "$present" ] || fail "run $RUN's files are not the ones its SHA256SUMS.txt lists"
-    stamp SHA256SUMS.txt "${TAG#v}"
+    stamp SHA256SUMS.txt "$VER"
     sign SHA256SUMS.txt
     gh release create "$TAG" --repo "$REPO" ./* \
-      --title "BananaSplit ${TAG#v}" --generate-notes --prerelease --verify-tag
+      --title "BananaSplit $VER" --generate-notes --prerelease --verify-tag
     echo "made $TAG as a pre-release under your GitHub account, signed; write its notes, then untick pre-release when it is ready for everyone"
     ;;
   ""|-*)
