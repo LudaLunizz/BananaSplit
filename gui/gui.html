@@ -2206,6 +2206,13 @@ function setLimit(u, db, all) {
   }
 }
 const busUis = () => ui.slice(NUM_STRIPS).filter((b) => b && b.limBox);
+// One step of the scroll wheel or the arrow keys from the limit `cur`. The
+// page sets at most 0 dB, but the config, a scene, MIDI or the API can set
+// up to +12: from above 0 a step down goes to 0 (not off), a step up is off.
+function limStep(cur, k) {
+  if (cur > 0) return k < 0 ? 0 : LIM_OFF;
+  return cur + k > 0 ? LIM_OFF : cur + k;
+}
 function wireLimiter(u) {
   const b = u.limBox, m = u.meter;
   let grab = 0;
@@ -2246,15 +2253,15 @@ function wireLimiter(u) {
     if (e.ctrlKey || e.metaKey) return; // (the page's zoom)
     e.preventDefault();
     const step = (e.deltaY < 0 ? 1 : -1) * (e.shiftKey ? 0.1 : 0.5);
-    if (u.limit >= LIM_OFF) { if (step < 0) setLimit(u, 0); return; }
-    setLimit(u, u.limit + step > 0 ? LIM_OFF : u.limit + step);
+    if (u.limit >= LIM_OFF && step > 0) return;
+    setLimit(u, limStep(u.limit, step));
   }, { passive: false });
   b.addEventListener("keydown", (e) => {
     const all = e.ctrlKey || e.metaKey; // Ctrl: every limiter to this one's new level
     if (all && ["0", "-", "=", "+"].includes(e.key)) return; // (the page's zoom)
     const fine = e.shiftKey ? 0.1 : 1, cur = u.limit;
     const k = { ArrowUp: fine, ArrowRight: fine, ArrowDown: -fine, ArrowLeft: -fine, PageUp: 6, PageDown: -6 }[e.key];
-    if (k !== undefined) setLimit(u, cur >= LIM_OFF ? (k < 0 ? 0 : LIM_OFF) : cur + k > 0 ? LIM_OFF : cur + k, all);
+    if (k !== undefined) setLimit(u, limStep(cur, k), all);
     else if (e.key === "Home" || e.key === "Delete") setLimit(u, LIM_OFF, all);
     else if (e.key === "End") setLimit(u, LIM_MIN, all);
     else if (e.key === "0") setLimit(u, 0);
