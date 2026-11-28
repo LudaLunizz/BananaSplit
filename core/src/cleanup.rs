@@ -276,6 +276,59 @@ impl CleanRt {
         p.denoise_gr.store(0.0);
     }
 
+    /// The strip is silent this cycle (muted, or another strip solos): take
+    /// the settings at once like [`reset`](Self::reset), but a suppressor
+    /// that is on keeps listening to the input, so it is ready the moment
+    /// the strip is heard again. (A reset every silent cycle cut the first
+    /// 30 ms after each unmute: push-to-talk lost the start of every word.)
+    pub fn listen(&mut self, p: &DynParams, l: &[f32], r: &[f32], mono: bool) {
+        if !self.want_denoise(p) {
+            self.reset(p);
+            return;
+        }
+        let hz = Self::want_hum(p);
+        if hz != self.hum.hz {
+            self.hum.tune(hz, self.sr);
+        }
+        self.hum.wet = if hz != 0 { 1.0 } else { 0.0 };
+        if self.dn.path != Path::Delayed {
+            self.dn.clear();
+            self.dn.path = Path::Delayed;
+            self.dn.level = 0.0;
+            self.dn.hold = REFILL;
+        }
+        self.dn.amount = DENOISE[D_AMOUNT].clamp(p.denoise[D_AMOUNT].load()) / 100.0;
+        let fin = |v: f32| if v.is_finite() { v } else { 0.0 };
+        for i in 0..l.len().min(r.len()) {
+            let (mut a, mut b) = (fin(l[i]), fin(r[i]));
+            if mono {
+                let m = 0.5 * (a + b);
+                (a, b) = (m, m);
+            }
+            let x = if self.hum.wet > 0.0 { self.hum.step([a, b], 1.0) } else { [a, b] };
+            let d = self.dn.dpos;
+            self.dn.dly[0][d] = x[0];
+            self.dn.dly[1][d] = if mono { x[0] } else { x[1] };
+            self.dn.dpos = if d + 1 == DENOISE_DELAY { 0 } else { d + 1 };
+            self.dn.inb[0][self.dn.pos] = x[0];
+            self.dn.inb[1][self.dn.pos] = if mono { x[0] } else { x[1] };
+            self.dn.pos += 1;
+            if self.dn.pos == FRAME {
+                self.dn.pos = 0;
+                self.dn.run_frame(mono);
+            }
+            if self.dn.hold > 0 {
+                self.dn.hold -= 1;
+            } else {
+                self.dn.level = 1.0;
+            }
+        }
+        if self.hum.wet > 0.0 {
+            self.hum.scrub();
+        }
+        p.denoise_gr.store(0.0);
+    }
+
     /// Clean one cycle of a stereo strip in place. `mono`: both sides carry
     /// the same signal, so the suppressor runs once and copies it.
     pub fn process(&mut self, p: &DynParams, l: &mut [f32], r: &mut [f32], mono: bool) {
@@ -549,5 +602,29 @@ mod tests {
             .collect();
         run(&mut c, &p, &x, true);
         assert!(p.denoise_gr.load() > -0.5, "meter {} at amount 0", p.denoise_gr.load());
+    }
+
+    /// Muted with the suppressor on, then unmuted: the voice is there at
+    /// once (20 ms late, as always while it is on), not after a refill.
+    #[test]
+    fn denoise_is_ready_when_a_muted_strip_opens() {
+        let p = params();
+        p.denoise_on.store(true, Relaxed);
+        p.denoise[D_AMOUNT].store(0.0);
+        let mut c = CleanRt::new(48_000);
+        c.reset(&p);
+        let x = sine(300.0, 0.3, 0, 48_000);
+        // half a second muted (the engine calls listen), then heard
+        for chunk in x[..24_000].chunks(256) {
+            c.listen(&p, chunk, chunk, true);
+        }
+        let y = run(&mut c, &p, &x[24_000..], true);
+        for i in 0..2_000 {
+            assert!((y[i] - x[24_000 + i - DENOISE_DELAY]).abs() < 1e-6, "sample {i} after the unmute");
+        }
+        // switched off while muted: back on the direct path at once
+        p.denoise_on.store(false, Relaxed);
+        c.listen(&p, &x[..256], &x[..256], true);
+        assert!(!c.active());
     }
 }

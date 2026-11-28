@@ -771,7 +771,7 @@ impl Engine {
                 self.route_gain[s] = route_target;
                 self.eq[s].reset(&p.eq);
                 self.dynamics[s].reset(&p.dynamics);
-                self.clean[s].reset(&p.dynamics);
+                self.clean[s].listen(&p.dynamics, &l[..n], &r[..n], mono);
                 continue;
             }
             live |= 1 << s;
