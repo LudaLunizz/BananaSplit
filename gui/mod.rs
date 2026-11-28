@@ -125,6 +125,8 @@ const MAX_BODY: usize = 64 * 1024;
 /// The longest a request may take to arrive, head and body together (the 5 s
 /// socket timeout is per read: a byte every 4 s would hold a slot for hours).
 const REQUEST_TIME: Duration = Duration::from_secs(10);
+/// How long a page's "my sky is on screen" counts (it says so every 2 s).
+const SKY_SEEN_FOR: Duration = Duration::from_secs(5);
 const MAX_CONNS: usize = 32;
 const MAX_STREAMS: usize = 8;
 const MAX_NAME: usize = 32;
@@ -225,6 +227,8 @@ pub struct Hub {
     /// The Milky Way sky's pause; `sky_auto`: its automatic pause is on.
     sky: Mutex<sky::Governor>,
     sky_auto: AtomicBool,
+    /// When a page last said its sky is on screen (`op=skyseen`).
+    sky_seen: Mutex<Option<std::time::Instant>>,
     pub autostart: AtomicBool,
     pub installed: AtomicBool,
     /// The first start without virtual cables (Windows, macOS): the page opens
@@ -299,6 +303,7 @@ impl Hub {
             zoom: AtomicU32::new(1f32.to_bits()),
             sky: Mutex::new(sky::Governor::default()),
             sky_auto: AtomicBool::new(true),
+            sky_seen: Mutex::new(None),
             autostart: AtomicBool::new(false),
             installed: AtomicBool::new(false),
             cable_welcome: AtomicBool::new(false),
@@ -439,15 +444,21 @@ impl Hub {
         lock(&self.sky).set_paused(std::time::Instant::now(), on);
     }
 
+    /// A page has its sky on screen (it says so every 2 s while it does).
+    pub fn sky_seen(&self) {
+        *lock(&self.sky_seen) = Some(std::time::Instant::now());
+    }
+
     /// The state's `sky` part: the GPU is read (once a second at most) only
     /// while the Milky Way sky is shown with its automatic pause on, and a
-    /// page is open to show it (not from the tray: reading the load can wake
-    /// a sleeping graphics card, and costs the main loop for nothing).
+    /// page has it on screen (not with the window in the tray, nor for the
+    /// deck alone: reading the load can wake a sleeping graphics card, and
+    /// costs the main loop for nothing).
     fn sky_json(&self, o: &mut String) {
         let now = std::time::Instant::now();
         let auto = self.sky_auto.load(SeqCst);
-        let shown = Look::ALL[self.look.load(SeqCst) as usize % Look::ALL.len()] == Look::MilkyWay
-            && self.streams.load(SeqCst) > 0;
+        let seen = lock(&self.sky_seen).is_some_and(|t| now.duration_since(t) < SKY_SEEN_FOR);
+        let shown = Look::ALL[self.look.load(SeqCst) as usize % Look::ALL.len()] == Look::MilkyWay && seen;
         let mut g = lock(&self.sky);
         if !(auto && shown) {
             g.release_busy();
@@ -1777,11 +1788,14 @@ mod tests {
         let h = hub();
         h.set_look(&GuiConfig { look: Look::MilkyWay, sky_autopause: true, ..GuiConfig::default() });
         let now = std::time::Instant::now();
-        h.sky_json(&mut String::new());
-        assert!(lock(&h.sky).due(now), "no page open: not read");
         h.streams.fetch_add(1, SeqCst);
         h.sky_json(&mut String::new());
-        assert!(!lock(&h.sky).due(std::time::Instant::now()), "a page open: read");
+        assert!(lock(&h.sky).due(now), "a page connected (in the tray, or the deck) but no sky on screen: not read");
+        h.sky_seen();
+        h.sky_json(&mut String::new());
+        assert!(!lock(&h.sky).due(std::time::Instant::now()), "a sky on screen: read");
+        *lock(&h.sky_seen) = Some(std::time::Instant::now() - SKY_SEEN_FOR);
+        assert!(!lock(&h.sky_seen).is_some_and(|t| t.elapsed() < SKY_SEEN_FOR), "and it lapses");
     }
 
     #[test]

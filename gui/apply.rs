@@ -380,6 +380,10 @@ pub fn apply(hub: &Hub, cmd: Cmd) -> Result<String, ApiError> {
             hub.request(Request::SkyAutopause(on));
             ok()
         }
+        Cmd::SkySeen => {
+            hub.sky_seen();
+            ok()
+        }
         Cmd::Zoom(z) => {
             hub.request(Request::Zoom(z));
             ok()

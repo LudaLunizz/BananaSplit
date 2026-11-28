@@ -277,6 +277,7 @@ number.
 | `closetray` | `v` flag | "Closing the window keeps it running". | `ok` |
 | `skypause` | `v` flag | From 2.9.17: the Milky Way look's sky stands still (1) or moves again (0); 0 during an automatic pause also keeps that pause away for 5 minutes. Not saved. | `ok` |
 | `skyauto` | `v` flag | From 2.9.17: the sky pauses by itself while the graphics card is 60 % busy or more (default on; saved as `sky_autopause`). | `ok` |
+| `skyseen` | | Next version: the page has the Milky Way sky on screen; it sends this every 2 s while it does. Only then is the graphics card's load read for the automatic pause (for 5 s after the last one). Not saved. | `ok` |
 | `autostart` | `v` flag | Start with the system. | what it did |
 | `install` | | Add BananaSplit to the application menu. | what it did |
 | `autoupdate` | `v` flag | Automatic updates on or off. | `ok` |
