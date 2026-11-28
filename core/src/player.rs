@@ -491,7 +491,12 @@ impl TrackReader {
             }
         });
         self.part = k;
-        self.left = info.frames() - frame;
+        // An MP3 whose length is an estimate (no frame count in it) plays to
+        // its real end: the decoder says when that is.
+        self.left = match info {
+            FileInfo::Mp3(m) if !m.exact => u64::MAX,
+            _ => info.frames() - frame,
+        };
         Ok(())
     }
 
@@ -1899,6 +1904,31 @@ mod tests {
 
     /// The parts of an MP3 track read as one: every frame of each, in
     /// order, and a seek lands on the same sample anywhere.
+    #[test]
+    fn an_mp3_of_estimated_length_plays_to_its_end() {
+        use crate::mp3::enc::Encoder;
+        let d = tmpdir("mp3-estimate");
+        let lr: Vec<f32> = (0..48_000).flat_map(|i| [tone(i, 48000), -tone(i, 48000)]).collect();
+        let mut e = Encoder::new(48000, 320).unwrap();
+        let mut body = Vec::new();
+        e.encode(&lr, &mut body);
+        e.finish(&mut body);
+        // no Info frame: the length is not exact
+        let p = d.join("raw.mp3");
+        std::fs::write(&p, &body).unwrap();
+        let mut info = FileInfo::read(&p).unwrap();
+        let FileInfo::Mp3(m) = &mut info else { panic!("an mp3") };
+        assert!(!m.exact);
+        let decoded = m.samples;
+        m.samples /= 2; // an estimate far too short
+        let mut r = TrackReader::open(&[(p, info)]);
+        r.seek(0).unwrap();
+        let mut all = Vec::new();
+        while r.read(1000, &mut all).unwrap() > 0 {}
+        assert_eq!(all.len() as u64, 2 * decoded, "played to the file's end, not the estimate");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
     #[test]
     fn reads_mp3_parts_as_one_track() {
         use crate::mp3::enc::{Encoder, PREROLL, TAIL};
