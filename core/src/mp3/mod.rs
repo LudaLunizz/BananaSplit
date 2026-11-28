@@ -123,6 +123,34 @@ fn frame_at(b: &[u8], last_ok: bool) -> Option<Header> {
     }
 }
 
+/// Frames from `info.audio_start`, header after header, and whether the walk
+/// reached the end of the audio. `None`: too big to walk (over 256 MiB) or
+/// not one frame found.
+fn count_frames(f: &mut File, info: &Info, first: &Header) -> Option<(u64, bool)> {
+    if info.audio_end.saturating_sub(info.audio_start) > 256 << 20 {
+        return None;
+    }
+    f.seek(SeekFrom::Start(info.audio_start)).ok()?;
+    let mut r = std::io::BufReader::with_capacity(64 * 1024, f);
+    let (mut pos, mut n) = (info.audio_start, 0u64);
+    let mut hb = [0u8; 4];
+    let reached = loop {
+        if pos + 4 > info.audio_end {
+            break true;
+        }
+        if r.read_exact(&mut hb).is_err() {
+            break false;
+        }
+        let Some(h) = Header::parse(&hb).filter(|h| h.same_stream(first)) else { break false };
+        n += 1;
+        pos += h.frame_len as u64;
+        if r.seek_relative(h.frame_len as i64 - 4).is_err() {
+            break false;
+        }
+    };
+    (n > 0).then_some((n, reached))
+}
+
 /// Read the headers of `path` (fast: the first frames and the tags only).
 ///
 /// # Errors
@@ -267,8 +295,15 @@ pub fn probe(path: &Path) -> Result<Info, String> {
                 }
                 n
             } else {
-                // VBR without a count: from the first frame's bitrate
-                bytes / (h.frame_len as u64).max(1)
+                // VBR without a count: walk the frame headers (the first
+                // frame's bitrate alone can be far off, and the player stops
+                // at this count)
+                let guess = bytes / (h.frame_len as u64).max(1);
+                match count_frames(&mut f, &info, &h) {
+                    Some((n, true)) => n,
+                    Some((n, false)) => n.max(guess),
+                    None => guess,
+                }
             }
         }
     };
@@ -787,6 +822,25 @@ mod tests {
         // the same audio, CODEC_DELAY later
         let skip = 2 * CODEC_DELAY as usize;
         assert_eq!(&out[skip..skip + 2 * n], &want[..]);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// A VBR stream with no Xing/VBRI frame: counted frame by frame, so the
+    /// count is what the decoder gives (not a guess from the first frame).
+    #[test]
+    fn vbr_without_a_header_is_counted() {
+        let d = tmpdir("vbr-raw");
+        let drop_info = |b: Vec<u8>| {
+            let skip = Header::parse(&b).unwrap().frame_len;
+            b[skip..].to_vec()
+        };
+        let hi = drop_info(encode(48000, 320, &signal(48000, 48_000)));
+        let lo = drop_info(encode(48000, 128, &signal(48000, 5 * 48_000)));
+        let p = d.join("vbr.mp3");
+        std::fs::write(&p, [hi, lo].concat()).unwrap();
+        let (info, out) = read_all(&p);
+        assert!(info.vbr && !info.exact);
+        assert_eq!(info.samples * 2, out.len() as u64, "{:.2} s counted", info.secs());
         let _ = std::fs::remove_dir_all(d);
     }
 
