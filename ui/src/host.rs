@@ -1,0 +1,359 @@
+//! The window inside an app: what the app around it (the Windows window
+//! process, the macOS app) asks of it and hears from it. The app implements
+//! [`Host`]; [`run_hosted`] runs the window with it.
+//!
+//! It is the same contract the web-view windows had (`gui/winmsg.rs`):
+//! show, hide, quit; the close button (hide in the tray, minimize, or quit);
+//! the size the user leaves the window at.
+
+use crate::net::{Conn, Link};
+use crate::view::Mixer;
+use eframe::egui::{self, ViewportCommand};
+use std::time::{Duration, Instant};
+
+/// What the app asks of the window.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Cmd {
+    /// Bring it up (visible, not minimized, in front if the system lets it).
+    Show,
+    /// Out of sight.
+    Hide,
+    /// On the taskbar or in the Dock, minimized.
+    Minimize,
+    /// End the window (the app's event loop ends with it).
+    Quit,
+}
+
+/// What the close button does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum OnClose {
+    /// Hide the window (in the tray or the menu bar).
+    Hide,
+    /// Minimize it (no tray to hide it in).
+    Minimize,
+    /// Hide it; the app quits (the window ends with a [`Cmd::Quit`] later).
+    HideAndQuit,
+    /// End the window now.
+    Close,
+}
+
+/// The window as the app sees it.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Seen {
+    /// Shown (not hidden in the tray).
+    pub visible: bool,
+    /// Minimized.
+    pub minimized: bool,
+    /// It has the keyboard.
+    pub focused: bool,
+    /// The native window: an `HWND` on Windows (0 elsewhere or not known).
+    pub native: isize,
+}
+
+/// Wakes the window from any thread: it then asks [`Host::poll`] again.
+#[derive(Clone)]
+pub struct Waker(egui::Context);
+
+impl Waker {
+    /// Have the window look at the app's news.
+    pub fn wake(&self) {
+        self.0.request_repaint();
+    }
+}
+
+/// The app around the window. Every method runs on the window's thread.
+pub trait Host {
+    /// The window's event loop runs: make what lives on its thread (a tray
+    /// icon) and start what talks to it. `wake` makes it call `poll`.
+    fn started(&mut self, wake: Waker);
+    /// What to do now. Called on every pass, also while the window is hidden.
+    fn poll(&mut self, seen: &Seen) -> Vec<Cmd>;
+    /// The close button was pressed.
+    fn close_requested(&mut self, seen: &Seen) -> OnClose;
+    /// The user left the window at this size (logical pixels).
+    fn resized(&mut self, w: u32, h: u32);
+    /// Bring the shown window to the front; false if the system did not let
+    /// it (the window then asks for attention instead).
+    fn bring_to_front(&mut self, _seen: &Seen) -> bool {
+        false
+    }
+    /// The longest the window may sleep before `poll` (a timer of the app's).
+    fn next_poll(&self) -> Option<Duration> {
+        None
+    }
+    /// The window system brings a shown window to the front itself (macOS:
+    /// the app is activated); `bring_to_front` is then not asked.
+    fn system_focus(&self) -> bool {
+        false
+    }
+    /// The app is ending (macOS: Quit from the Dock, logging out): the last
+    /// moment to let the mixer save.
+    fn exiting(&mut self) {}
+}
+
+/// How the window starts.
+pub struct Options {
+    /// The title.
+    pub title: String,
+    /// The size to open with (logical pixels).
+    pub size: (u32, u32),
+    /// The smallest size.
+    pub min_size: (u32, u32),
+    /// Started in the background: hidden (with a tray to come back from).
+    pub hidden: bool,
+    /// Started minimized (in the background, with no tray).
+    pub minimized: bool,
+    /// The window's icon: RGBA pixels, width, height.
+    pub icon: Option<(Vec<u8>, u32, u32)>,
+    /// macOS: the app makes its own menu bar (winit's default one is left out).
+    pub own_menu: bool,
+}
+
+/// Report the size once it stops changing.
+const SIZE_SETTLE: Duration = Duration::from_millis(500);
+
+struct HostedApp {
+    link: Link,
+    mixer: Mixer,
+    host: Box<dyn Host>,
+    started: bool,
+    /// Passes run (the first few re-assert a hidden start: eframe shows the
+    /// window after its first frame).
+    passes: u32,
+    start_hidden: bool,
+    start_minimized: bool,
+    visible: bool,
+    quitting: bool,
+    /// Bring the window to the front once it is shown.
+    to_front: bool,
+    size: Option<(u32, u32)>,
+    resized_at: Option<Instant>,
+    told: Option<(u32, u32)>,
+}
+
+impl HostedApp {
+    fn seen(&self, ctx: &egui::Context, frame: &eframe::Frame) -> Seen {
+        let (minimized, focused) =
+            ctx.input(|i| (i.viewport().minimized.unwrap_or(false), i.viewport().focused.unwrap_or(false)));
+        Seen { visible: self.visible, minimized, focused, native: native_handle(frame) }
+    }
+
+    fn apply(&mut self, ctx: &egui::Context, c: Cmd) {
+        match c {
+            Cmd::Show => {
+                self.start_hidden = false;
+                self.start_minimized = false;
+                ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+                ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+                self.visible = true;
+                self.to_front = true;
+                ctx.request_repaint();
+            }
+            Cmd::Hide => {
+                ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+                self.visible = false;
+            }
+            Cmd::Minimize => {
+                self.start_hidden = false;
+                ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+                ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
+                self.visible = true;
+            }
+            Cmd::Quit => {
+                self.quitting = true;
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+            }
+        }
+    }
+}
+
+impl eframe::App for HostedApp {
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        if !self.started {
+            self.started = true;
+            self.host.started(Waker(ctx.clone()));
+        }
+        self.passes = self.passes.saturating_add(1);
+        if self.passes <= 3 {
+            if self.start_hidden {
+                ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+            } else if self.start_minimized {
+                ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
+            }
+            ctx.request_repaint();
+        }
+        let seen = self.seen(ctx, frame);
+        for c in self.host.poll(&seen) {
+            self.apply(ctx, c);
+        }
+        if self.to_front && self.passes > 3 && self.visible {
+            self.to_front = false;
+            let seen = self.seen(ctx, frame);
+            if self.host.system_focus() {
+                ctx.send_viewport_cmd(ViewportCommand::Focus);
+            } else if !self.host.bring_to_front(&seen) {
+                ctx.send_viewport_cmd(ViewportCommand::RequestUserAttention(egui::UserAttentionType::Informational));
+            }
+        }
+        if ctx.input(|i| i.viewport().close_requested()) && !self.quitting {
+            let seen = self.seen(ctx, frame);
+            self.report_size(true);
+            match self.host.close_requested(&seen) {
+                OnClose::Hide => {
+                    ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+                    self.apply(ctx, Cmd::Hide);
+                }
+                OnClose::Minimize => {
+                    ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+                    ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
+                }
+                OnClose::HideAndQuit => {
+                    ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+                    self.apply(ctx, Cmd::Hide);
+                }
+                OnClose::Close => self.quitting = true,
+            }
+        }
+        // the size the user leaves it at
+        let (size, minimized, maximized) = ctx.input(|i| {
+            let v = i.viewport();
+            (
+                v.inner_rect.map(|r| (r.width().round() as u32, r.height().round() as u32)),
+                v.minimized.unwrap_or(false),
+                v.maximized.unwrap_or(false),
+            )
+        });
+        if let Some(sz) = size.filter(|s| s.0 > 0 && s.1 > 0 && !minimized && !maximized) {
+            if self.told.is_none() {
+                self.told = Some(sz); // the size it opened with is not the user's choice
+            }
+            if self.size != Some(sz) {
+                self.size = Some(sz);
+                self.resized_at = Some(Instant::now());
+            }
+        }
+        if let Some(t) = self.resized_at {
+            if t.elapsed() >= SIZE_SETTLE {
+                self.resized_at = None;
+                self.report_size(false);
+            } else {
+                ctx.request_repaint_after(SIZE_SETTLE);
+            }
+        }
+        if let Some(d) = self.host.next_poll() {
+            ctx.request_repaint_after(d);
+        }
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.host.exiting();
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let (state, online, note) = {
+            let g = self.link.shared.lock().unwrap_or_else(|e| e.into_inner());
+            (g.state.clone(), g.online, g.note.clone())
+        };
+        self.mixer.show(ui, state.as_ref(), online, note.as_deref(), &self.link);
+    }
+}
+
+impl HostedApp {
+    fn report_size(&mut self, now: bool) {
+        if !self.visible || (self.resized_at.is_some() && !now) {
+            return;
+        }
+        if let Some(sz) = self.size
+            && self.told != Some(sz)
+        {
+            self.told = Some(sz);
+            self.host.resized(sz.0, sz.1);
+        }
+    }
+}
+
+/// The native window handle: an `HWND` on Windows.
+fn native_handle(frame: &eframe::Frame) -> isize {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match frame.window_handle().map(|h| h.as_raw()) {
+        Ok(RawWindowHandle::Win32(h)) => h.hwnd.get(),
+        _ => 0,
+    }
+}
+
+/// Run the window inside an app until it ends ([`Cmd::Quit`] or
+/// [`OnClose::Close`]). The window draws with wgpu, or OpenGL where wgpu
+/// finds no graphics adapter.
+pub fn run_hosted(conn: Conn, opts: Options, host: Box<dyn Host>) -> Result<(), String> {
+    let mut host = Some(host);
+    let mut first_error = None;
+    for renderer in [eframe::Renderer::Wgpu, eframe::Renderer::Glow] {
+        let mut vp = egui::ViewportBuilder::default()
+            .with_title(&opts.title)
+            .with_app_id("bananasplit")
+            .with_inner_size([opts.size.0 as f32, opts.size.1 as f32])
+            .with_min_inner_size([opts.min_size.0 as f32, opts.min_size.1 as f32]);
+        if let Some((rgba, w, h)) = &opts.icon {
+            vp = vp.with_icon(egui::IconData { rgba: rgba.clone(), width: *w, height: *h });
+        }
+        let mut options = eframe::NativeOptions { viewport: vp, renderer, ..Default::default() };
+        options.event_loop_builder = event_loop_hook(opts.hidden, opts.own_menu);
+        let conn = conn.clone();
+        let (hidden, minimized) = (opts.hidden, opts.minimized);
+        let slot = &mut host;
+        let r = eframe::run_native(
+            &opts.title,
+            options,
+            Box::new(move |cc| {
+                crate::setup(&cc.egui_ctx);
+                let ctx = cc.egui_ctx.clone();
+                let link = Link::start(conn, move || ctx.request_repaint());
+                let host = slot.take().ok_or("the window was started twice")?;
+                Ok(Box::new(HostedApp {
+                    link,
+                    mixer: Mixer::default(),
+                    host,
+                    started: false,
+                    passes: 0,
+                    start_hidden: hidden,
+                    start_minimized: minimized,
+                    visible: !hidden,
+                    quitting: false,
+                    to_front: !hidden && !minimized,
+                    size: None,
+                    resized_at: None,
+                    told: None,
+                }))
+            }),
+        );
+        match r {
+            Ok(()) => return Ok(()),
+            // the host went into an app that started: it does not come back
+            Err(e) if host.is_none() => return Err(format!("the window failed: {e}")),
+            Err(e) => {
+                first_error.get_or_insert_with(|| e.to_string());
+            }
+        }
+    }
+    Err(format!("could not open the window: {}", first_error.unwrap_or_default()))
+}
+
+/// macOS: started in the background, the app has no Dock icon and leaves the
+/// keyboard to the app in front; with a menu bar of the app's own, winit's
+/// default one is left out.
+#[cfg(target_os = "macos")]
+fn event_loop_hook(hidden: bool, own_menu: bool) -> Option<eframe::EventLoopBuilderHook> {
+    use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
+    Some(Box::new(move |b| {
+        b.with_activation_policy(if hidden { ActivationPolicy::Accessory } else { ActivationPolicy::Regular });
+        b.with_activate_ignoring_other_apps(!hidden);
+        if own_menu {
+            b.with_default_menu(false);
+        }
+    }))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn event_loop_hook(_hidden: bool, _own_menu: bool) -> Option<eframe::EventLoopBuilderHook> {
+    None
+}

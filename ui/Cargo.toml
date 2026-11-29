@@ -5,22 +5,29 @@ version = "0.1.0"
 edition = "2024"
 description = "BananaSplit's native window: the mixer drawn with egui, talking to the app's own 127.0.0.1 server (state over /api/events, changes over POST /api/cmd)"
 license = "GPL-3.0-or-later"
-# egui 0.37 needs 1.95. The apps move to it when they take this crate in.
+# egui 0.37 needs 1.95, so all crates promise it.
 rust-version = "1.95"
 publish = false
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# The native window's handle (an HWND on Windows), for bringing it to the front.
+raw-window-handle = "0.6"
 
 # Screen readers (accesskit) where the window ships, Windows and macOS. On
 # Linux its AT-SPI bridge pulls in zbus crates that RustSec lists as
 # unmaintained; the Linux build is for trying and testing the window.
 [target.'cfg(not(target_os = "linux"))'.dependencies]
-eframe = { version = "0.37", default-features = false, features = ["accesskit", "system_fonts", "wgpu"] }
+eframe = { version = "0.37", default-features = false, features = ["accesskit", "system_fonts", "wgpu", "glow"] }
+
+# macOS: the app's start in the background (no Dock icon) and its own menu
+# bar, set on the event loop eframe makes (the same winit as eframe's).
+[target.'cfg(target_os = "macos")'.dependencies]
+winit = { version = "0.30", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-eframe = { version = "0.37", default-features = false, features = ["system_fonts", "wgpu", "x11", "wayland"] }
+eframe = { version = "0.37", default-features = false, features = ["system_fonts", "wgpu", "glow", "x11", "wayland"] }
 
 [dev-dependencies]
 egui_kittest = { version = "0.37", features = ["wgpu", "snapshot", "eframe"] }

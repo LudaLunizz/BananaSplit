@@ -5,7 +5,7 @@ version = "0.1.0"
 edition = "2024"
 description = "BananaSplit's mixer core, shared by the Linux, Windows and macOS apps: engine, EQ, dynamics, recorder, player, MP3, VBAN, scenes, config and the terminal view"
 license = "GPL-3.0-or-later AND BSD-3-Clause"
-rust-version = "1.88"
+rust-version = "1.95"
 publish = false
 
 # Intentionally zero dependencies, and no calls into the operating system

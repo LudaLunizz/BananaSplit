@@ -1,13 +1,13 @@
 # BananaSplit for Windows
 
-The Windows port of BananaSplit, built on WASAPI shared mode with a native desktop window powered by the Microsoft Edge WebView2 Runtime.
+The Windows port of BananaSplit, built on WASAPI shared mode, with a desktop window BananaSplit draws itself (no web view, no WebView2 Runtime, no browser).
 
 The mixer core is shared with the [Linux app](../linux/README.md). See that manual for the mixer, EQ, VBAN, recorder and scene features.
 
 ## Requirements
 
 - Windows 10 or 11, x64
-- [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)
+- A graphics driver with Direct3D 12, Vulkan or OpenGL 3 (any Windows 10 or 11 PC has one)
 - Optional, for per-channel virtual cables: [Splitter](https://github.com/LudaLunizz/Splitter/releases), BananaSplit's own cables (one for every channel), and/or [VB-Audio CABLE](https://vb-audio.com/Cable/) pairs (CABLE, CABLE-A … CABLE-D)
 
 ## Running
@@ -18,7 +18,7 @@ Extract the release zip, put `bananasplit.exe` in a folder of your own (your Des
 - **Quitting.** Use **Quit** in the tray menu, the power button in the app, or `bananasplit.exe --quit`. Turn off **Closing the window keeps it running** in the app menu if you want the close button to quit instead.
 - **Starting it again** brings up the running instance's window rather than starting a second mixer.
 - **Settings are saved** when you quit, every two minutes, and when you log off, restart or shut down Windows. `taskkill /im bananasplit.exe` (without `/f`) also quits cleanly.
-- **No WebView2?** BananaSplit opens the mixer in your web browser instead and offers Microsoft's download page for the WebView2 Runtime.
+- **The window would not open?** That is the graphics driver (BananaSplit draws its window with Direct3D 12, Vulkan or OpenGL). The mixer runs anyway and opens in your web browser until the driver is updated.
 
 ## First steps: Discord or OBS hears your microphone
 
@@ -82,7 +82,6 @@ There are no measured latency figures for Windows yet; the measured figures in t
 | Apps kept on their strips | `%APPDATA%\bananasplit\app-strips` (see [Apps keep their strip](#apps-keep-their-strip)) |
 | Recordings | `~/Music/BananaSplit/` by default, configurable in the app or config |
 | Port file | `%LOCALAPPDATA%\bananasplit\<client>.port` |
-| Window (WebView2) data | `%LOCALAPPDATA%\bananasplit\WebView2\` |
 | Downloaded updates (until installed) | `%LOCALAPPDATA%\bananasplit\update\` (`--update`: `update-cli\`) |
 
 ## System integration

@@ -86,8 +86,8 @@ check_app() { # crate, allowed names (space-separated)
     fi
 }
 check_app linux "bananasplit-core"
-check_app windows "bananasplit-core tao wry"
-check_app macos "bananasplit-core tao wry tray-icon"
+check_app windows "bananasplit-core bananasplit-ui"
+check_app macos "bananasplit-core bananasplit-ui objc2 objc2-app-kit tray-icon"
 
 # (c) every app has its side of the GUI contract
 for app in macos linux windows; do

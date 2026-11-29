@@ -4,17 +4,16 @@ version = "2.9.19"
 edition = "2024"
 description = "6-strip, 5-bus low-latency virtual audio mixer for Windows (WASAPI), with EQ, a recorder and player, scenes and Voicemeeter-compatible VBAN"
 license = "GPL-3.0-or-later AND AGPL-3.0-only AND BSD-3-Clause"
-rust-version = "1.88"
+rust-version = "1.95"
 publish = false
 
-# WASAPI and most Win32 APIs use hand-declared FFI (src/win/ffi.rs). The native
-# desktop window uses Tao/Wry and the installed Microsoft WebView2 Runtime.
+# WASAPI and most Win32 APIs use hand-declared FFI (src/win/ffi.rs). The
+# desktop window is BananaSplit's own (../ui: egui), drawn without a web view.
 [dependencies]
 bananasplit-core = { path = "../core" }
 
 [target.'cfg(windows)'.dependencies]
-tao = "0.37"
-wry = "0.57"
+bananasplit-ui = { path = "../ui" }
 
 # Tests only: the updater reads BANANASPLIT_UPDATE_SOURCE and
 # BANANASPLIT_UPDATE_KEY (see core). CI builds the binaries it tests with it;

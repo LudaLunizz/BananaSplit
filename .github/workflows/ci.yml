@@ -149,7 +149,7 @@ jobs:
         id: msrv
         run: |
           v=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' core/Cargo.toml)
-          for c in linux windows macos; do
+          for c in linux windows macos ui; do
             w=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' $c/Cargo.toml)
             [ "$w" = "$v" ] || { echo "::error::$c/Cargo.toml says rust-version $w, core says $v"; exit 1; }
           done
@@ -166,6 +166,7 @@ jobs:
         run: |
           (cd core && cargo check --locked --all-targets)
           (cd linux && cargo check --locked --all-targets)
+          (cd ui && cargo check --locked --lib)
           (cd windows && cargo check --locked --target x86_64-pc-windows-gnu)
           # DOCS_RS: some macOS dependencies skip their Mac-only build steps off a Mac.
           (cd macos && DOCS_RS=1 cargo check --locked --target aarch64-apple-darwin)

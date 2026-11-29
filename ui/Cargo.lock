@@ -405,8 +405,10 @@ dependencies = [
  "eframe",
  "egui_kittest",
  "image",
+ "raw-window-handle",
  "serde",
  "serde_json",
+ "winit",
 ]
 
 [[package]]
@@ -791,6 +793,7 @@ dependencies = [
  "egui-winit",
  "egui_glow",
  "egui_system_font_provider",
+ "glow",
  "glutin",
  "glutin-winit",
  "image",

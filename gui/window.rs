@@ -18,7 +18,7 @@ pub const WINDOW_FLAG: &str = "--window";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WinMode {
-    /// Our own window (WebKitGTK, WebView2), with the tray icon.
+    /// Our own window (WebKitGTK on Linux, the native one on Windows), with the tray icon.
     App,
     /// Only the tray icon; the page is shown in a browser.
     Tray,
@@ -160,7 +160,7 @@ impl WindowProc {
         }
         let stdin = child.stdin.take();
         // A window that ends at start ends this wait at once (Disconnected);
-        // one that is still starting gets WINDOW_START: a cold WebView2 or
+        // one that is still starting gets WINDOW_START: a cold graphics driver or
         // WebKit start on a slow computer can take well over 15 s.
         match ready_rx.recv_timeout(WINDOW_START) {
             Ok(Ok((mode, tray))) => Ok(WindowProc { child, stdin, mode, tray, rx, gone: false }),
@@ -232,7 +232,7 @@ impl Drop for WindowProc {
 
 /// A window process that is starting: `WindowProc::spawn` on a thread of
 /// its own, so the mixer's loop keeps running (and publishing its state)
-/// while a cold WebView2 or WebKit start takes its time.
+/// while a cold graphics driver or WebKit start takes its time.
 pub struct WindowStart {
     rx: mpsc::Receiver<Result<WindowProc, String>>,
 }
