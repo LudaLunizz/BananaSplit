@@ -449,6 +449,11 @@ fn run_gui(ctx: &mut Ctx, cfg: &mut Config, notes: Vec<String>, opts: &GuiOpts) 
                 }
                 Request::Listen(d) => cfg.gui.listen = Some(d),
                 Request::Scene(name) => cfg.gui.scene = name,
+                Request::SceneDeleted(name) => {
+                    if cfg.gui.scene == name {
+                        cfg.gui.scene.clear();
+                    }
+                }
                 Request::AutoUpdate(on) => {
                     cfg.gui.auto_update = on;
                     // kept at once (a setting about what happens while nobody looks)

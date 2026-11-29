@@ -813,6 +813,10 @@ impl Target {
                 let f = SampleFormat::parse_send(name)?;
                 SampleFormat::SEND.iter().position(|x| *x == f).ok_or("not a format VBAN sends")?
             }
+            Target::Chan { p: Param::Hum, .. } => {
+                let hz = bananasplit::dynamics::parse_hum(name)?;
+                HUM_CHOICES.iter().position(|&c| c == hz).unwrap_or(0)
+            }
             Target::Player(PlayerParam::State) => PLAY_STATES
                 .iter()
                 .position(|s| *s == name)
@@ -1331,7 +1335,7 @@ pub struct Fades {
 }
 
 impl Fades {
-    fn start(&self, t: Target, from: f32, to: f32, ms: u32) {
+    pub(super) fn start(&self, t: Target, from: f32, to: f32, ms: u32) {
         let mut l = lock(&self.list);
         l.retain(|f| f.t != t);
         l.push(Fade { t, from, to, start: Instant::now(), ms });
@@ -1355,21 +1359,21 @@ impl Fades {
     /// Move every fade to where it should be at `now`; finished ones end on
     /// their target value and are dropped.
     pub fn tick(&self, hub: &Hub, now: Instant) {
-        let due: Vec<(Target, f32)> = {
-            let mut l = lock(&self.list);
-            let mut due = Vec::with_capacity(l.len());
-            l.retain(|f| {
-                let k = now.saturating_duration_since(f.start).as_secs_f32() * 1000.0 / f.ms as f32;
-                let k = k.clamp(0.0, 1.0);
-                // evenly along the control: gains on the fader's taper, not
-                // in dB; frequencies and Qs on their log scale
-                let (a, b) = (f.t.norm_of(f.from), f.t.norm_of(f.to));
-                let v = f.t.value_at(a + (b - a) * k);
-                due.push((f.t, if k >= 1.0 { f.to } else { v }));
-                k < 1.0
-            });
-            due
-        };
+        // The list stays locked while the values are written: a `set` that
+        // arrives meanwhile waits in `cancel`, so its value is the last one
+        // written (a fade value read before it must not land after it).
+        let mut l = lock(&self.list);
+        let mut due = Vec::with_capacity(l.len());
+        l.retain(|f| {
+            let k = now.saturating_duration_since(f.start).as_secs_f32() * 1000.0 / f.ms as f32;
+            let k = k.clamp(0.0, 1.0);
+            // evenly along the control: gains on the fader's taper, not
+            // in dB; frequencies and Qs on their log scale
+            let (a, b) = (f.t.norm_of(f.from), f.t.norm_of(f.to));
+            let v = f.t.value_at(a + (b - a) * k);
+            due.push((f.t, if k >= 1.0 { f.to } else { v }));
+            k < 1.0
+        });
         for (t, v) in due {
             let _ = t.write_raw(hub, v);
         }
@@ -1519,6 +1523,16 @@ mod tests {
                 assert!((min..=max).contains(&hi) && (min..=max).contains(&lo), "{}: {lo} {hi}", t.path());
             }
         }
+    }
+
+    #[test]
+    fn the_hum_remover_is_set_by_name() {
+        let hum = Target::parse("/strips/1/hum").unwrap();
+        for (name, i) in [("off", 0.0), ("50", 1.0), ("60", 2.0)] {
+            let c = cmd(&format!(r#"{{"cmd":"set","path":"/strips/1/hum","value":"{name}"}}"#));
+            assert_eq!(c, Ok(Command::Set { t: hum, v: i }), "{name}");
+        }
+        assert!(cmd(r#"{"cmd":"set","path":"/strips/1/hum","value":"55"}"#).is_err());
     }
 
     #[test]

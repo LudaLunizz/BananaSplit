@@ -309,9 +309,15 @@ fn reapers_of(client: &str) -> Vec<u32> {
 /// case or `-` and `_` ("BananaSplit", "bananasplit"). `jack_clients`: the
 /// clients JACK lists with a BananaSplit's ports. Its name, if so.
 pub fn sharing_names(client: &str, jack_clients: &[String]) -> Option<String> {
+    let running: Vec<String> = reapers().into_iter().map(|(_, c)| c).collect();
+    sharing_among(client, &running, jack_clients)
+}
+
+/// [`sharing_names`] with the watchdogs' client names given (so a test does
+/// not depend on the BananaSplit running on the computer).
+fn sharing_among(client: &str, watchdogs: &[String], jack_clients: &[String]) -> Option<String> {
     let mine = node_prefix(client);
-    let others = reapers().into_iter().map(|(_, c)| c).chain(jack_clients.iter().cloned());
-    others.into_iter().find(|c| c != client && node_prefix(c) == mine)
+    watchdogs.iter().chain(jack_clients).find(|c| *c != client && node_prefix(c) == mine).cloned()
 }
 
 /// Why there are no cables when [`sharing_names`] found `other`.
@@ -716,9 +722,12 @@ mod tests {
         assert_eq!(node_prefix("BananaSplit"), "bananasplit");
         assert_eq!(node_prefix("Banana-Split"), node_prefix("banana_split"));
         let jack = vec!["bananasplit".to_string(), "Studio".to_string()];
-        assert_eq!(sharing_names("BananaSplit", &jack).as_deref(), Some("bananasplit"));
-        assert_eq!(sharing_names("bananasplit", &jack), None, "itself");
-        assert_eq!(sharing_names("Studio-2", &jack), None);
+        assert_eq!(sharing_among("BananaSplit", &[], &jack).as_deref(), Some("bananasplit"));
+        assert_eq!(sharing_among("bananasplit", &[], &jack), None, "itself");
+        assert_eq!(sharing_among("Studio-2", &[], &jack), None);
+        // a cable watchdog of another spelling counts, one of the same name does not
+        assert_eq!(sharing_among("BananaSplit", &["bananasplit".to_string()], &[]).as_deref(), Some("bananasplit"));
+        assert_eq!(sharing_among("BananaSplit", &["BananaSplit".to_string()], &[]), None);
         assert!(sharing_message("BananaSplit", "bananasplit").contains("bananasplit_in1"));
     }
 

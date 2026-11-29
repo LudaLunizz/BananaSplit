@@ -226,8 +226,13 @@ fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
         std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
     }
     let tmp = path.with_extension("bananasplit-tmp");
-    std::fs::write(&tmp, data).map_err(|e| format!("{}: {e}", tmp.display()))?;
-    std::fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))
+    let r = std::fs::write(&tmp, data)
+        .map_err(|e| format!("{}: {e}", tmp.display()))
+        .and_then(|()| std::fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display())));
+    if r.is_err() {
+        let _ = std::fs::remove_file(&tmp); // no half-written file left next to the target
+    }
+    r
 }
 
 /// Is there an app-menu entry (the user's own, or a package's)?
@@ -445,6 +450,17 @@ pub fn open_folder(path: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_write_leaves_no_temp_file() {
+        let dir = std::env::temp_dir().join(format!("bs-atomic-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let target = dir.join("x.desktop");
+        std::fs::create_dir_all(&target).unwrap(); // a folder where the file should go
+        assert!(write_atomic(&target, b"data").is_err());
+        assert!(!dir.join("x.bananasplit-tmp").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn exec_lines_are_quoted() {

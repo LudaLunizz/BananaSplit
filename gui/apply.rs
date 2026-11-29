@@ -342,6 +342,8 @@ pub fn apply(hub: &Hub, cmd: Cmd) -> Result<String, ApiError> {
         // ---- scenes ----
         Cmd::Scene { name, act } => Ok(match act {
             SceneAct::Load => {
+                // a scene sets levels itself: a running fade must not write over them
+                hub.fades.cancel_all();
                 hub.scenes.load(&name, sh)?;
                 hub.request(Request::Scene(name.clone()));
                 format!("scene \"{name}\" loaded")
@@ -355,7 +357,7 @@ pub fn apply(hub: &Hub, cmd: Cmd) -> Result<String, ApiError> {
             SceneAct::Delete => {
                 hub.scenes.delete(&name)?;
                 hub.refresh_scenes();
-                hub.request(Request::Scene(String::new()));
+                hub.request(Request::SceneDeleted(name.clone()));
                 format!("scene \"{name}\" deleted")
             }
         }),

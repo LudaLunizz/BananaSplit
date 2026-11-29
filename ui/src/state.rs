@@ -90,6 +90,9 @@ pub struct Update {
     /// Seconds since it last looked.
     #[serde(rename = "checkedAgo")]
     pub checked_ago: Option<f64>,
+    /// Counts up with every change of the updater (what the notes belong to).
+    #[serde(default)]
+    pub rev: u64,
 }
 
 /// `GET /api/devices`: what each channel can be connected to.

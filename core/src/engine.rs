@@ -269,9 +269,13 @@ impl Shared {
     ///
     /// # Panics
     ///
-    /// Panics if `strip` is `NUM_STRIPS` or more. A `bus` of 8 or more panics in builds with overflow checks (a `bus` from `NUM_BUSES` up is never valid).
+    /// Panics if `strip` is `NUM_STRIPS` or more. A `bus` from `NUM_BUSES` up is
+    /// ignored (it would flip a bit that is no bus, or wrap round to another one).
     pub fn toggle_route(&self, strip: usize, bus: usize) {
-        self.strips[strip].routes.fetch_xor(1 << bus, Relaxed);
+        let routes = &self.strips[strip].routes;
+        if bus < NUM_BUSES {
+            routes.fetch_xor(1 << bus, Relaxed);
+        }
     }
 
     /// The bus-to-bus sends, as set (own bits cleared).
@@ -1141,6 +1145,11 @@ mod tests {
         for b in [1, 2, 4] {
             assert!(rig.bus(b, 0).iter().all(|&x| x == 0.0));
         }
+        // a bus that does not exist changes nothing (it must not wrap to another bit)
+        let before = sh.strips[0].routes.load(Relaxed);
+        sh.toggle_route(0, NUM_BUSES);
+        sh.toggle_route(0, 8);
+        assert_eq!(sh.strips[0].routes.load(Relaxed), before);
         // toggling a route ramps rather than stepping
         sh.toggle_route(0, 0);
         rig.run(N, |s, _, _| {

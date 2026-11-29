@@ -125,6 +125,8 @@ pub struct DialogState {
     pub listen_pick: Option<String>,
     /// The first-start questions were asked (or put off) this time.
     pub asked: bool,
+    /// The updater's revision the update notes were asked for.
+    pub upd_rev: Option<u64>,
 }
 
 const PATHS: &str = "/api/v1/paths";
@@ -588,6 +590,12 @@ impl Mixer {
             ui.label(dim("This build has no updater."));
             return close;
         };
+        // the notes belong to the release the updater found last: ask again when it changed
+        // (a check that ends while the dialog is open, not only when it opens)
+        if self.dlg.upd_rev != Some(u.rev) {
+            self.dlg.upd_rev = Some(u.rev);
+            sink.fetch(UPDATE);
+        }
         ui.label(format!("This is BananaSplit {}.", u.current.as_deref().unwrap_or("?")));
         if let Some(m) = &u.message {
             ui.label(RichText::new(m).color(if u.phase == "failed" { col::RED } else { col::TEXT }));
@@ -610,9 +618,12 @@ impl Mixer {
             let act = |a: &str| sink.send("update", &[("op", "update"), ("a", a)]);
             if ui.add_enabled(u.phase != "checking", egui::Button::new("Check now")).clicked() {
                 act("check");
-                sink.fetch(UPDATE);
             }
-            if u.phase == "available" && u.can_install && ui.button("Install").clicked() {
+            // the server says when it can install: available, downloaded, or an install that failed
+            if u.can_install
+                && !matches!(u.phase.as_str(), "checking" | "downloading" | "installing")
+                && ui.button("Install").clicked()
+            {
                 act("install");
             }
             if u.phase == "ready" && ui.button("Restart now").clicked() {

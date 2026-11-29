@@ -20,9 +20,9 @@
 //! Real-time behaviour (see [`DynRt::process`]):
 //! * **Transparent when off.** With both off and settled, the signal passes
 //!   bit for bit and nothing is computed.
-//! * **Click-free.** Switching either one on or off, or moving the make-up
-//!   gain, glides over 10 ms; every other setting acts through the attack and
-//!   release smoothing.
+//! * **Click-free.** Switching either one off, or moving the make-up gain,
+//!   glides over 10 ms; switching one on, and every other setting, acts
+//!   through the attack and release smoothing.
 //! * **No added latency** (no look-ahead) and **real-time safe**: no
 //!   allocation, locks or syscalls; parameters are atomics read once per
 //!   cycle; the state never becomes non-finite.
@@ -376,6 +376,13 @@ impl DynRt {
 
     /// Settled with both off: the signal passes untouched.
     #[inline]
+    /// The gate's detector and open state back to a new one's (the gate is off).
+    fn forget_gate(&mut self) {
+        self.gate_open = false;
+        self.gate_env = 0.0;
+        self.hold_left = 0;
+    }
+
     fn idle(&self) -> bool {
         self.gate_g == 1.0 && self.comp_db == 0.0 && self.makeup == 0.0
     }
@@ -403,6 +410,7 @@ impl DynRt {
         let gate_on = p.gate_on.load(Relaxed);
         let comp_on = p.comp_on.load(Relaxed);
         if !gate_on && !comp_on && self.idle() {
+            self.forget_gate();
             p.gate_gr.store(0.0);
             p.comp_gr.store(0.0);
             return;
@@ -453,6 +461,9 @@ impl DynRt {
                 }
                 if self.gate_open { 1.0 } else { range }
             } else {
+                // off: the detector and the open state are forgotten, so the gate
+                // switched on again starts closed as a new one does
+                self.forget_gate();
                 1.0
             };
             if self.gate_g != target {
@@ -670,6 +681,27 @@ mod tests {
         run(&mut d, &p, db_to_gain(-20.0), 960);
         let out = run(&mut d, &p, db_to_gain(-42.0), 24_000);
         assert!(approx(to_db(*out.last().unwrap()), -42.0, 0.01));
+    }
+
+    #[test]
+    fn a_gate_switched_on_again_starts_closed() {
+        let p = DynParams::default();
+        p.gate_on.store(true, Relaxed);
+        p.gate[G_THRESHOLD].store(-40.0);
+        p.gate[G_RANGE].store(-60.0);
+        p.gate[G_HOLD].store(50.0);
+        p.gate[G_RELEASE].store(20.0);
+        let mut d = DynRt::new(SR);
+        d.reset(&p);
+        run(&mut d, &p, db_to_gain(-20.0), 4800);
+        assert!(d.gate_open);
+        // off for a while, then on with only background (-50 dB, under the threshold)
+        p.gate_on.store(false, Relaxed);
+        run(&mut d, &p, db_to_gain(-50.0), 4800);
+        p.gate_on.store(true, Relaxed);
+        let out = run(&mut d, &p, db_to_gain(-50.0), 24_000);
+        assert!(!d.gate_open);
+        assert!(approx(to_db(*out.last().unwrap()), -110.0, 0.1), "{}", to_db(*out.last().unwrap()));
     }
 
     #[test]

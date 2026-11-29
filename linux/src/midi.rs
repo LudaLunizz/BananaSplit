@@ -48,7 +48,7 @@ struct PollFd {
 }
 
 unsafe extern "C" {
-    fn poll(fds: *mut PollFd, n: u64, timeout: c_int) -> c_int;
+    fn poll(fds: *mut PollFd, n: std::ffi::c_ulong, timeout: c_int) -> c_int; // nfds_t: 32 bits on 32-bit targets
 }
 
 dl_api! {
@@ -310,7 +310,7 @@ fn read_loop(c: Client, inbox: Arc<Inbox>, stop: Arc<AtomicBool>) {
         let n = (a.snd_seq_poll_descriptors_count)(c.seq, POLLIN).clamp(0, 2);
         (a.snd_seq_poll_descriptors)(c.seq, fds.as_mut_ptr(), n as c_uint, POLLIN)
     }
-    .max(0) as u64;
+    .max(0) as std::ffi::c_ulong;
     let mut parser = Parser::default();
     let mut bytes = [0u8; 256];
     while !stop.load(Relaxed) {

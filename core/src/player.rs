@@ -1267,15 +1267,20 @@ impl Feed {
 
     /// Position every track at input frame `frame`.
     fn seek(&mut self, frame: u64) -> Result<(), String> {
-        for r in &mut self.readers {
-            r.seek(frame)?;
-        }
+        // The feed is reset first and every track is tried: one that fails to
+        // seek must not leave the others (and the audio already read) behind.
         if let Some(rs) = &mut self.resampler {
             rs.reset();
         }
         self.pending.clear();
         self.done = false;
-        Ok(())
+        let mut result = Ok(());
+        for r in &mut self.readers {
+            if let Err(e) = r.seek(frame) {
+                result = result.and(Err(e));
+            }
+        }
+        result
     }
 
     /// Move as much as fits into the ring; returns false once the take has
@@ -1444,7 +1449,7 @@ fn player_thread(tap: &PlayTap, rate: u32, shared: &Mutex<Shared>, rx: &mpsc::Re
             }
             Some(Cmd::Stop) => {
                 if let (Some(f), Some(t)) = (&mut feed, &take) {
-                    let _ = f.seek(0);
+                    let res = f.seek(0);
                     flush(0, &mut flush_wait);
                     eof_sent = false;
                     let dur = t.secs();
@@ -1452,6 +1457,9 @@ fn player_thread(tap: &PlayTap, rate: u32, shared: &Mutex<Shared>, rx: &mpsc::Re
                         s.status.state = PlayState::Stopped;
                         s.status.pos = 0.0;
                         s.status.dur = dur;
+                        if let Err(e) = &res {
+                            s.status.error = Some(e.clone());
+                        }
                     });
                 }
             }
@@ -1497,12 +1505,15 @@ fn player_thread(tap: &PlayTap, rate: u32, shared: &Mutex<Shared>, rx: &mpsc::Re
                 }
                 // Played to the end: back to the start, stopped.
                 if tap.ring.available() == 0 && !tap.playing.load(Relaxed) && state == PlayState::Playing {
-                    let _ = f.seek(0);
+                    let res = f.seek(0);
                     flush(0, &mut flush_wait);
                     eof_sent = false;
                     set(&|s| {
                         s.status.state = PlayState::Stopped;
                         s.status.pos = 0.0;
+                        if let Err(e) = &res {
+                            s.status.error = Some(e.clone());
+                        }
                     });
                 }
             }
