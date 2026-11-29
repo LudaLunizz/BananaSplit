@@ -612,6 +612,12 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### What's new in 2.9.19
+
+* No change to the program: this release fixes what made the checks on `main` red after 2.9.18 and the release tooling, so the installed app is the same as 2.9.18 apart from its version number.
+  * **Tests**: the MIDI fake-controller test no longer races the feedback pass (it played the fader's own position back inside the echo window, where the app rightly drops it as an echo, and failed on a slow macOS runner).
+  * **Releases**: `sign-release.sh` makes the release from the clone, so the GitHub guard lets it through.
+
 ### What's new in 2.9.18
 
 * **Fifty review fixes** from five rounds over 2.9.17, each with a test where it can run:

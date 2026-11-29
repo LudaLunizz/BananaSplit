@@ -9,6 +9,12 @@ The text of each release is the "What's new" note of that release, kept in
 tag could not be found. Each release's files, checksums and signature are on
 the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
+## [2.9.19] - 2026-11-29
+
+* No change to the program: this release fixes what made the checks on `main` red after 2.9.18 and the release tooling, so the installed app is the same as 2.9.18 apart from its version number.
+  * **Tests**: the MIDI fake-controller test no longer races the feedback pass (it played the fader's own position back inside the echo window, where the app rightly drops it as an echo, and failed on a slow macOS runner).
+  * **Releases**: `sign-release.sh` makes the release from the clone, so the GitHub guard lets it through.
+
 ## [2.9.18] - 2026-11-29
 
 * **Fifty review fixes** from five rounds over 2.9.17, each with a test where it can run:
