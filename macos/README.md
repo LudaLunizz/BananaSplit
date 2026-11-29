@@ -1,6 +1,6 @@
 # BananaSplit for macOS
 
-The macOS port of BananaSplit, built on Core Audio, with its own app window (the system's WKWebView) and a menu bar icon.
+The macOS port of BananaSplit, built on Core Audio, with its own app window (drawn by BananaSplit itself: no web view, no browser) and a menu bar icon.
 
 The mixer core is shared with the [Linux app](../linux/README.md) and the [Windows app](../windows/README.md). See the Linux manual for the mixer, EQ, VBAN, recorder and scene features.
 
@@ -122,7 +122,7 @@ cargo build --release        # target/release/bananasplit, for this Mac
 sh packaging/bundle.sh       # dist/BananaSplit.app (Apple silicon and Intel) and the release zip
 ```
 
-Needs Rust 1.88 or newer and Xcode's command line tools (`xcode-select --install`). The app is signed ad hoc; a Developer ID signature and notarization need Apple's developer program.
+Needs Rust 1.95 or newer and Xcode's command line tools (`xcode-select --install`). The app is signed ad hoc; a Developer ID signature and notarization need Apple's developer program.
 
 ## Testing
 

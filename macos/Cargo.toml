@@ -4,18 +4,20 @@ version = "2.9.19"
 edition = "2024"
 description = "6-strip, 5-bus low-latency virtual audio mixer for macOS (Core Audio), with EQ, a recorder and player, scenes and Voicemeeter-compatible VBAN"
 license = "GPL-3.0-or-later AND AGPL-3.0-only AND BSD-3-Clause"
-rust-version = "1.88"
+rust-version = "1.95"
 publish = false
 
 # Core Audio, CoreFoundation and the few libc calls use hand-declared FFI
-# (src/mac/ffi.rs, src/mac/sys.rs). The app window uses Tao/Wry and the
-# system's WKWebView, its menu bar icon and menus tray-icon (and its muda).
+# (src/mac/ffi.rs, src/mac/sys.rs). The app window is BananaSplit's own
+# (../ui: egui, no web view); its menu bar icon and menus are tray-icon (and
+# its muda); objc2-app-kit puts the app in the Dock while its window shows.
 [dependencies]
 bananasplit-core = { path = "../core" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-tao = "0.37"
-wry = "0.57"
+bananasplit-ui = { path = "../ui" }
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSRunningApplication"] }
 # 0.21 is the newest that builds with Rust 1.85; it uses Tao's objc2 0.6.
 tray-icon = { version = "0.24", default-features = false }
 

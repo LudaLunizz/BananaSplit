@@ -5,8 +5,8 @@ commands; [ARCHITECTURE.md](ARCHITECTURE.md) says where things live.
 
 ## Setup
 
-You need a stable Rust toolchain, **1.88 or newer** (the `rust-version` of all
-four manifests; CI checks it), with `clippy` and `rustfmt`.
+You need a stable Rust toolchain, **1.95 or newer** (the `rust-version` of all
+five manifests; CI checks it), with `clippy` and `rustfmt`.
 
 The repository holds four Cargo projects with their own `Cargo.lock`, not one
 workspace:

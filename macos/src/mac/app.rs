@@ -1,39 +1,32 @@
-//! The app: its window (the mixer's page in a WKWebView) and its menu bar
-//! icon, on the main thread, as AppKit wants. The mixer runs on a thread of
-//! its own (`main.rs`) and drives this through a [`Ui`] handle: what the
-//! window processes of the Linux and Windows versions get on their input
-//! (show, hide, close to the tray, recording, quit). Here → mixer:
-//! [`FromUi`].
+//! The app: its window (BananaSplit's own, drawn by the `ui` crate: no web
+//! view) and its menu bar icon, on the main thread, as AppKit wants. The
+//! mixer runs on a thread of its own (`main.rs`) and drives this through a
+//! [`Ui`] handle: what the window processes of the Linux and Windows
+//! versions get on their input (show, hide, close to the tray, recording,
+//! quit). Here → mixer: [`FromUi`].
 //!
 //! With its window shown BananaSplit is an ordinary app, with a Dock icon
 //! and a menu bar. Closed (with "Closing the window keeps it running" on,
 //! the default) it keeps running as a menu bar icon only, until Quit: in
-//! its menu, Cmd+Q, the page's power button, or the Dock's Quit. Started
-//! in the background (`--no-open`, at login) only the icon shows.
+//! its menu, Cmd+Q, the window's Quit, or the Dock's Quit. Started in the
+//! background (`--no-open`, at login) only the icon shows.
 
-use crate::gui::{FromWindow, ToWindow};
-use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
-use std::sync::{Arc, mpsc};
+use crate::gui::{FromWindow, ToWindow, token};
+use bananasplit_ui::host::{Cmd, Host, OnClose, Options, Seen, Waker};
+use objc2::MainThreadMarker;
+use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::SeqCst};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
-use tao::dpi::LogicalSize;
-use tao::event::{Event, StartCause, WindowEvent};
-use tao::event_loop::{ControlFlow, EventLoop, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
-use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS, EventLoopWindowTargetExtMacOS};
-use tao::window::{Window, WindowBuilder};
 use tray_icon::menu::accelerator::{Accelerator, Code, Modifiers};
 use tray_icon::menu::{AboutMetadata, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder, TrayIconEvent};
-use wry::{WebView, WebViewBuilder};
 
 /// The window's default size (logical pixels), within the screen.
 const DEFAULT_SIZE: (u32, u32) = (1200, 800);
-/// Report the size once it stops changing (not on every step of a drag).
-const SIZE_SETTLE: Duration = Duration::from_millis(500);
 /// How long a quit from macOS (log out, the Dock's Quit) waits for the
 /// mixer to save and stop.
 const QUIT_WAIT: Duration = Duration::from_secs(5);
-/// The page's background, shown until it has loaded.
-const BACKGROUND: (u8, u8, u8, u8) = (11, 16, 21, 255);
 /// The menu bar icon (the Linux tray pixmaps: ARGB32, big-endian).
 const ICON_IDLE: &[u8] = include_bytes!("../../assets/tray/idle-64.argb");
 const ICON_REC: &[u8] = include_bytes!("../../assets/tray/rec-64.argb");
@@ -78,15 +71,22 @@ pub enum FromUi {
     NoWindow(String),
 }
 
+/// Wakes the window when the mixer sent something (set once it runs).
+type WakeSlot = Arc<Mutex<Option<Waker>>>;
+
 /// The mixer's end of the app.
 pub struct Ui {
-    proxy: EventLoopProxy<ToUi>,
+    tx: mpsc::Sender<ToUi>,
+    wake: WakeSlot,
     rx: mpsc::Receiver<FromUi>,
 }
 
 impl Ui {
     pub fn send(&self, m: ToUi) {
-        let _ = self.proxy.send_event(m);
+        let _ = self.tx.send(m);
+        if let Some(w) = self.wake.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            w.wake();
+        }
     }
 
     pub fn poll(&self) -> Vec<FromUi> {
@@ -94,18 +94,23 @@ impl Ui {
     }
 }
 
-/// The app's event loop (made on the main thread before anything else
-/// touches AppKit), the mixer's handle, and the app's end of the channel
-/// back. `hidden`: started in the background, so no Dock icon at first.
-pub fn event_loop(hidden: bool) -> (EventLoop<ToUi>, Ui, mpsc::Sender<FromUi>) {
-    let mut el = EventLoopBuilder::<ToUi>::with_user_event().build();
-    el.set_activation_policy(if hidden { ActivationPolicy::Accessory } else { ActivationPolicy::Regular });
-    // Started in the background (at login): the app in front keeps the
-    // keyboard.
-    el.set_activate_ignoring_other_apps(!hidden);
+/// The app's end, until it runs: what the mixer sends, and a way for the
+/// menus to send too.
+pub struct AppLoop {
+    rx: mpsc::Receiver<ToUi>,
+    tx: mpsc::Sender<ToUi>,
+    wake: WakeSlot,
+}
+
+/// The app's channels (made on the main thread before the mixer starts),
+/// the mixer's handle, and the app's end of the channel back. (`hidden`:
+/// started in the background; the window learns it from `Start`.)
+pub fn event_loop(_hidden: bool) -> (AppLoop, Ui, mpsc::Sender<FromUi>) {
     let (tx, rx) = mpsc::channel();
-    let proxy = el.create_proxy();
-    (el, Ui { proxy, rx }, tx)
+    let (back_tx, back_rx) = mpsc::channel();
+    let wake: WakeSlot = Arc::new(Mutex::new(None));
+    let ui = Ui { tx: tx.clone(), wake: wake.clone(), rx: back_rx };
+    (AppLoop { rx, tx, wake }, ui, back_tx)
 }
 
 /// The size to open with: the remembered or default one, within the screen
@@ -129,9 +134,9 @@ fn icon(argb: &[u8]) -> Option<Icon> {
     Icon::from_rgba(rgba(argb), 64, 64).ok()
 }
 
-/// The menu bar: the app menu, Edit (copy and paste in the page's fields
-/// need it) and Window (returned too: it becomes the app's Window menu
-/// once the menu bar is the app's).
+/// The menu bar: the app menu and Window (returned too: it becomes the
+/// app's Window menu once the menu bar is the app's). No Edit menu: the
+/// window reads Cmd+C, Cmd+V ... itself.
 fn app_menu() -> Result<(Menu, Submenu), String> {
     let e = |e: tray_icon::menu::Error| format!("menu: {e}");
     let about = AboutMetadata {
@@ -159,27 +164,13 @@ fn app_menu() -> Result<(Menu, Submenu), String> {
         ],
     )
     .map_err(e)?;
-    let edit = Submenu::with_items(
-        "Edit",
-        true,
-        &[
-            &PredefinedMenuItem::undo(None),
-            &PredefinedMenuItem::redo(None),
-            &PredefinedMenuItem::separator(),
-            &PredefinedMenuItem::cut(None),
-            &PredefinedMenuItem::copy(None),
-            &PredefinedMenuItem::paste(None),
-            &PredefinedMenuItem::select_all(None),
-        ],
-    )
-    .map_err(e)?;
     let window = Submenu::with_items(
         "Window",
         true,
         &[&PredefinedMenuItem::minimize(None), &PredefinedMenuItem::close_window(None)],
     )
     .map_err(e)?;
-    let menu = Menu::with_items(&[&app, &edit, &window]).map_err(e)?;
+    let menu = Menu::with_items(&[&app, &window]).map_err(e)?;
     Ok((menu, window))
 }
 
@@ -202,220 +193,226 @@ fn tray() -> Result<(TrayIcon, MenuItem), String> {
     Ok((t, record))
 }
 
-/// The window and its page.
-struct Shown {
-    window: Window,
-    _page: WebView,
-}
-
-fn make_window(target: &EventLoopWindowTarget<ToUi>, o: &StartOpts) -> Result<Shown, String> {
-    let screen = target.primary_monitor().map(|m| {
-        let s = m.size().to_logical::<f64>(m.scale_factor());
-        (s.width as u32, s.height as u32)
-    });
-    let (w, h) = fit_size(o.size, screen);
-    let window = WindowBuilder::new()
-        .with_title("BananaSplit")
-        .with_inner_size(LogicalSize::new(f64::from(w), f64::from(h)))
-        .with_min_inner_size(LogicalSize::new(640.0, 480.0))
-        .with_background_color(BACKGROUND)
-        .with_visible(false)
-        .build(target)
-        .map_err(|e| format!("could not create the window: {e}"))?;
-    let page = WebViewBuilder::new()
-        .with_url(&o.url)
-        .with_background_color(BACKGROUND)
-        // a click into the window when another app is in front works at
-        // once (a fader moves), as in other Mac apps
-        .with_accept_first_mouse(true)
-        .build(&window)
-        .map_err(|e| format!("could not start the web view: {e}"))?;
-    Ok(Shown { window, _page: page })
-}
-
-/// Tell the mixer the window's size, if it changed and is a normal one.
-fn report_size(tx: &mpsc::Sender<FromUi>, window: &Window, told: &mut Option<(u32, u32)>) {
-    if window.is_minimized() || window.is_maximized() || !window.is_visible() {
-        return;
+/// With its window shown BananaSplit is an app in the Dock; hidden, a menu
+/// bar icon only.
+fn set_in_dock(on: bool) {
+    if let Some(mtm) = MainThreadMarker::new() {
+        let policy = if on { NSApplicationActivationPolicy::Regular } else { NSApplicationActivationPolicy::Accessory };
+        NSApplication::sharedApplication(mtm).setActivationPolicy(policy);
     }
-    let s = window.inner_size().to_logical::<f64>(window.scale_factor());
-    let size = (s.width.round() as u32, s.height.round() as u32);
-    if size.0 > 0 && size.1 > 0 && *told != Some(size) {
-        *told = Some(size);
-        let _ = tx.send(FromUi::Window(FromWindow::Size(size.0, size.1)));
+}
+
+/// The app's side of the window: the mixer's messages, the menus, the menu
+/// bar icon.
+struct MacHost {
+    rx: mpsc::Receiver<ToUi>,
+    tx_menu: mpsc::Sender<ToUi>,
+    wake: WakeSlot,
+    back: mpsc::Sender<FromUi>,
+    hidden: bool,
+    close_to_tray: bool,
+    recording: bool,
+    icon_menu: Option<(TrayIcon, MenuItem)>,
+    /// kept alive: the menu bar's items live as long as this
+    menus: Option<Menu>,
+    exit_code: Arc<AtomicI32>,
+    mixer_done: Arc<AtomicBool>,
+}
+
+impl MacHost {
+    fn set_recording(&mut self, on: bool) {
+        if on != self.recording {
+            self.recording = on;
+            if let Some((t, item)) = &self.icon_menu {
+                let _ = t.set_icon(icon(if on { ICON_REC } else { ICON_IDLE }));
+                let _ = t.set_tooltip(Some(if on { "BananaSplit (recording)" } else { "BananaSplit" }));
+                item.set_text(if on { "Stop recording" } else { "Start recording" });
+            }
+        }
+    }
+
+    fn show(out: &mut Vec<Cmd>) {
+        set_in_dock(true);
+        out.push(Cmd::Show);
+    }
+
+    fn hide(out: &mut Vec<Cmd>) {
+        out.push(Cmd::Hide);
+        set_in_dock(false);
+    }
+}
+
+impl Host for MacHost {
+    fn started(&mut self, wake: Waker) {
+        *self.wake.lock().unwrap_or_else(|e| e.into_inner()) = Some(wake.clone());
+        // Menus and the icon tell the window (it wakes up for them).
+        let (tx, w) = (self.tx_menu.clone(), wake);
+        MenuEvent::set_event_handler(Some(move |e: MenuEvent| {
+            let _ = tx.send(ToUi::Menu(e.id.0));
+            w.wake();
+        }));
+        // The icon's own clicks are not used (its menu opens on a click), so
+        // they are dropped instead of piling up.
+        TrayIconEvent::set_event_handler(Some(|_| {}));
+        match app_menu() {
+            Ok((m, window)) => {
+                m.init_for_nsapp();
+                // (muda finds it in the app's menu bar, so only now)
+                window.set_as_windows_menu_for_nsapp();
+                self.menus = Some(m);
+            }
+            Err(e) => eprintln!("bananasplit: {e}"),
+        }
+        match tray() {
+            Ok(t) => self.icon_menu = Some(t),
+            Err(e) => {
+                eprintln!("bananasplit: {e}");
+                let _ = self.back.send(FromUi::NoTray);
+            }
+        }
+        let rec = std::mem::take(&mut self.recording);
+        self.set_recording(rec);
+        set_in_dock(!self.hidden || self.icon_menu.is_none());
+    }
+
+    fn poll(&mut self, _seen: &Seen) -> Vec<Cmd> {
+        let mut out = Vec::new();
+        if std::mem::take(&mut self.hidden) && self.icon_menu.is_none() {
+            // Hidden only with an icon to come back from.
+            Self::show(&mut out);
+        }
+        while let Ok(m) = self.rx.try_recv() {
+            match m {
+                ToUi::Start(o) => {
+                    self.close_to_tray = o.close_to_tray;
+                    if !o.hidden {
+                        Self::show(&mut out);
+                    }
+                }
+                ToUi::Window(ToWindow::Show(_)) => Self::show(&mut out),
+                ToUi::Window(ToWindow::Hide) => Self::hide(&mut out),
+                ToUi::Window(ToWindow::CloseToTray(on)) => self.close_to_tray = on,
+                ToUi::Window(ToWindow::Rec(on)) => self.set_recording(on),
+                // (The mixer ends this app with `Exit`, after it has saved.)
+                ToUi::Window(ToWindow::Quit) => {}
+                ToUi::Exit(code) => {
+                    self.exit_code.store(code, SeqCst);
+                    self.icon_menu = None;
+                    out.push(Cmd::Quit);
+                }
+                ToUi::Menu(id) => match id.as_str() {
+                    MENU_SHOW => Self::show(&mut out),
+                    MENU_RECORD => {
+                        let _ = self.back.send(FromUi::Window(FromWindow::Record));
+                    }
+                    MENU_QUIT => {
+                        // The mixer saves, then ends the app.
+                        Self::hide(&mut out);
+                        let _ = self.back.send(FromUi::Window(FromWindow::Quit));
+                    }
+                    _ => {}
+                },
+            }
+        }
+        out
+    }
+
+    fn close_requested(&mut self, _seen: &Seen) -> OnClose {
+        if !self.close_to_tray || self.icon_menu.is_none() {
+            // Quit BananaSplit: the mixer saves, then ends the app.
+            let _ = self.back.send(FromUi::Window(FromWindow::Quit));
+            set_in_dock(false);
+            OnClose::HideAndQuit
+        } else {
+            set_in_dock(false);
+            OnClose::Hide
+        }
+    }
+
+    fn resized(&mut self, w: u32, h: u32) {
+        let _ = self.back.send(FromUi::Window(FromWindow::Size(w, h)));
+    }
+
+    fn system_focus(&self) -> bool {
+        true
+    }
+
+    /// macOS ends the app (log out, the Dock's Quit) or the mixer did: the
+    /// mixer saves and stops first.
+    fn exiting(&mut self) {
+        crate::sys::QUIT.store(true, SeqCst);
+        let t0 = Instant::now();
+        while !self.mixer_done.load(SeqCst) && t0.elapsed() < QUIT_WAIT {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        self.icon_menu = None;
+        self.menus = None;
     }
 }
 
 /// Run the app until the mixer says Exit, or macOS ends it (log out, the
 /// Dock's Quit): then the mixer is asked to quit and given time to save.
 /// `mixer_done` is set when the mixer has saved and stopped.
-pub fn run(event_loop: EventLoop<ToUi>, tx: mpsc::Sender<FromUi>, mixer_done: Arc<AtomicBool>) -> ! {
-    // Menus and the icon tell the event loop (it wakes up for them).
-    let proxy = event_loop.create_proxy();
-    MenuEvent::set_event_handler(Some(move |e: MenuEvent| {
-        let _ = proxy.send_event(ToUi::Menu(e.id.0));
-    }));
-    // The icon's own clicks are not used (its menu opens on a click), so
-    // they are dropped instead of piling up.
-    TrayIconEvent::set_event_handler(Some(|_| {}));
-
-    let mut shown: Option<Shown> = None;
-    let mut icon_menu: Option<(TrayIcon, MenuItem)> = None;
-    // kept alive: the menu bar's items live as long as these
-    let mut _menus: Option<Menu> = None;
-    let mut close_to_tray = true;
-    let mut recording = false;
-    let mut resized_at: Option<Instant> = None;
-    let mut told: Option<(u32, u32)> = None;
-
-    event_loop.run(move |event, target, control_flow| {
-        *control_flow = ControlFlow::Wait;
-        let show = |s: &Shown, target: &EventLoopWindowTarget<ToUi>| {
-            target.set_activation_policy_at_runtime(ActivationPolicy::Regular);
-            s.window.set_visible(true);
-            s.window.set_minimized(false);
-            s.window.set_focus();
-        };
-        // Out of sight, and out of the Dock: a menu bar icon only.
-        let hide = |s: &Shown, target: &EventLoopWindowTarget<ToUi>, told: &mut Option<(u32, u32)>| {
-            report_size(&tx, &s.window, told);
-            s.window.set_visible(false);
-            target.set_activation_policy_at_runtime(ActivationPolicy::Accessory);
-        };
-        match event {
-            Event::NewEvents(StartCause::Init) => {
-                match app_menu() {
-                    Ok((m, window)) => {
-                        m.init_for_nsapp();
-                        // (muda finds it in the app's menu bar, so only now)
-                        window.set_as_windows_menu_for_nsapp();
-                        _menus = Some(m);
-                    }
-                    Err(e) => eprintln!("bananasplit: {e}"),
-                }
-                match tray() {
-                    Ok(t) => icon_menu = Some(t),
-                    Err(e) => {
-                        eprintln!("bananasplit: {e}");
-                        let _ = tx.send(FromUi::NoTray);
-                    }
-                }
-            }
-            Event::UserEvent(ToUi::Start(o)) => {
-                close_to_tray = o.close_to_tray;
-                if shown.is_none() {
-                    match make_window(target, &o) {
-                        Ok(s) => {
-                            // The size it opened with (fitted to this screen) is
-                            // not the user's choice: only report sizes they make.
-                            let opened = s.window.inner_size().to_logical::<f64>(s.window.scale_factor());
-                            told = Some((opened.width.round() as u32, opened.height.round() as u32));
-                            // Hidden only with an icon to come back from.
-                            if !o.hidden || icon_menu.is_none() {
-                                show(&s, target);
-                            }
-                            shown = Some(s);
-                        }
-                        Err(e) => {
-                            let _ = tx.send(FromUi::NoWindow(e));
-                        }
-                    }
-                } else if !o.hidden
-                    && let Some(s) = &shown
-                {
-                    show(s, target);
-                }
-            }
-            Event::UserEvent(ToUi::Window(ToWindow::Show(_))) => {
-                if let Some(s) = &shown {
-                    show(s, target);
-                }
-            }
-            Event::UserEvent(ToUi::Window(ToWindow::Hide)) => {
-                if let Some(s) = &shown {
-                    hide(s, target, &mut told);
-                }
-            }
-            Event::UserEvent(ToUi::Window(ToWindow::CloseToTray(on))) => close_to_tray = on,
-            Event::UserEvent(ToUi::Window(ToWindow::Rec(on))) => {
-                if on != recording {
-                    recording = on;
-                    if let Some((t, item)) = &icon_menu {
-                        let _ = t.set_icon(icon(if on { ICON_REC } else { ICON_IDLE }));
-                        let _ = t.set_tooltip(Some(if on { "BananaSplit (recording)" } else { "BananaSplit" }));
-                        item.set_text(if on { "Stop recording" } else { "Start recording" });
-                    }
-                }
-            }
-            // (The mixer ends this app with `Exit`, after it has saved.)
-            Event::UserEvent(ToUi::Window(ToWindow::Quit)) => {}
-            Event::UserEvent(ToUi::Exit(code)) => *control_flow = ControlFlow::ExitWithCode(code),
-            Event::UserEvent(ToUi::Menu(id)) => match id.as_str() {
-                MENU_SHOW => {
-                    if let Some(s) = &shown {
-                        show(s, target);
-                    }
-                }
-                MENU_RECORD => {
-                    let _ = tx.send(FromUi::Window(FromWindow::Record));
-                }
-                MENU_QUIT => {
-                    // The mixer saves, then ends the app.
-                    if let Some(s) = &shown {
-                        hide(s, target, &mut told);
-                    }
-                    let _ = tx.send(FromUi::Window(FromWindow::Quit));
-                }
-                _ => {}
-            },
-            // A click on the Dock icon, or the app opened again in Finder.
-            Event::Reopen { .. } => {
-                if let Some(s) = &shown {
-                    show(s, target);
-                }
-            }
-            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
-                if let Some(s) = &shown {
-                    hide(s, target, &mut told);
-                    if !close_to_tray || icon_menu.is_none() {
-                        // Quit BananaSplit: the mixer saves, then ends the app.
-                        let _ = tx.send(FromUi::Window(FromWindow::Quit));
-                    }
-                }
-            }
-            Event::WindowEvent { event: WindowEvent::Resized(_), .. } => resized_at = Some(Instant::now()),
-            Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
-                if resized_at.is_some_and(|t| t.elapsed() >= SIZE_SETTLE) {
-                    resized_at = None;
-                    if let Some(s) = &shown {
-                        report_size(&tx, &s.window, &mut told);
-                    }
-                }
-            }
-            Event::LoopDestroyed => {
-                // macOS ends the app (or the mixer did): the mixer saves and
-                // stops first. The window goes at once: the mixer's Hide
-                // can't reach this thread while it waits here.
-                if let Some(s) = &shown {
-                    s.window.set_visible(false);
-                }
-                crate::sys::QUIT.store(true, SeqCst);
-                let t0 = Instant::now();
-                while !mixer_done.load(SeqCst) && t0.elapsed() < QUIT_WAIT {
-                    std::thread::sleep(Duration::from_millis(20));
-                }
-                icon_menu = None;
-                _menus = None;
-                shown = None;
-            }
-            _ => {}
+pub fn run(app: AppLoop, tx: mpsc::Sender<FromUi>, mixer_done: Arc<AtomicBool>) -> ! {
+    // The mixer sends Start as soon as its server runs (hidden when started
+    // in the background), or Exit if it could not start.
+    let mut early_rec = false;
+    let start = loop {
+        match app.rx.recv() {
+            Ok(ToUi::Start(o)) => break o,
+            Ok(ToUi::Exit(code)) => std::process::exit(code),
+            Ok(ToUi::Window(ToWindow::Rec(on))) => early_rec = on,
+            Ok(_) => {}
+            Err(_) => std::process::exit(1),
         }
-        if let Some(t) = resized_at
-            && !matches!(*control_flow, ControlFlow::ExitWithCode(_))
-        {
-            *control_flow = ControlFlow::WaitUntil(t + SIZE_SETTLE);
+    };
+    let (base, tok) = token::split_fragment(&start.url);
+    let port = base
+        .strip_prefix("http://127.0.0.1:")
+        .and_then(|r| r.split('/').next())
+        .and_then(|p| p.parse::<u16>().ok())
+        .unwrap_or(0);
+    let conn = bananasplit_ui::net::Conn { port, token: tok.unwrap_or("").to_string() };
+    let exit_code = Arc::new(AtomicI32::new(0));
+    let hidden = start.hidden;
+    let options = Options {
+        title: "BananaSplit".into(),
+        size: fit_size(start.size, None),
+        min_size: (640, 480),
+        hidden,
+        minimized: false,
+        icon: None, // the app bundle's icon
+        own_menu: true,
+    };
+    let host = MacHost {
+        rx: app.rx,
+        tx_menu: app.tx,
+        wake: app.wake,
+        back: tx.clone(),
+        hidden,
+        close_to_tray: start.close_to_tray,
+        recording: early_rec,
+        icon_menu: None,
+        menus: None,
+        exit_code: exit_code.clone(),
+        mixer_done: mixer_done.clone(),
+    };
+    if let Err(e) = bananasplit_ui::host::run_hosted(conn, options, Box::new(host)) {
+        // No window: the mixer runs on and opens its page in the browser; the
+        // app waits for it to finish.
+        let _ = tx.send(FromUi::NoWindow(e));
+        while !mixer_done.load(SeqCst) {
+            std::thread::sleep(Duration::from_millis(100));
         }
-    })
+        std::process::exit(exit_code.load(SeqCst));
+    }
+    // The window ended: the mixer said Exit, or macOS ends the app.
+    crate::sys::QUIT.store(true, SeqCst);
+    let t0 = Instant::now();
+    while !mixer_done.load(SeqCst) && t0.elapsed() < QUIT_WAIT {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::process::exit(exit_code.load(SeqCst))
 }
 
 #[cfg(test)]

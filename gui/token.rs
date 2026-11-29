@@ -69,9 +69,10 @@ pub fn split_fragment(url: &str) -> (&str, Option<&str>) {
     }
 }
 
-/// In a window process: its URL with the token from the environment (`ENV`),
-/// if one was passed and the URL has no fragment yet.
-#[cfg_attr(target_os = "macos", allow(dead_code, reason = "macOS has no window process"))]
+/// In a web-view window process (Linux): its URL with the token from the
+/// environment (`ENV`), if one was passed and the URL has no fragment yet.
+/// (The native window of Windows reads `ENV` itself.)
+#[cfg_attr(not(target_os = "linux"), allow(dead_code, reason = "only Linux shows the page in a web view"))]
 pub fn url_from_env(url: &str, env: Option<std::ffi::OsString>) -> String {
     match env.as_ref().and_then(|e| e.to_str()).filter(|t| valid(t)) {
         Some(t) if !url.contains('#') => with_fragment(url, t),

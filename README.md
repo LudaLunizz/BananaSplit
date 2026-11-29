@@ -34,8 +34,8 @@
 | Platform | Audio backend | Window |
 | --- | --- | --- |
 | Linux | JACK client on PipeWire's JACK layer or JACK2, PipeWire virtual cables | GTK 3 + WebKitGTK |
-| Windows | WASAPI shared mode, Splitter or VB-Audio cables | WebView2 |
-| macOS (new) | Core Audio, BlackHole and other loopback cables | WKWebView |
+| Windows | WASAPI shared mode, Splitter or VB-Audio cables | Its own (egui), no web view |
+| macOS (new) | Core Audio, BlackHole and other loopback cables | Its own (egui), no web view |
 
 ## Why BananaSplit
 
@@ -54,8 +54,8 @@ BananaSplit does not host VST, LV2 or AU plugins. Its EQ, gate, compressor and l
 Some design choices, and the reasons written down for them:
 
 - **A JACK client on Linux, not a native PipeWire client.** The whole mixer runs in one JACK process callback, so every strip and bus is computed for the same frames in the same cycle and the mixer adds no latency of its own ([Sync and latency](linux/README.md#sync-and-latency)). libjack is loaded at run time, so one binary works with JACK2's libjack and with PipeWire's drop-in libjack, and BananaSplit starts and explains what is missing when it isn't there (`linux/src/jack.rs`, `linux/src/dl.rs`). The virtual cables are PipeWire devices, made with `pactl` through PipeWire's PulseAudio layer (`linux/src/cables.rs`).
-- **A core without dependencies.** The mixer core (`core/`) uses no third-party crates: the engine, EQ, dynamics, limiter, MP3 encoder and decoder, VBAN, recorder, and the updater's SHA-256 and Ed25519 signature checks are written in the repository. The Linux app adds none either (GTK, WebKitGTK and libjack are loaded at run time). The Windows app adds `tao` and `wry` for its window; the macOS app adds `tao`, `wry` and `tray-icon`.
-- **A web page as the window.** The same page (`gui/gui.html`), served by BananaSplit on `127.0.0.1`, is the window on all three systems: in WebKitGTK, WebView2 or WKWebView. So the three apps share one page, one server and one set of commands ([`gui/README.md`](gui/README.md)), and the page also opens in any browser, which is how BananaSplit still shows its window on Linux without WebKitGTK.
+- **A core without dependencies.** The mixer core (`core/`) uses no third-party crates: the engine, EQ, dynamics, limiter, MP3 encoder and decoder, VBAN, recorder, and the updater's SHA-256 and Ed25519 signature checks are written in the repository. The Linux app adds none either (GTK, WebKitGTK and libjack are loaded at run time). The Windows and macOS apps add their window, `ui/` (egui, which brings its own dependencies); the macOS app also `tray-icon` and `objc2-app-kit`.
+- **One server, two kinds of window.** BananaSplit serves its state and commands on `127.0.0.1` ([`gui/README.md`](gui/README.md)). On Windows and macOS the window is BananaSplit's own (`ui/`, drawn with egui on Direct3D, Metal, Vulkan or OpenGL): no web view, no browser. On Linux the window is the page (`gui/gui.html`) in WebKitGTK, and that page also opens in any browser, which is how BananaSplit still shows its window on Linux without WebKitGTK. Both windows are clients of the same server and send the same commands.
 
 ## What runs where
 
@@ -72,7 +72,7 @@ Some design choices, and the reasons written down for them:
 | Latency documentation | Measured round trips and tuning ([Latency](linux/README.md#latency)) | How the buffers work, no measured figures ([Latency and buffers](windows/README.md#latency-and-buffers)) | The buffer setting, no measured figures ([Devices](macos/README.md#devices)) |
 | Local API answers only your own user | Yes (`/proc/net/tcp`) | Yes (Windows' TCP tables) | Yes (the kernel's TCP list; IPv4 only) |
 | Quit, record, update, VBAN, autostart, opening folders and the deck need the API token (from 2.9.2; the full list: [The token](docs/api.md#the-token)) | Yes | Yes | Yes |
-| Window and tray | GTK 3 + WebKitGTK, StatusNotifierItem tray | WebView2, notification area | WKWebView, menu bar |
+| Window and tray | GTK 3 + WebKitGTK, StatusNotifierItem tray | Its own (egui), notification area | Its own (egui), menu bar |
 | Packages | .deb, portable .tar.gz, Flatpak | Standalone .exe in a zip | App in a zip, signed ad hoc (not with a Developer ID) |
 
 ## What beta means
@@ -148,9 +148,8 @@ Every BananaSplit serves a small local HTTP API on `127.0.0.1:8790`, the one its
 
 ### Windows
 
-1. Install the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) if it is not already present.
-2. Extract the zip and run `bananasplit.exe`. It is a single standalone program: no installer, no console window.
-3. For per-channel virtual cables, install [Splitter](https://github.com/LudaLunizz/Splitter/releases), BananaSplit's own (a cable for every channel; a test build for now, see the [Windows manual](windows/README.md#virtual-cables)), or [VB-Audio CABLE](https://vb-audio.com/Cable/) (CABLE, CABLE-A … CABLE-D).
+1. Extract the zip and run `bananasplit.exe`. It is a single standalone program: no installer, no console window, no WebView2 or browser needed.
+2. For per-channel virtual cables, install [Splitter](https://github.com/LudaLunizz/Splitter/releases), BananaSplit's own (a cable for every channel; a test build for now, see the [Windows manual](windows/README.md#virtual-cables)), or [VB-Audio CABLE](https://vb-audio.com/Cable/) (CABLE, CABLE-A … CABLE-D).
 
 BananaSplit lives in the tray: closing the window keeps the mixer running there. **Install to Start Menu** and **Start with Windows** are in the app menu.
 
@@ -188,11 +187,10 @@ sh packaging/bundle.sh       # dist/BananaSplit.app, for Apple silicon and Intel
 │   ├── packaging/    .deb and portable package builder
 │   ├── contrib/      desktop entry, PipeWire snippets, systemd unit
 │   └── assets/
-├── windows/          Windows app (Rust crate, WASAPI / WebView2)
-├── macos/            macOS app (Rust crate, Core Audio / WKWebView)
-├── ui/               the native window (Rust crate, egui), in progress: the mixer drawn
-│                     without a web view, as a client of the same local API; the apps
-│                     do not use it yet
+├── windows/          Windows app (Rust crate, WASAPI, its window from ui/)
+├── macos/            macOS app (Rust crate, Core Audio, its window from ui/)
+├── ui/               the native window of Windows and macOS (Rust crate, egui): the mixer
+│                     drawn without a web view, a client of the same local API as the page
 ├── docs/
 │   ├── api.md        the local HTTP API (checked against the real server by the e2e tests)
 │   ├── midi.md       MIDI controllers: bindings, modes, learning, midi.json
@@ -204,7 +202,7 @@ The Linux, Windows and macOS apps are separate crates. Each builds on its own, a
 
 ## Building from source
 
-Requires Rust 1.88 or newer.
+Requires Rust 1.95 or newer.
 
 **Linux**
 

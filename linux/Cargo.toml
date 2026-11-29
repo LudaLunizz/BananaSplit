@@ -4,7 +4,7 @@ version = "2.9.19"
 edition = "2024"
 description = "6-strip, 5-bus low-latency virtual audio mixer for Linux (JACK / PipeWire) as a desktop app, with EQ, a recorder and player, scenes and Voicemeeter-compatible VBAN"
 license = "GPL-3.0-or-later AND AGPL-3.0-only AND BSD-3-Clause"
-rust-version = "1.88"
+rust-version = "1.95"
 publish = false
 
 # Intentionally no outside dependencies (only the shared core in ../core): libjack is loaded at runtime with dlopen,

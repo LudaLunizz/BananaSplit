@@ -12,10 +12,13 @@
 //! * [`menus`]: the channel, scene and main menus, renaming, the folder.
 //! * [`editors`]: the EQ and the clean-up and dynamics editors.
 //! * [`dialogs`]: VBAN, MIDI, listening, updates, virtual cables.
+//! * [`host`]: the window inside an app (the Windows window process, the
+//!   macOS app): show, hide, the close button, the size, a tray.
 
 pub mod dialogs;
 pub mod editors;
 pub mod fonts;
+pub mod host;
 pub mod menus;
 pub mod net;
 pub mod state;
