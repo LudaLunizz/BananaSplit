@@ -31,6 +31,9 @@ pub struct State {
     pub xruns: u64,
     /// Virtual cables in use.
     pub cables: u32,
+    /// Goes up when what a channel menu lists changes.
+    #[serde(rename = "devRev")]
+    pub dev_rev: u64,
     /// The status line.
     pub status: String,
     /// A strip is soloed.
@@ -55,6 +58,130 @@ pub struct State {
     pub app: App,
     /// VBAN, only `on` is read here.
     pub vban: Vban,
+    /// The updater, if there is one.
+    pub update: Option<Update>,
+}
+
+/// The updater.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Update {
+    /// `idle`, `checking`, `current`, `available`, `downloading`, ...
+    pub phase: String,
+    /// This version.
+    pub current: Option<String>,
+    /// The newest release.
+    pub latest: Option<String>,
+    /// What it says.
+    pub message: Option<String>,
+    /// Bytes downloaded and in all.
+    pub got: u64,
+    /// Bytes in all.
+    pub total: u64,
+    /// Automatic updates.
+    pub auto: bool,
+    /// It can install by itself.
+    #[serde(rename = "canInstall")]
+    pub can_install: bool,
+}
+
+/// `GET /api/devices`: what each channel can be connected to.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Devices {
+    /// Whether virtual cables work.
+    pub cables: CablesOk,
+    /// The sound server's streams are listed.
+    pub pulse: bool,
+    /// What a strip can connect to.
+    pub strip: Vec<Cand>,
+    /// What a bus can connect to.
+    pub bus: Vec<Cand>,
+    /// Streams that play.
+    pub play: Vec<Stream>,
+    /// Streams that record.
+    pub rec: Vec<Stream>,
+    /// Per channel.
+    pub ch: Vec<DevChan>,
+}
+
+/// Whether virtual cables work.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct CablesOk {
+    /// They work.
+    pub ok: bool,
+    /// Why not.
+    pub why: String,
+    /// None installed (Windows, macOS).
+    pub none: bool,
+}
+
+/// Something a channel can connect to.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Cand {
+    /// The name used in `dev`.
+    pub client: String,
+    /// What to show.
+    pub label: String,
+    /// `device`, `app`, `monitor`.
+    pub kind: String,
+    /// The system's default.
+    pub default: bool,
+}
+
+/// An app's stream.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct Stream {
+    /// Its id for `stream`.
+    pub id: serde_json::Value,
+    /// The app.
+    pub app: String,
+    /// What it plays.
+    pub media: String,
+    /// The device it is on.
+    pub on: String,
+    /// The channel whose cable it is in, or -1.
+    pub ch: i64,
+}
+
+impl Default for Stream {
+    fn default() -> Self {
+        Stream { id: serde_json::Value::Null, app: String::new(), media: String::new(), on: String::new(), ch: -1 }
+    }
+}
+
+/// A channel in `/api/devices`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct DevChan {
+    /// `1` ... `B2`.
+    pub id: String,
+    /// Its virtual cable.
+    pub cable: DevCable,
+    /// What it is connected to now.
+    pub conn: Vec<String>,
+    /// Its `connect` lines.
+    pub connect: Vec<String>,
+}
+
+/// A channel's virtual cable.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct DevCable {
+    /// On.
+    pub on: bool,
+    /// Its name.
+    pub name: String,
+}
+
+impl Devices {
+    /// Read `/api/devices`.
+    pub fn parse(json: &str) -> Result<Devices, String> {
+        serde_json::from_str(json).map_err(|e| format!("devices: {e}"))
+    }
 }
 
 /// A channel.
@@ -221,6 +348,17 @@ pub struct App {
     pub look: String,
     /// `linux`, `windows`, `macos`.
     pub platform: String,
+    /// "Closing the window keeps it running".
+    #[serde(rename = "closeToTray")]
+    pub close_to_tray: bool,
+    /// Starts with the system.
+    pub autostart: bool,
+    /// In the application menu.
+    pub installed: bool,
+    /// The page's zoom, 0.5 to 2.
+    pub zoom: f64,
+    /// The output listened on: `Some("")` none, `None` not asked yet.
+    pub listen: Option<String>,
 }
 
 /// VBAN.
@@ -262,6 +400,15 @@ mod tests {
         assert_eq!(s.ch[7].id, "V2");
         assert!(s.ch[0].dynamics.is_some() && s.ch[7].dynamics.is_none());
         assert_eq!(s.ch[7].limit, 12.0, "an older state without a limiter reads as off");
+    }
+
+    #[test]
+    fn the_canned_devices_read() {
+        let d = Devices::parse(include_str!("../../gui/tests/pages/canned/devices.json")).unwrap();
+        assert_eq!(d.ch.len(), 11);
+        assert_eq!(d.strip[1].client, "Firefox");
+        assert_eq!(d.ch[9].connect, ["^OBS:input_1$"]);
+        assert!(!d.cables.ok);
     }
 
     #[test]

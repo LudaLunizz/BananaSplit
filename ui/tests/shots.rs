@@ -5,6 +5,7 @@
 
 use bananasplit_ui::state::State;
 use bananasplit_ui::view::{Mixer, Sink};
+use eframe::egui;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use std::cell::RefCell;
@@ -15,6 +16,10 @@ struct Sent(RefCell<Vec<String>>);
 impl Sink for Sent {
     fn send(&self, _key: &str, fields: &[(&str, &str)]) {
         self.0.borrow_mut().push(bananasplit_ui::net::form(fields));
+    }
+
+    fn got(&self, path: &str) -> Option<Result<String, String>> {
+        (path == "/api/devices").then(|| Ok(include_str!("../../gui/tests/pages/canned/devices.json").to_string()))
     }
 }
 
@@ -62,6 +67,7 @@ fn busy() -> State {
     s.ch[0].link = true;
     s.ch[1].link = true;
     s.scene = "Streaming".into();
+    s.scenes = vec!["Streaming".into(), "Podcast".into(), "Gaming night".into()];
     s.status = "Connected. Everything you change here is live.".into();
     s
 }
@@ -111,4 +117,68 @@ fn waiting_for_the_mixer_draws_too() {
     });
     h.run();
     h.render().expect("render");
+}
+
+#[test]
+fn the_menus_open_and_act() {
+    let (mixer, state, sent) = (RefCell::new(Mixer::default()), busy(), Sent::default());
+    let mut h = harness(&mixer, &state, &sent);
+    h.run();
+    // strip 2's channel menu, from the canned device list
+    h.get_by_label("Connect 2").click();
+    h.run_steps(4);
+    save(&mut h, "menu-channel.png");
+    h.get_by_label("Firefox").click();
+    h.run();
+    assert_eq!(sent.0.borrow().last().unwrap(), "op=dev&ch=1&client=Firefox&v=0", "Firefox was connected: off");
+    h.get_by_label("Disconnect all").click();
+    h.run();
+    assert_eq!(sent.0.borrow().last().unwrap(), "op=devnone&ch=1");
+    // the scene menu (the channel menu closes: a click elsewhere)
+    h.get_by_label("Scene").click();
+    h.run_steps(4);
+    save(&mut h, "menu-scene.png");
+    h.get_by_label("Podcast").click();
+    h.run();
+    assert_eq!(sent.0.borrow().last().unwrap(), "op=scene&act=load&name=Podcast");
+    // the main menu: quitting takes two clicks
+    h.get_by_label("Menu").click();
+    h.run_steps(4);
+    save(&mut h, "menu-main.png");
+    h.get_by_label("Quit BananaSplit").click();
+    h.step();
+    h.step();
+    assert_ne!(sent.0.borrow().last().unwrap(), "op=quit", "one click does not quit");
+    h.get_by_label("Click again to quit").click();
+    h.step();
+    assert_eq!(sent.0.borrow().last().unwrap(), "op=quit");
+}
+
+#[test]
+fn a_channel_is_renamed() {
+    let (mixer, state, sent) = (RefCell::new(Mixer::default()), busy(), Sent::default());
+    let mut h = harness(&mixer, &state, &sent);
+    h.run();
+    h.get_by_label("Connect 1").click();
+    h.run_steps(3);
+    h.get_by_label("Rename…").click();
+    h.run_steps(2);
+    h.event(egui::Event::Key {
+        key: egui::Key::A,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::COMMAND,
+    });
+    h.event(egui::Event::Text("Voice".into()));
+    h.step();
+    h.event(egui::Event::Key {
+        key: egui::Key::Enter,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Default::default(),
+    });
+    h.run_steps(2);
+    assert_eq!(sent.0.borrow().last().map(String::as_str), Some("op=name&ch=0&v=Voice"), "{:?}", sent.0.borrow());
 }
