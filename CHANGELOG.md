@@ -9,7 +9,7 @@ The text of each release is the "What's new" note of that release, kept in
 tag could not be found. Each release's files, checksums and signature are on
 the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
-## [Unreleased]
+## [2.9.21] - 2026-11-30
 
 * **Twenty fixes from a code review.** No new feature.
   * **Mixer**: a gate switched off and on again starts closed (it kept its old open state); a ring held full by a target near half its size is trimmed again; `toggle_route` ignores a bus that does not exist; a failed rewind of the player (take deleted, drive gone) is reported instead of silent and no longer leaves the feed half moved.

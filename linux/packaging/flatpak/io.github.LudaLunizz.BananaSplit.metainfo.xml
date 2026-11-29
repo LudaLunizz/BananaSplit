@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.21" date="2026-11-30">
+      <description>
+        <p>Twenty fixes from a code review: the gate, the player, scenes and fades, the update window, the MIDI file, non-UTF-8 config paths and more. No new feature.</p>
+      </description>
+    </release>
     <release version="2.9.20" date="2026-11-29">
       <description>
         <p>Windows and macOS: the window is drawn by BananaSplit itself, with no web view and no WebView2 Runtime. Linux is unchanged.</p>
