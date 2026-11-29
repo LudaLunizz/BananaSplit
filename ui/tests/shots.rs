@@ -19,7 +19,23 @@ impl Sink for Sent {
     }
 
     fn got(&self, path: &str) -> Option<Result<String, String>> {
-        (path == "/api/devices").then(|| Ok(include_str!("../../gui/tests/pages/canned/devices.json").to_string()))
+        if path == "/api/devices" {
+            return Some(Ok(include_str!("../../gui/tests/pages/canned/devices.json").to_string()));
+        }
+        if path == "/api/takes" {
+            let take = |n: u64, key: &str, label: &str| {
+                format!(
+                    r#"{{"key":"{key}","n":{n},"when":"11.13 21:02","label":"{label}","tracks":[],"secs":3310.0,"sr":48000,"fmt":"MP3 320 kbit/s","bytes":1}}"#
+                )
+            };
+            return Some(Ok(format!(r#"{{"rev":3,"takes":[{},{}]}}"#, take(1, "a", "Mix"), take(2, "b", "Mix"))));
+        }
+        if path.starts_with("/api/wave?") {
+            let peaks: Vec<String> =
+                (0..240).map(|i| format!("{:.0}", 30.0 + 50.0 * ((i as f64) * 0.21).sin().abs())).collect();
+            return Some(Ok(format!(r#"{{"key":"b","n":240,"secs":3310.0,"peaks":[{}]}}"#, peaks.join(","))));
+        }
+        None
     }
 }
 
@@ -72,9 +88,13 @@ fn busy() -> State {
     s.ch[5].solo = true;
     s.any_solo = true;
     s.rec.secs = 1204.3;
+    s.takes.rev = 3;
+    s.takes.count = 2;
+    s.takes.newest = Some("b".into());
     s.rec.on = true;
     s.ch[0].link = true;
     s.ch[1].link = true;
+    s.app.listen = Some(String::new()); // asked already: no first-start question
     s.scene = "Streaming".into();
     s.scenes = vec!["Streaming".into(), "Podcast".into(), "Gaming night".into()];
     s.status = "Connected. Everything you change here is live.".into();
@@ -228,4 +248,55 @@ fn the_editors_open_and_send() {
             "op=eq&ch=0&v=1",
         ]
     );
+}
+
+#[test]
+fn a_first_start_asks_which_output_you_listen_on() {
+    let (mixer, mut state, sent) = (RefCell::new(Mixer::default()), busy(), Sent::default());
+    state.app.listen = None;
+    let mut h = harness(&mixer, &state, &sent);
+    h.run_steps(4);
+    save(&mut h, "dialog-listen.png");
+    h.get_by_label("system").click();
+    h.step();
+    h.get_by_label("OK").click();
+    h.step();
+    assert_eq!(sent.0.borrow().last().unwrap(), "op=listen&v=system");
+}
+
+#[test]
+fn the_vban_and_midi_windows_open() {
+    let (mixer, mut state, sent) = (RefCell::new(Mixer::default()), busy(), Sent::default());
+    state.vban.on = true;
+    state.vban.port = 6980;
+    state.vban.ips = vec![bananasplit_ui::state::VbanIp { iface: "eth0".into(), ip: "192.168.1.20".into() }];
+    let mut h = harness(&mixer, &state, &sent);
+    h.run();
+    h.get_by_label("VBAN").click();
+    h.run_steps(4);
+    save(&mut h, "dialog-vban.png");
+    h.get_all_by_label("Off").next().unwrap().click(); // incoming stream 1 on
+    h.step();
+    assert_eq!(sent.0.borrow().last().unwrap(), "op=vbanin&slot=0&on=1");
+    h.get_by_label("Close").click();
+    h.run_steps(3);
+    h.get_by_label("Menu").click();
+    h.run_steps(3);
+    h.get_by_label("MIDI controllers…").click();
+    h.run_steps(4);
+    save(&mut h, "dialog-midi.png");
+}
+
+#[test]
+fn the_takes_browse_and_play() {
+    let (mixer, state, sent) = (RefCell::new(Mixer::default()), busy(), Sent::default());
+    let mut h = harness(&mixer, &state, &sent);
+    h.run();
+    h.get_by_label("Previous recording").click();
+    h.step();
+    assert_eq!(sent.0.borrow().last().unwrap(), "op=take&key=a");
+    h.get_by_label("Waveform").click();
+    h.step();
+    let last = sent.0.borrow().last().unwrap().clone();
+    assert!(last.starts_with("op=play&key=b&from=1655"), "the middle of 3310 s: {last}");
 }

@@ -46,7 +46,12 @@ fn against_a_running_mixer() {
                 mixer.borrow_mut().show(ui, state.as_ref(), online, note.as_deref(), &link);
             },
         );
-    h.run();
+    h.run_steps(4);
+    // a mixer never told which output you listen on asks first
+    if let Some(later) = h.query_by_label("Ask me later") {
+        later.click();
+        h.run_steps(2);
+    }
     h.get_all_by_label("MUTE").nth(1).unwrap().click();
     h.run();
     wait(&link, "the mixer to mute strip 2", |s| s.ch[1].mute);

@@ -458,21 +458,33 @@ impl Mixer {
             run("install");
             closing = true;
         }
+        use crate::dialogs::Dialog;
+        let listen_sub = match s.app.listen.as_deref() {
+            None => "not asked yet".to_string(),
+            Some("") => "none marked".to_string(),
+            Some(d) => d.to_string(),
+        };
+        if item(ui, None, "Listening on…", &listen_sub, "", false, true).clicked() {
+            self.open_dialog(Dialog::Listen, sink);
+        }
+        let midi_sub = s.midi.as_ref().map(|m| format!("{} binding(s)", m.bindings.len())).unwrap_or_default();
+        if item(ui, None, "MIDI controllers…", &midi_sub, "", false, true).clicked() {
+            self.open_dialog(Dialog::Midi, sink);
+        }
+        if (s.app.platform == "windows" || s.app.platform == "macos")
+            && item(ui, None, "Virtual cables…", "", "", false, true).clicked()
+        {
+            self.open_dialog(Dialog::Cables, sink);
+        }
         if let Some(u) = &s.update {
             let label = match u.phase.as_str() {
                 "available" => format!("Update to {}…", u.latest.as_deref().unwrap_or("the new version")),
-                "ready" => "Restart to finish the update".into(),
-                _ => "Check for updates".into(),
+                "ready" => "Restart to finish the update…".into(),
+                _ => "Check for updates…".into(),
             };
             let sub = u.message.clone().unwrap_or_default();
             if item(ui, None, &label, &sub, "", false, true).clicked() {
-                let a = match u.phase.as_str() {
-                    "available" if u.can_install => "install",
-                    "available" => "page",
-                    "ready" => "restart",
-                    _ => "check",
-                };
-                sink.send("update", &[("op", "update"), ("a", a)]);
+                self.open_dialog(Dialog::Update, sink);
             }
         }
         sep(ui);
