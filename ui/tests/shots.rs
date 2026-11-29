@@ -300,3 +300,22 @@ fn the_takes_browse_and_play() {
     let last = sent.0.borrow().last().unwrap().clone();
     assert!(last.starts_with("op=play&key=b&from=1655"), "the middle of 3310 s: {last}");
 }
+
+/// A small screen (the CI runner's 1024x768): nothing may overlap or run out
+/// of its card; the picture is looked at by eye (BS_UI_SHOTS), the test
+/// keeps it from panicking.
+#[test]
+fn a_small_screen_draws() {
+    let (mixer, state, sent) = (RefCell::new(Mixer::default()), busy(), Sent::default());
+    let mut h = Harness::builder()
+        .with_context_setup(bananasplit_ui::setup)
+        .with_size([1024.0, 768.0])
+        .wgpu()
+        .build_ui(|ui| mixer.borrow_mut().show(ui, Some(&state), true, None, &sent));
+    h.run_steps(4);
+    assert!(h.ctx.zoom_factor() < 0.9, "the layout scaled down to fit: {}", h.ctx.zoom_factor());
+    let img = h.render().expect("render");
+    if let Some(dir) = std::env::var_os("BS_UI_SHOTS") {
+        img.save(std::path::Path::new(&dir).join("small.png")).unwrap();
+    }
+}
