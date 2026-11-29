@@ -736,6 +736,13 @@ impl Midi {
                     if let Some(Value::Arr(list)) = v.get("bindings") {
                         for b in list.iter().take(MAX_BINDINGS) {
                             match Binding::from_value(b) {
+                                // one binding per source, as `bind` keeps it (a hand-edited file may repeat one)
+                                Ok(b) if inner.bindings.iter().any(|x| x.src == b.src) => {
+                                    eprintln!(
+                                        "bananasplit: {}: a second MIDI binding for one source is skipped",
+                                        file.display()
+                                    );
+                                }
                                 Ok(b) => inner.bindings.push(b),
                                 Err(e) => eprintln!("bananasplit: {}: a MIDI binding is skipped: {e}", file.display()),
                             }
@@ -1318,6 +1325,29 @@ pub mod fake {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A hand-edited midi.json with one source twice loads one binding, so
+    /// "unbind" really frees the control.
+    #[test]
+    fn a_repeated_source_in_the_file_loads_once() {
+        let dir = std::env::temp_dir().join(format!("bs-midi-dup-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let file = dir.join("midi.json");
+        let _ = std::fs::remove_file(&file);
+        let midi = Midi::load(file.clone());
+        let t = super::super::v1::Target::parse("/strips/2/mute").unwrap();
+        let src = Src::Note { ch: 0, note: 11 };
+        midi.bind(Binding::new(src, Action::Value(t), Some(Mode::Toggle), None, Some(true)).unwrap()).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        let (a, b) = (text.find("\"bindings\"").unwrap(), text.rfind(']').unwrap());
+        let open = a + text[a..].find('[').unwrap() + 1;
+        let inner = text[open..b].to_string();
+        std::fs::write(&file, format!("{},{}{}", &text[..b], inner, &text[b..])).unwrap();
+        let again = Midi::load(file);
+        assert_eq!(again.bindings().len(), 1);
+        assert!(again.unbind(src).unwrap());
+        assert!(again.bindings().is_empty());
+    }
 
     /// Feedback is sent without the lock held: a send that blocks (a full
     /// ALSA queue) must not hold up the API and the incoming messages.

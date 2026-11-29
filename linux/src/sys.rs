@@ -222,6 +222,10 @@ pub fn disk_space(path: &std::path::Path) -> Option<(u64, u64)> {
     {
         let mut p = path;
         loop {
+            // a relative "rec" has the parent "": that is the current folder
+            if p.as_os_str().is_empty() {
+                p = std::path::Path::new(".");
+            }
             if p.exists() {
                 let c = CString::new(p.as_os_str().as_encoded_bytes()).ok()?;
                 // SAFETY: plain-old-data out-parameter with room to spare.
@@ -456,6 +460,13 @@ pub fn utc_timestamp(secs: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_pointer_width = "64")]
+    #[test]
+    fn disk_space_of_a_relative_folder_that_does_not_exist_yet() {
+        let (total, _) = disk_space(std::path::Path::new("bs-no-such-folder/sub")).unwrap();
+        assert!(total > 0);
+    }
 
     #[test]
     fn local_addresses() {

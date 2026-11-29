@@ -78,6 +78,7 @@ pub fn state(dir: &Path) -> State {
     match std::fs::read_to_string(path) {
         Ok(s) if s == want => State::Installed,
         Ok(_) => State::Changed,
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => State::Changed,
         Err(_) if is(&old, old_want) => State::Installed,
         Err(_) => State::Missing,
     }
@@ -95,6 +96,11 @@ pub fn install(dir: &Path) -> Result<Vec<String>, String> {
                     path.display()
                 ));
                 continue; // keep vmix's file too: the user manages these
+            }
+            // a file we cannot read as text (other bytes, no permission) is the user's: never overwrite it
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                out.push(format!("left alone (cannot be read: {e}): {}", path.display()));
+                continue;
             }
             Err(_) => {
                 if let Some(p) = path.parent() {
@@ -223,6 +229,20 @@ pub fn advice(f: &Facts) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_that_is_not_text_is_never_overwritten() {
+        let dir = std::env::temp_dir().join(format!("bs-lowlat-bin-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let [(path, _), _] = targets(&dir);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"# caf\xe9 \xff\xfe").unwrap();
+        assert_eq!(state(&dir), State::Changed);
+        let out = install(&dir).unwrap();
+        assert!(out.iter().any(|l| l.starts_with("left alone")), "{out:?}");
+        assert_eq!(std::fs::read(&path).unwrap(), b"# caf\xe9 \xff\xfe");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn facts(period: u32, lat_in: u32, lat_out: u32, state: State) -> Facts {
         Facts { sample_rate: 48000, period, requested: 128, lat_in, lat_out, pipewire: Some(true), state }

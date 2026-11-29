@@ -8,7 +8,7 @@
 //! The mixer is driven by one of them (the "master"), and every other device
 //! is connected through one of these rings. The consumer side reads through
 //! a [`DriftReader`], which resamples by a tiny, continuously adjusted ratio
-//! (a few hundred ppm at most) to keep the ring at its target fill level, so
+//! (normally a few hundred ppm, ±0.5 % at most) to keep the ring at its target fill level, so
 //! the clocks never drift apart and the ring never runs dry or overflows.
 //!
 //! Unlike WASAPI shared mode, Core Audio hands every device's audio over at
@@ -254,8 +254,10 @@ impl DriftReader {
 
         // Far too much buffered (producer burst, or we were stalled): trim
         // back to the target instead of carrying the extra latency forever.
+        // (never above 90 % of the ring: a target near half the ring would
+        // otherwise put the limit above the ring itself, and nothing is trimmed)
         let fill = self.cons.len() as f64;
-        if fill > self.target * 3.0 + n as f64 {
+        if fill > (self.target * 3.0 + n as f64).min(self.cons.capacity() as f64 * 0.9) {
             self.cons.skip((fill - self.target) as usize);
             self.ema = self.target;
             self.glitches += 1;
@@ -529,7 +531,8 @@ impl RateReader {
         if self.controlled {
             // Far too much buffered: trim back to the target (as DriftReader).
             let fill = self.cons.len() as f64;
-            if fill > self.target * 3.0 + n as f64 * self.nominal {
+            let limit = (self.target * 3.0 + n as f64 * self.nominal).min(self.cons.capacity() as f64 * 0.9);
+            if fill > limit {
                 self.cons.skip((fill - self.target) as usize);
                 self.ema = self.target;
                 self.glitches += 1;
@@ -747,6 +750,18 @@ mod tests {
         assert!(!rd.read(&mut big_l, &mut big_r, false));
         assert_eq!(rd.glitches, 1);
         assert_eq!(*big_l.last().unwrap(), 0.0);
+    }
+
+    #[test]
+    fn a_ring_pinned_full_is_trimmed_even_with_a_big_target() {
+        // target 50 of 100: 3 x target is more than the ring holds
+        let (mut p, c) = ring(100);
+        let mut rd = DriftReader::new(c, 50);
+        p.push_planar(&[0.1; 100], &[0.1; 100]);
+        let (mut l, mut r) = (vec![0.0f32; 8], vec![0.0f32; 8]);
+        rd.read(&mut l, &mut r, false);
+        assert_eq!(rd.glitches, 1, "the full ring was trimmed back to the target");
+        assert!(rd.cons.len() <= 51, "{}", rd.cons.len());
     }
 
     #[test]

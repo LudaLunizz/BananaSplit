@@ -152,6 +152,8 @@ pub enum Request {
     Listen(String),
     /// The current scene ("" = none).
     Scene(String),
+    /// A scene was deleted: if it is the current one, there is none now.
+    SceneDeleted(String),
     /// Automatic updates on or off.
     AutoUpdate(bool),
     /// Quit and start the version the updater installed.
@@ -2250,7 +2252,11 @@ mod tests {
         assert_eq!(command(&h, "op=scene&act=save&name=Live+Room").unwrap(), "scene \"Live Room\" saved");
         assert_eq!(h.scene_list(), ["Live Room"]);
         sh.strips[2].gain_db.store(0.0);
+        // a fade that is running must not write over what the scene sets
+        h.fades.start(v1::Target::parse("/strips/4/gain_db").unwrap(), 0.0, -20.0, 60_000);
+        assert_eq!(h.fades.running(), 1);
         command(&h, "op=scene&act=load&name=Live+Room").unwrap();
+        assert_eq!(h.fades.running(), 0);
         assert_eq!(sh.strips[2].gain_db.load(), -9.0);
         assert!(command(&h, "op=scene&act=load&name=..%2Fx").is_err());
         assert!(command(&h, "op=scene&act=rename&name=x").is_err());
@@ -2270,7 +2276,7 @@ mod tests {
             vec![
                 Request::Scene("Live Room".into()),
                 Request::Scene("Live Room".into()),
-                Request::Scene(String::new()),
+                Request::SceneDeleted("Live Room".into()),
                 Request::Theme(Theme::Light),
                 Request::Look(Look::Console),
                 Request::CloseToTray(false),

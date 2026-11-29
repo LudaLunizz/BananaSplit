@@ -94,6 +94,7 @@ enum Mode {
     QuitRunning,
 }
 
+#[derive(Debug)]
 struct Args {
     config: PathBuf,
     mode: Mode,
@@ -107,6 +108,11 @@ struct Args {
 }
 
 fn parse_args() -> Result<Option<Args>, String> {
+    parse_args_from(std::env::args_os().skip(1))
+}
+
+/// The command line as the OS gave it: a file name need not be UTF-8.
+fn parse_args_from(args: impl Iterator<Item = std::ffi::OsString>) -> Result<Option<Args>, String> {
     let mut a = Args {
         config: Config::default_path(),
         mode: Mode::Run,
@@ -117,7 +123,7 @@ fn parse_args() -> Result<Option<Args>, String> {
         no_open: false,
         hidden: false,
     };
-    let mut it = std::env::args().skip(1).peekable();
+    let mut it = args.peekable();
     let set_mode = |a: &mut Args, m: Mode| {
         if a.mode != Mode::Run {
             return Err("--list-ports, --cleanup, --low-latency, --install, --uninstall, --update and --quit are separate commands; give only one".to_string());
@@ -126,7 +132,7 @@ fn parse_args() -> Result<Option<Args>, String> {
         Ok(())
     };
     while let Some(arg) = it.next() {
-        match arg.as_str() {
+        match arg.to_str().unwrap_or_default() {
             "-c" | "--config" => a.config = it.next().ok_or("--config needs a file")?.into(),
             "--headless" => a.headless = true,
             "--no-cables" => a.no_cables = true,
@@ -140,7 +146,7 @@ fn parse_args() -> Result<Option<Args>, String> {
             "--update" => set_mode(&mut a, Mode::Update)?,
             "--quit" => set_mode(&mut a, Mode::QuitRunning)?,
             "--low-latency" => {
-                let on = match it.peek().map(String::as_str) {
+                let on = match it.peek().and_then(|s| s.to_str()) {
                     Some("off") => false,
                     Some("on") => true,
                     _ => {
@@ -153,6 +159,7 @@ fn parse_args() -> Result<Option<Args>, String> {
             }
             "--gui-port" => {
                 let v = it.next().ok_or("--gui-port needs a port number")?;
+                let v = v.to_string_lossy();
                 a.gui_port = Some(v.parse().ok().filter(|&p| p > 0).ok_or(format!("bad port {v:?}"))?);
             }
             "--print-default-config" => {
@@ -167,7 +174,7 @@ fn parse_args() -> Result<Option<Args>, String> {
                 println!("BananaSplit {}", env!("CARGO_PKG_VERSION"));
                 return Ok(None);
             }
-            other => return Err(format!("unknown argument {other:?} (see --help)")),
+            _ => return Err(format!("unknown argument {arg:?} (see --help)")),
         }
     }
     if a.gui && a.headless {
@@ -206,7 +213,7 @@ static SET_LATENCY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBoo
 fn main() -> ExitCode {
     // Helper processes BananaSplit starts itself: the cable watchdog
     // (cables.rs) and the app window (shell.rs).
-    let argv: Vec<String> = std::env::args().skip(1).collect();
+    let argv: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     match argv.first().map(String::as_str) {
         Some(cables::REAPER_FLAG) => return cables::reaper_main(argv.get(1).map_or("", String::as_str)),
         Some(gui::WINDOW_FLAG) => return shell::main(&argv[1..]),
@@ -1382,6 +1389,11 @@ fn run_gui(
                     window.send(gui::ToWindow::CloseToTray(on));
                 }
                 gui::Request::Scene(name) => cfg.gui.scene = name,
+                gui::Request::SceneDeleted(name) => {
+                    if cfg.gui.scene == name {
+                        cfg.gui.scene.clear();
+                    }
+                }
                 gui::Request::AutoUpdate(on) => {
                     cfg.gui.auto_update = on;
                     // kept at once (a setting about what happens while nobody looks)
@@ -1640,4 +1652,24 @@ fn run_gui(
     capture_all(cfg, shared, rec, vban);
     cfg.recorder.play_to = player.routes();
     saved_too(result, cfg.save(path))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+
+    fn parse(a: &[&[u8]]) -> Result<Option<Args>, String> {
+        parse_args_from(a.iter().map(|b| OsString::from_vec(b.to_vec())))
+    }
+
+    #[test]
+    fn a_config_file_name_need_not_be_utf8() {
+        let a = parse(&[b"--config", b"/tmp/caf\xe9.ini"]).unwrap().unwrap();
+        assert_eq!(a.config.as_os_str().as_encoded_bytes(), b"/tmp/caf\xe9.ini");
+        // anything else that is not UTF-8 is an unknown argument, not a panic
+        assert!(parse(&[b"--caf\xe9"]).unwrap_err().contains("unknown argument"));
+        assert_eq!(parse(&[b"--low-latency", b"off"]).unwrap().unwrap().mode, Mode::LowLatency(false));
+    }
 }

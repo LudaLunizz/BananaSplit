@@ -33,9 +33,10 @@ deps() {
             }
             next
         }
-        indeps && /^[[:space:]]*[A-Za-z0-9_"-]+[[:space:]]*=/ {
+        indeps && /^[[:space:]]*[A-Za-z0-9_"-]+(\.[A-Za-z0-9_"-]+)*[[:space:]]*=/ {
             name = $0
             sub(/[[:space:]]*=.*/, "", name)
+            sub(/\..*/, "", name)  # serde.version = "1" is the dependency serde
             gsub(/[[:space:]"]/, "", name)
             print sec "\t" name "\t" NR "\t" $0
         }
