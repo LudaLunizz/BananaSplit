@@ -43,6 +43,11 @@ them. For what the program does, read the [README](README.md); for the HTTP API,
   of the server, the commands and the page. What it needs from the system it asks
   of the app's own `gui_platform.rs`. [gui/README.md](gui/README.md) has the file
   table and the platform contract.
+- **`ui/`** (in progress, not used by the apps yet) is the native window: the
+  mixer drawn with egui instead of the page in a web view, meant for Windows and
+  macOS. It is a client of the same server as the page (`GET /api/events` for
+  the state, `POST /api/cmd` for every change, with the token), so the mixer and
+  its API do not change. It loads the system's fonts at start and builds none in.
 
 ### Threads
 

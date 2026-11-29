@@ -1,4 +1,4 @@
-//! BananaSplit's native window (#TBD): the mixer drawn with egui instead of
+//! BananaSplit's native window: the mixer drawn with egui instead of
 //! the HTML page in a web view.
 //!
 //! It is a client of the app's own server on 127.0.0.1, like the page: the
@@ -11,6 +11,7 @@
 //! * [`view`]: the drawing, testable without a window (`tests/shots.rs`).
 //! * [`menus`]: the channel, scene and main menus, renaming, the folder.
 
+pub mod fonts;
 pub mod menus;
 pub mod net;
 pub mod state;
@@ -65,6 +66,7 @@ pub fn run(conn: Conn, title: &str) -> Result<(), String> {
         title,
         options,
         Box::new(move |cc| {
+            fonts::install(&cc.egui_ctx);
             let ctx = cc.egui_ctx.clone();
             let link = Link::start(conn, move || ctx.request_repaint());
             Ok(Box::new(App { link, mixer: view::Mixer::default() }))

@@ -73,9 +73,11 @@ fn busy() -> State {
 }
 
 fn harness<'a>(mixer: &'a RefCell<Mixer>, state: &'a State, sent: &'a Sent) -> Harness<'a> {
-    Harness::builder().with_size([1920.0, 1080.0]).wgpu().build_ui(move |ui| {
-        mixer.borrow_mut().show(ui, Some(state), true, None, sent);
-    })
+    Harness::builder().with_context_setup(bananasplit_ui::fonts::install).with_size([1920.0, 1080.0]).wgpu().build_ui(
+        move |ui| {
+            mixer.borrow_mut().show(ui, Some(state), true, None, sent);
+        },
+    )
 }
 
 fn save(h: &mut Harness, name: &str) {
@@ -112,9 +114,13 @@ fn a_click_sends_the_command() {
 #[test]
 fn waiting_for_the_mixer_draws_too() {
     let (mixer, sent) = (RefCell::new(Mixer::default()), Sent::default());
-    let mut h = Harness::builder().with_size([1280.0, 720.0]).wgpu().build_ui(|ui| {
-        mixer.borrow_mut().show(ui, None, false, Some("cannot reach BananaSplit on port 8790"), &sent);
-    });
+    let mut h = Harness::builder()
+        .with_context_setup(bananasplit_ui::fonts::install)
+        .with_size([1280.0, 720.0])
+        .wgpu()
+        .build_ui(|ui| {
+            mixer.borrow_mut().show(ui, None, false, Some("cannot reach BananaSplit on port 8790"), &sent);
+        });
     h.run();
     h.render().expect("render");
 }
