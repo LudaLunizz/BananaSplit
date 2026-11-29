@@ -9,6 +9,16 @@ The text of each release is the "What's new" note of that release, kept in
 tag could not be found. Each release's files, checksums and signature are on
 the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
+## [2.9.20] - 2026-11-29
+
+* **Windows and macOS: BananaSplit is a standalone app now.** The window is drawn by BananaSplit itself. It no longer shows a web page in WebView2 (Windows) or WKWebView (macOS), so the Microsoft Edge WebView2 Runtime is not needed any more and nothing opens in a browser. It is the same mixer: strips and buses, faders and meters, the recorder with its take list and waveform, the channel, scene and main menus, the EQ and the clean-up and dynamics editors, VBAN, MIDI controllers, listening, updates and virtual cables. The tray icon (Windows) and the menu bar icon (macOS) work as before.
+  * **How it works**: the window is a client of the same local server as before, so the API, the touch deck and MIDI are unchanged.
+  * **Graphics**: it draws with Direct3D 12, Metal or Vulkan, and OpenGL where those are missing. If a window cannot open (usually a graphics driver), BananaSplit says so and opens the page in your browser; updating the driver fixes it.
+  * **Small screens**: a window smaller than about 1240 by 700 scales the whole layout down instead of squeezing it.
+  * **Linux is unchanged**: it keeps showing the page in WebKitGTK (and in any browser).
+  * **Building** needs Rust 1.95 or newer now.
+  * This is the first release of this window. The checks ran on real Windows and macOS machines, but if something looks or behaves differently from before, please open an issue.
+
 ## [2.9.19] - 2026-11-29
 
 * No change to the program: this release fixes what made the checks on `main` red after 2.9.18 and the release tooling, so the installed app is the same as 2.9.18 apart from its version number.
