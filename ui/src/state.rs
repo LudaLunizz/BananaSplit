@@ -60,6 +60,10 @@ pub struct State {
     pub vban: Vban,
     /// The updater, if there is one.
     pub update: Option<Update>,
+    /// MIDI, once it runs.
+    pub midi: Option<Midi>,
+    /// The recordings.
+    pub takes: TakesInfo,
 }
 
 /// The updater.
@@ -83,6 +87,9 @@ pub struct Update {
     /// It can install by itself.
     #[serde(rename = "canInstall")]
     pub can_install: bool,
+    /// Seconds since it last looked.
+    #[serde(rename = "checkedAgo")]
+    pub checked_ago: Option<f64>,
 }
 
 /// `GET /api/devices`: what each channel can be connected to.
@@ -349,6 +356,8 @@ pub struct Player {
     pub pos: f64,
     /// Length, s.
     pub dur: f64,
+    /// The take loaded.
+    pub take: Option<String>,
 }
 
 /// The disk recordings go to.
@@ -384,6 +393,8 @@ pub struct App {
     pub zoom: f64,
     /// The output listened on: `Some("")` none, `None` not asked yet.
     pub listen: Option<String>,
+    /// Windows and macOS: the first-start cables window is still to be shown.
+    pub welcome: bool,
 }
 
 /// VBAN.
@@ -392,6 +403,197 @@ pub struct App {
 pub struct Vban {
     /// On.
     pub on: bool,
+    /// The UDP port it listens on.
+    pub port: u16,
+    /// This computer's addresses.
+    pub ips: Vec<VbanIp>,
+    /// The port bound, if it is.
+    pub listening: Option<u16>,
+    /// Why it does not work.
+    pub error: Option<String>,
+    /// The 8 incoming streams.
+    #[serde(rename = "in")]
+    pub ins: Vec<VbanIn>,
+    /// The 8 outgoing streams.
+    pub out: Vec<VbanOut>,
+    /// Streams heard on the port.
+    pub seen: Vec<VbanSeen>,
+}
+
+/// One of this computer's addresses.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct VbanIp {
+    /// The interface.
+    #[serde(rename = "if")]
+    pub iface: String,
+    /// The address.
+    pub ip: String,
+}
+
+/// An incoming VBAN stream.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct VbanIn {
+    /// On.
+    pub on: bool,
+    /// Its name.
+    pub name: String,
+    /// The sender's address, `any` or empty.
+    pub from: String,
+    /// The strip it plays into, 0 to 5.
+    pub strip: u8,
+    /// Reserve, ms.
+    pub buffer: f64,
+    /// What it is doing, as text.
+    pub text: String,
+    /// `off`, `blocked`, `waiting`, `receiving`.
+    pub state: String,
+}
+
+/// An outgoing VBAN stream.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct VbanOut {
+    /// On.
+    pub on: bool,
+    /// Its name.
+    pub name: String,
+    /// Where it goes.
+    pub to: String,
+    /// The UDP port.
+    pub port: u16,
+    /// The channel it sends, 0 to 10.
+    pub src: u8,
+    /// `int16`, `int24`, `int32`, `float32`.
+    pub format: String,
+    /// 1 or 2.
+    pub channels: u8,
+    /// What it is doing, as text.
+    pub text: String,
+    /// `off`, `blocked`, `sending`.
+    pub state: String,
+}
+
+/// A stream heard on the port.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct VbanSeen {
+    /// Its name.
+    pub name: String,
+    /// Who sends it.
+    pub from: String,
+    /// Its sample rate.
+    pub sr: u32,
+    /// Its channels.
+    pub ch: u32,
+    /// Its format.
+    pub format: String,
+}
+
+/// MIDI controllers.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Midi {
+    /// MIDI works on this system.
+    pub available: bool,
+    /// The chosen input port ("" none).
+    #[serde(rename = "in")]
+    pub input: String,
+    /// The chosen output port.
+    pub out: String,
+    /// The input is open.
+    #[serde(rename = "inOpen")]
+    pub in_open: bool,
+    /// The output is open.
+    #[serde(rename = "outOpen")]
+    pub out_open: bool,
+    /// The input ports there are.
+    pub ins: Vec<String>,
+    /// The output ports there are.
+    pub outs: Vec<String>,
+    /// Why a port did not open.
+    pub error: Option<String>,
+    /// The last message, as text.
+    pub last: Option<String>,
+    /// Learning: what was caught.
+    pub learn: Option<MidiLearn>,
+    /// The bindings.
+    pub bindings: Vec<MidiBinding>,
+}
+
+/// What learning caught.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct MidiLearn {
+    /// The control, `cc:1:7` ...
+    pub src: Option<String>,
+    /// Its name.
+    pub name: Option<String>,
+    /// The suggested mode.
+    pub mode: Option<String>,
+}
+
+/// A binding.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct MidiBinding {
+    /// The control.
+    pub src: String,
+    /// Its name.
+    pub name: String,
+    /// What it drives.
+    pub target: String,
+    /// What it drives, as text.
+    pub label: String,
+    /// How it is read.
+    pub mode: String,
+    /// Soft takeover.
+    pub takeover: bool,
+    /// Sends the value back.
+    pub feedback: bool,
+}
+
+/// The recordings' list, in short.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct TakesInfo {
+    /// Goes up when the list changes.
+    pub rev: u64,
+    /// How many.
+    pub count: u64,
+    /// The newest one's key.
+    pub newest: Option<String>,
+}
+
+/// `GET /api/takes`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Takes {
+    /// The list's revision.
+    pub rev: u64,
+    /// The recordings, oldest first.
+    pub takes: Vec<Take>,
+}
+
+/// One recording.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Take {
+    /// Its key.
+    pub key: String,
+    /// Its number in the list.
+    pub n: u64,
+    /// When, as text.
+    pub when: String,
+    /// What it is called.
+    pub label: String,
+    /// Its length, s.
+    pub secs: f64,
+    /// Its sample rate.
+    pub sr: u32,
+    /// Its format, as text.
+    pub fmt: String,
 }
 
 impl State {

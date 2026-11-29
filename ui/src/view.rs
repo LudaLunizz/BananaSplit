@@ -154,6 +154,14 @@ pub struct Mixer {
     pub(crate) ov: crate::menus::Overlay,
     /// The EQ or dynamics editor that is open.
     pub(crate) editor: Option<crate::editors::Editor>,
+    /// The dialog that is open.
+    pub(crate) dialog: Option<crate::dialogs::Dialog>,
+    /// What the dialogs keep.
+    pub(crate) dlg: crate::dialogs::DialogState,
+    /// The takes list's revision last fetched.
+    takes_rev: Option<u64>,
+    /// The waveform last asked for.
+    wave_path: Option<String>,
 }
 
 /// How long a control keeps its own value after it was let go, s.
@@ -254,6 +262,8 @@ impl Mixer {
         self.recorder(ui, &cx, s, Rect::from_min_max(pos2(rx, top), body.max));
         self.overlays(ui, now, s, sink);
         self.editors(&ui.ctx().clone(), now, s, sink);
+        self.first_start(s, sink);
+        self.dialogs(&ui.ctx().clone(), s, sink);
     }
 
     fn header(&mut self, ui: &mut Ui, r: Rect, state: Option<&State>, online: bool, sink: &dyn Sink) {
@@ -299,10 +309,18 @@ impl Mixer {
             w
         };
         if let Some(s) = state {
-            right(
-                format!("VBAN {}", if s.vban.on { "on" } else { "off" }),
-                if s.vban.on { col::YELLOW } else { col::DIM },
-            );
+            let main_ip = s.vban.ips.first().map(|a| a.ip.clone()).unwrap_or_default();
+            let vt = if s.vban.on { format!("VBAN  {main_ip}") } else { "VBAN".to_string() };
+            let w = right(vt, if s.vban.on { col::YELLOW } else { col::DIM });
+            let vr = w.expand2(vec2(8.0, 6.0));
+            let resp = ui.interact(vr, id("vbanbtn"), Sense::click());
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "VBAN"));
+            if resp.hovered() {
+                p.rect_stroke(vr, 4.0, Stroke::new(1.0, col::EDGE), StrokeKind::Inside);
+            }
+            if resp.clicked() {
+                self.open_dialog(crate::dialogs::Dialog::Vban, sink);
+            }
             right(format!("{} kHz · {:.2} ms", trim_khz(s.sr), s.period), col::DIM);
         }
         let (t, c) = if online { ("Engine online", col::GREEN) } else { ("Offline", col::RED) };
@@ -629,6 +647,10 @@ impl Mixer {
         );
         y += 24.0;
 
+        // the take: its name, the ones before and after, its waveform
+        y = self.take_box(ui, cx, s, Rect::from_min_size(pos2(x0, y), vec2(w, 112.0)));
+        y += 10.0;
+
         // transport
         let row = Rect::from_min_size(pos2(x0, y), vec2(w, 34.0));
         let play_txt = if playing { "PAUSE" } else { "PLAY" };
@@ -755,6 +777,114 @@ impl Mixer {
 /// A widget's id: the same every frame for the same `k`.
 pub(crate) fn id(k: impl std::hash::Hash + std::fmt::Debug) -> Id {
     Id::NULL.with(k)
+}
+
+impl Mixer {
+    /// The recorder's take box in `r`; returns the y under it.
+    fn take_box(&mut self, ui: &mut Ui, cx: &Ctx, s: &State, r: Rect) -> f32 {
+        use crate::state::Takes;
+        const TAKES: &str = "/api/takes";
+        let p = ui.painter().clone();
+        p.rect_filled(r, 4.0, col::WELL);
+        if self.takes_rev != Some(s.takes.rev) {
+            self.takes_rev = Some(s.takes.rev);
+            cx.sink.fetch(TAKES);
+        }
+        let list: Vec<crate::state::Take> = match cx.sink.got(TAKES) {
+            Some(Ok(j)) => serde_json::from_str::<Takes>(&j).map(|t| t.takes).unwrap_or_default(),
+            _ => Vec::new(),
+        };
+        let cur_key = s.player.take.clone().or_else(|| s.takes.newest.clone());
+        let at = cur_key.as_ref().and_then(|k| list.iter().position(|t| &t.key == k));
+        let inner = r.shrink(8.0);
+        let title = match at.map(|i| &list[i]) {
+            Some(t) => format!("TAKE {:02} / {}", t.n, t.label.to_uppercase()),
+            None => "NO RECORDINGS YET".to_string(),
+        };
+        p.with_clip_rect(Rect::from_min_max(inner.min, pos2(inner.max.x - 52.0, inner.min.y + 16.0))).text(
+            inner.min,
+            Align2::LEFT_TOP,
+            title,
+            FontId::proportional(10.5),
+            col::TEXT,
+        );
+        for (k, step) in [-1i64, 1].iter().enumerate() {
+            let b =
+                Rect::from_min_size(pos2(inner.max.x - 46.0 + k as f32 * 24.0, inner.min.y - 2.0), vec2(20.0, 18.0));
+            let name = if *step < 0 { "Previous recording" } else { "Next recording" };
+            let target = at.and_then(|i| usize::try_from(i as i64 + step).ok()).filter(|i| *i < list.len());
+            let resp = ui.interact(b, id(("takenav", k)), Sense::click());
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, target.is_some(), name));
+            p.rect_filled(
+                b,
+                3.0,
+                if resp.hovered() && target.is_some() { col::BTN.gamma_multiply(1.4) } else { col::BTN },
+            );
+            let (a0, a1) = if *step < 0 {
+                (b.center().x + 2.0, b.center().x - 2.0)
+            } else {
+                (b.center().x - 2.0, b.center().x + 2.0)
+            };
+            let c = if target.is_some() { col::TEXT } else { col::FAINT };
+            p.line_segment([pos2(a0, b.center().y - 4.0), pos2(a1, b.center().y)], Stroke::new(1.5, c));
+            p.line_segment([pos2(a1, b.center().y), pos2(a0, b.center().y + 4.0)], Stroke::new(1.5, c));
+            if resp.clicked()
+                && let Some(i) = target
+            {
+                cx.sink.send("take", &[("op", "take"), ("key", &list[i].key)]);
+            }
+        }
+        let wave = Rect::from_min_max(pos2(inner.min.x, inner.min.y + 20.0), pos2(inner.max.x, inner.max.y - 16.0));
+        if let Some(t) = at.map(|i| &list[i]) {
+            let path = format!("/api/wave?{}", crate::net::form(&[("key", &t.key), ("n", "240")]));
+            if self.wave_path.as_deref() != Some(path.as_str()) {
+                self.wave_path = Some(path.clone());
+                cx.sink.fetch(&path);
+            }
+            #[derive(serde::Deserialize, Default)]
+            #[serde(default)]
+            struct Wave {
+                peaks: Vec<f32>,
+            }
+            let peaks = match cx.sink.got(&path) {
+                Some(Ok(j)) => serde_json::from_str::<Wave>(&j).map(|w| w.peaks).unwrap_or_default(),
+                _ => Vec::new(),
+            };
+            let n = peaks.len().max(1) as f32;
+            let played = if t.secs > 0.0 && s.player.take.as_deref() == Some(t.key.as_str()) {
+                (s.player.pos / t.secs).clamp(0.0, 1.0) as f32
+            } else {
+                0.0
+            };
+            for (i, pk) in peaks.iter().enumerate() {
+                let x = wave.min.x + (i as f32 + 0.5) * wave.width() / n;
+                let h = (pk / 100.0).clamp(0.01, 1.0) * wave.height() / 2.0;
+                let c = if (i as f32) / n < played { col::GREEN } else { col::DIM };
+                p.line_segment([pos2(x, wave.center().y - h), pos2(x, wave.center().y + h)], Stroke::new(1.0, c));
+            }
+            if played > 0.0 {
+                let x = wave.min.x + played * wave.width();
+                p.line_segment([pos2(x, wave.min.y), pos2(x, wave.max.y)], Stroke::new(1.0, col::AMBER));
+            }
+            let resp = ui.interact(wave, id("wave"), Sense::click());
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Waveform"));
+            if resp.clicked()
+                && let Some(pos) = resp.interact_pointer_pos()
+            {
+                let from = f64::from((pos.x - wave.min.x) / wave.width()) * t.secs;
+                cx.sink.send("play", &[("op", "play"), ("key", &t.key), ("from", &format!("{from:.2}"))]);
+            }
+            let info = format!("{} · {} · {} kHz · {}", t.when, fmt_clock(t.secs), trim_khz(t.sr), t.fmt);
+            p.with_clip_rect(inner).text(
+                pos2(inner.min.x, inner.max.y),
+                Align2::LEFT_BOTTOM,
+                info,
+                FontId::proportional(9.5),
+                col::DIM,
+            );
+        }
+        r.max.y
+    }
 }
 
 /// The `i`th of `n` equal cells across `r`, with `gap` between them.

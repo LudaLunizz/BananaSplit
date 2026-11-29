@@ -10,7 +10,10 @@
 //! * [`net`]: the two connections (events in, commands out).
 //! * [`view`]: the drawing, testable without a window (`tests/shots.rs`).
 //! * [`menus`]: the channel, scene and main menus, renaming, the folder.
+//! * [`editors`]: the EQ and the clean-up and dynamics editors.
+//! * [`dialogs`]: VBAN, MIDI, listening, updates, virtual cables.
 
+pub mod dialogs;
 pub mod editors;
 pub mod fonts;
 pub mod menus;
