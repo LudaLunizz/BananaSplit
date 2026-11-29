@@ -180,8 +180,10 @@ case "${1:-}" in
     [ "$listed" = "$present" ] || fail "run $RUN's files are not the ones its SHA256SUMS.txt lists"
     stamp SHA256SUMS.txt "$VER"
     sign SHA256SUMS.txt
-    gh release create "$TAG" --repo "$REPO" ./* \
-      --title "BananaSplit $VER" --generate-notes --prerelease --verify-tag
+    # from the clone, not from $WORK: gh-guard only lets a release be made
+    # from a clone of the repo (so gh-preflight can check what goes up)
+    (cd "$HERE" && gh release create "$TAG" --repo "$REPO" "$WORK/files"/* \
+      --title "BananaSplit $VER" --generate-notes --prerelease --verify-tag)
     echo "made $TAG as a pre-release under your GitHub account, signed; write its notes, then untick pre-release when it is ready for everyone"
     ;;
   ""|-*)
