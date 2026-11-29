@@ -42,6 +42,15 @@ fn busy() -> State {
         d.gate = true;
     }
     s.ch[1].eq.on = true;
+    s.ch[0].eq.on = true;
+    s.ch[0].eq.b[0] = bananasplit_ui::state::Band(1, "lowcut".into(), 90.0, 0.0, 0.71);
+    s.ch[0].eq.b[2] = bananasplit_ui::state::Band(1, "bell".into(), 1200.0, 4.5, 1.4);
+    s.ch[0].eq.b[5] = bananasplit_ui::state::Band(1, "highshelf".into(), 9000.0, -3.0, 0.71);
+    if let Some(d) = s.ch[0].dynamics.as_mut() {
+        d.comp = true;
+        d.cgr = -4.2;
+        d.hum = 50;
+    }
     let bus_names = ["Speakers", "Headphones", "Monitor", "Discord Mic", "Stream"];
     for b in 0..5 {
         let c = &mut s.ch[6 + b];
@@ -73,7 +82,7 @@ fn busy() -> State {
 }
 
 fn harness<'a>(mixer: &'a RefCell<Mixer>, state: &'a State, sent: &'a Sent) -> Harness<'a> {
-    Harness::builder().with_context_setup(bananasplit_ui::fonts::install).with_size([1920.0, 1080.0]).wgpu().build_ui(
+    Harness::builder().with_context_setup(bananasplit_ui::setup).with_size([1920.0, 1080.0]).wgpu().build_ui(
         move |ui| {
             mixer.borrow_mut().show(ui, Some(state), true, None, sent);
         },
@@ -114,11 +123,8 @@ fn a_click_sends_the_command() {
 #[test]
 fn waiting_for_the_mixer_draws_too() {
     let (mixer, sent) = (RefCell::new(Mixer::default()), Sent::default());
-    let mut h = Harness::builder()
-        .with_context_setup(bananasplit_ui::fonts::install)
-        .with_size([1280.0, 720.0])
-        .wgpu()
-        .build_ui(|ui| {
+    let mut h =
+        Harness::builder().with_context_setup(bananasplit_ui::setup).with_size([1280.0, 720.0]).wgpu().build_ui(|ui| {
             mixer.borrow_mut().show(ui, None, false, Some("cannot reach BananaSplit on port 8790"), &sent);
         });
     h.run();
@@ -187,4 +193,39 @@ fn a_channel_is_renamed() {
     });
     h.run_steps(2);
     assert_eq!(sent.0.borrow().last().map(String::as_str), Some("op=name&ch=0&v=Voice"), "{:?}", sent.0.borrow());
+}
+
+#[test]
+fn the_editors_open_and_send() {
+    let (mixer, state, sent) = (RefCell::new(Mixer::default()), busy(), Sent::default());
+    let mut h = harness(&mixer, &state, &sent);
+    h.run();
+    h.get_all_by_label("EQ").next().unwrap().click();
+    h.run_steps(4);
+    save(&mut h, "editor-eq.png");
+    h.get_by_label("Reset bands").click();
+    h.step();
+    assert_eq!(sent.0.borrow().last().unwrap(), "op=eqreset&ch=0");
+    h.get_by_label("Close").click();
+    h.run_steps(3);
+    h.get_all_by_label("DYN").next().unwrap().click();
+    h.run_steps(4);
+    save(&mut h, "editor-dyn.png");
+    h.get_by_label("60 Hz").click();
+    h.step();
+    assert_eq!(sent.0.borrow().last().unwrap(), "op=hum&ch=0&v=60");
+    sent.0.borrow_mut().clear();
+    h.get_by_label("Voice preset").click();
+    h.step();
+    assert_eq!(
+        *sent.0.borrow(),
+        [
+            "op=hum&ch=0&v=50",
+            "op=denoise&ch=0&v=1",
+            "op=dynset&ch=0&key=denoise_amount&v=100",
+            "op=band&ch=0&band=0&on=1&type=lowcut&f=100&q=0.71",
+            "op=band&ch=0&band=5&on=1&type=highcut&f=16000&q=0.71",
+            "op=eq&ch=0&v=1",
+        ]
+    );
 }

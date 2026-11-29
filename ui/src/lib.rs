@@ -11,6 +11,7 @@
 //! * [`view`]: the drawing, testable without a window (`tests/shots.rs`).
 //! * [`menus`]: the channel, scene and main menus, renaming, the folder.
 
+pub mod editors;
 pub mod fonts;
 pub mod menus;
 pub mod net;
@@ -52,6 +53,23 @@ impl eframe::App for App {
     }
 }
 
+/// Get a context ready for the window: the system's fonts, the dark theme,
+/// the mixer's colours for selected controls.
+pub fn setup(ctx: &egui::Context) {
+    fonts::install(ctx);
+    ctx.set_theme(egui::Theme::Dark);
+    ctx.style_mut_of(egui::Theme::Dark, |s| {
+        let v = &mut s.visuals;
+        v.selection.bg_fill = view::col::GREEN.gamma_multiply(0.8);
+        v.selection.stroke.color = view::col::BG;
+        v.widgets.inactive.weak_bg_fill = view::col::BTN;
+        v.widgets.inactive.bg_fill = view::col::BTN;
+        v.window_fill = view::col::CARD;
+        v.panel_fill = view::col::BG;
+        v.extreme_bg_color = view::col::WELL;
+    });
+}
+
 /// Open the window and run it until it is closed. `title` is the window's
 /// title; the mixer is reached through `conn`.
 pub fn run(conn: Conn, title: &str) -> Result<(), String> {
@@ -66,7 +84,7 @@ pub fn run(conn: Conn, title: &str) -> Result<(), String> {
         title,
         options,
         Box::new(move |cc| {
-            fonts::install(&cc.egui_ctx);
+            setup(&cc.egui_ctx);
             let ctx = cc.egui_ctx.clone();
             let link = Link::start(conn, move || ctx.request_repaint());
             Ok(Box::new(App { link, mixer: view::Mixer::default() }))

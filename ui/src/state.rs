@@ -271,6 +271,19 @@ impl Default for Chan {
 pub struct Eq {
     /// On.
     pub on: bool,
+    /// The six bands.
+    pub b: Vec<Band>,
+}
+
+/// One EQ band, as the state sends it: `[on, type, Hz, dB, Q]`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Band(pub u8, pub String, pub f64, pub f64, pub f64);
+
+impl Band {
+    /// The band is on.
+    pub fn on(&self) -> bool {
+        self.0 != 0
+    }
 }
 
 /// A strip's dynamics.
@@ -285,6 +298,18 @@ pub struct Dyn {
     pub hum: u32,
     /// Noise suppressor on.
     pub dn: bool,
+    /// The gate's 5 settings, in the order of `dynset`'s table.
+    pub g: Vec<f64>,
+    /// The compressor's 6 settings.
+    pub c: Vec<f64>,
+    /// The noise suppressor's setting (amount, %).
+    pub d: Vec<f64>,
+    /// The gate's gain reduction now, dB.
+    pub ggr: f64,
+    /// The compressor's gain reduction now, dB.
+    pub cgr: f64,
+    /// How far the noise suppressor turned the strip down, dB.
+    pub dgr: f64,
 }
 
 impl Dyn {
@@ -400,6 +425,9 @@ mod tests {
         assert_eq!(s.ch[7].id, "V2");
         assert!(s.ch[0].dynamics.is_some() && s.ch[7].dynamics.is_none());
         assert_eq!(s.ch[7].limit, 12.0, "an older state without a limiter reads as off");
+        assert_eq!(s.ch[0].eq.b.len(), 6);
+        assert_eq!(s.ch[0].eq.b[0], Band(1, "lowshelf".into(), 100.0, 0.0, 0.71));
+        assert_eq!(s.ch[0].dynamics.as_ref().unwrap().c.len(), 6);
     }
 
     #[test]
