@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.20" date="2026-11-29">
+      <description>
+        <p>Windows and macOS: the window is drawn by BananaSplit itself, with no web view and no WebView2 Runtime. Linux is unchanged.</p>
+      </description>
+    </release>
     <release version="2.9.19" date="2026-11-29">
       <description>
         <p>No change to the program: a test fix and a release-script fix, so the checks on main are green again.</p>
