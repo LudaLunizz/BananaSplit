@@ -612,6 +612,14 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### What's new in 2.9.21
+
+* **Twenty fixes from a code review.** No new feature.
+  * **Mixer**: a gate switched off and on again starts closed (it kept its old open state); a ring held full by a target near half its size is trimmed again; `toggle_route` ignores a bus that does not exist; a failed rewind of the player (take deleted, drive gone) is reported instead of silent and no longer leaves the feed half moved.
+  * **API and window**: `/strips/N/hum` can be set through API v1; loading a scene stops a running fade (it wrote over the scene); a fade value can no longer land after a newer `set`; deleting a scene clears the current-scene marker only when it was that scene; a MIDI file with one control twice loads it once; the update window's "What's new" follows the updater, and its Install button shows after a failed install (Windows and macOS).
+  * **Linux**: a `--config` file name that is not UTF-8 works; `--low-latency` never overwrites a PipeWire file it cannot read as text; a failed autostart write leaves no temporary file; the free-space readout works for a relative recording folder that does not exist yet; `poll` takes the right `nfds` width on 32-bit systems.
+  * **Checks and docs**: `check-structure.sh` sees `name.version = "1"` dependencies; the cable-name test no longer depends on a BananaSplit running on the computer; the notes on the dynamics' on-switch and the ring's correction match the code.
+
 ### What's new in 2.9.20
 
 * **Windows and macOS: BananaSplit is a standalone app now.** The window is drawn by BananaSplit itself. It no longer shows a web page in WebView2 (Windows) or WKWebView (macOS), so the Microsoft Edge WebView2 Runtime is not needed any more and nothing opens in a browser. It is the same mixer: strips and buses, faders and meters, the recorder with its take list and waveform, the channel, scene and main menus, the EQ and the clean-up and dynamics editors, VBAN, MIDI controllers, listening, updates and virtual cables. The tray icon (Windows) and the menu bar icon (macOS) work as before.
