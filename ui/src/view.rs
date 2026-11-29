@@ -164,6 +164,9 @@ pub struct Mixer {
     wave_path: Option<String>,
 }
 
+/// The size the layout is drawn for (points): a smaller window scales it down.
+const DESIGN: (f32, f32) = (1240.0, 700.0);
+
 /// How long a control keeps its own value after it was let go, s.
 const HOLD: f64 = 0.8;
 
@@ -218,11 +221,16 @@ impl Mixer {
         let foot = Rect::from_min_max(pos2(full.min.x, full.max.y - 34.0), full.max);
         let body =
             Rect::from_min_max(pos2(full.min.x + 14.0, head.max.y + 4.0), pos2(full.max.x - 14.0, foot.min.y - 8.0));
-        if let Some(z) = state.map(|s| s.app.zoom).filter(|z| (0.5..=2.0).contains(z)) {
-            let z = z as f32;
-            if (ui.ctx().zoom_factor() - z).abs() > 0.001 {
-                ui.ctx().set_zoom_factor(z);
-            }
+        // The app's zoom setting, and smaller when the window is smaller than
+        // the layout needs (it then shrinks as a whole, as the page's zoom
+        // does, instead of squeezing its parts).
+        let want = state.map(|s| s.app.zoom).filter(|z| (0.5..=2.0).contains(z)).map_or(1.0, |z| z as f32);
+        let cur = ui.ctx().zoom_factor();
+        let (w_now, h_now) = (full.width() * cur, full.height() * cur); // at zoom 1
+        let fit = (w_now / DESIGN.0).min(h_now / DESIGN.1);
+        let z = want.min(fit).max(0.4);
+        if (cur - z).abs() > 0.001 {
+            ui.ctx().set_zoom_factor(z);
         }
         self.header(ui, head, state, online, sink);
         self.footer(ui, foot, state, online, note);
@@ -333,12 +341,16 @@ impl Mixer {
         p.line_segment([r.left_top(), r.right_top()], Stroke::new(1.0, col::EDGE));
         let font = FontId::proportional(12.0);
         let left = note.filter(|n| !n.is_empty()).map(str::to_string).or_else(|| state.map(|s| s.status.clone()));
-        if let Some(t) = left {
-            p.text(pos2(r.min.x + 16.0, r.center().y), Align2::LEFT_CENTER, t, font.clone(), col::DIM);
-        }
+        let mut stats_x = r.max.x - 16.0;
         if let (Some(s), true) = (state, online) {
             let t = format!("Round trip {:.1} ms · DSP {:.0}% · Xruns {} · Cables {}", s.rtt, s.cpu, s.xruns, s.cables);
-            p.text(pos2(r.max.x - 16.0, r.center().y), Align2::RIGHT_CENTER, t, font, col::DIM);
+            let w = p.text(pos2(r.max.x - 16.0, r.center().y), Align2::RIGHT_CENTER, t, font.clone(), col::DIM);
+            stats_x = w.min.x - 16.0;
+        }
+        if let Some(t) = left {
+            // the status gives way to the numbers: it is cut where they start
+            let clip = Rect::from_min_max(r.min, pos2(stats_x.max(r.min.x), r.max.y));
+            p.with_clip_rect(clip).text(pos2(r.min.x + 16.0, r.center().y), Align2::LEFT_CENTER, t, font, col::DIM);
         }
     }
 
@@ -423,8 +435,12 @@ impl Mixer {
         y += 26.0;
 
         // GAIN, DYN, EQ
-        p.text(pos2(x0, y + 9.0), Align2::LEFT_CENTER, "GAIN", FontId::proportional(10.0), col::DIM);
-        let bw = 30.0;
+        let has_dyn = c.dynamics.is_some();
+        let bw = if has_dyn { ((w - 4.0) / 2.0).clamp(18.0, 30.0) } else { 30.0_f32.min(w) };
+        let label_room = w - bw * if has_dyn { 2.0 } else { 1.0 } - 4.0;
+        if label_room >= 30.0 {
+            p.text(pos2(x0, y + 9.0), Align2::LEFT_CENTER, "GAIN", FontId::proportional(10.0), col::DIM);
+        }
         let eq_key = format!("eq{ch}");
         let eq_on = self.flag(cx, &eq_key, c.eq.on);
         let eq = Rect::from_min_size(pos2(x1 - bw, y), vec2(bw, 18.0));
@@ -436,7 +452,7 @@ impl Mixer {
             self.open_editor(crate::editors::Editor::Eq(ch));
         }
         if let Some(d) = &c.dynamics {
-            let dyn_r = Rect::from_min_size(pos2(x1 - 2.0 * bw - 4.0, y), vec2(bw + 4.0, 18.0));
+            let dyn_r = Rect::from_min_size(pos2(x1 - 2.0 * bw - 2.0, y), vec2(bw, 18.0));
             if button(ui, id(("dyn", ch)), dyn_r, "DYN", d.any(), col::GREEN)
                 .on_hover_text("Clean-up and dynamics: open the editor")
                 .clicked()
@@ -618,7 +634,9 @@ impl Mixer {
         let rec_on = s.rec.on;
         let playing = s.player.state == "playing";
         let secs = if rec_on { s.rec.secs } else { s.player.pos };
-        p.text(pos2(x0, y), Align2::LEFT_TOP, fmt_clock(secs), FontId::monospace(28.0), col::TEXT);
+        // the clock leaves room for the state tag next to it
+        let clock = ((w - 84.0) / 6.8).clamp(16.0, 28.0);
+        p.text(pos2(x0, y), Align2::LEFT_TOP, fmt_clock(secs), FontId::monospace(clock), col::TEXT);
         let (st, sc) = if rec_on {
             ("RECORDING", col::RED)
         } else if playing {
