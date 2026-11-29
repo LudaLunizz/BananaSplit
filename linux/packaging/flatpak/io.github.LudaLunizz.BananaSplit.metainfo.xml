@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.19" date="2026-11-29">
+      <description>
+        <p>No change to the program: a test fix and a release-script fix, so the checks on main are green again.</p>
+      </description>
+    </release>
     <release version="2.9.18" date="2026-11-29">
       <description>
         <p>Fifty review fixes: noise suppressor, recorder and player, device menus, MIDI, deck, limiter, scenes, the Milky Way sky, the API and Windows devices.</p>
