@@ -60,6 +60,47 @@ jobs:
       - name: Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
 
+  # The native window (ui/, in progress): its tests on every system it is
+  # for, and on Linux the window drawn off screen (wgpu on lavapipe: the
+  # runners have no GPU) and clicked.
+  ui:
+    name: Native window (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch, toolchain stable
+        with:
+          components: clippy, rustfmt
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ui
+
+      - name: Software Vulkan (lavapipe) and a font
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers fonts-dejavu-core
+
+      - name: Unit tests
+        run: cargo test --locked --lib
+
+      - name: The window drawn off screen and clicked
+        if: runner.os == 'Linux'
+        run: cargo test --locked --test shots
+
+      - name: Format
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
   # Dependencies: known vulnerabilities (RustSec), unmaintained or yanked
   # crates, licences that don't fit GPL-3.0-or-later, and crates from
   # anywhere but crates.io. Rules in deny.toml; each crate is checked for the
@@ -78,6 +119,10 @@ jobs:
           - { crate: windows, target: x86_64-pc-windows-msvc }
           - { crate: macos, target: aarch64-apple-darwin }
           - { crate: macos, target: x86_64-apple-darwin }
+          # the native window ships on Windows and macOS only
+          - { crate: ui, target: x86_64-pc-windows-msvc }
+          - { crate: ui, target: aarch64-apple-darwin }
+          - { crate: ui, target: x86_64-apple-darwin }
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

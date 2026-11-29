@@ -190,6 +190,9 @@ sh packaging/bundle.sh       # dist/BananaSplit.app, for Apple silicon and Intel
 │   └── assets/
 ├── windows/          Windows app (Rust crate, WASAPI / WebView2)
 ├── macos/            macOS app (Rust crate, Core Audio / WKWebView)
+├── ui/               the native window (Rust crate, egui), in progress: the mixer drawn
+│                     without a web view, as a client of the same local API; the apps
+│                     do not use it yet
 ├── docs/
 │   ├── api.md        the local HTTP API (checked against the real server by the e2e tests)
 │   ├── midi.md       MIDI controllers: bindings, modes, learning, midi.json

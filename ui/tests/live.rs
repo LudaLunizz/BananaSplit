@@ -36,13 +36,17 @@ fn against_a_running_mixer() {
     wait(&link, "strip 2 unmuted at the start", |s| !s.ch[1].mute);
 
     let mixer = RefCell::new(Mixer::default());
-    let mut h = Harness::builder().with_size([1920.0, 1080.0]).wgpu().build_ui(|ui| {
-        let (state, online, note) = {
-            let g = link.shared.lock().unwrap();
-            (g.state.clone(), g.online, g.note.clone())
-        };
-        mixer.borrow_mut().show(ui, state.as_ref(), online, note.as_deref(), &link);
-    });
+    let mut h = Harness::builder()
+        .with_context_setup(bananasplit_ui::fonts::install)
+        .with_size([1920.0, 1080.0])
+        .wgpu()
+        .build_ui(|ui| {
+            let (state, online, note) = {
+                let g = link.shared.lock().unwrap();
+                (g.state.clone(), g.online, g.note.clone())
+            };
+            mixer.borrow_mut().show(ui, state.as_ref(), online, note.as_deref(), &link);
+        });
     h.run();
     h.get_all_by_label("MUTE").nth(1).unwrap().click();
     h.run();
