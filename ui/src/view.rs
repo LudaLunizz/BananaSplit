@@ -31,23 +31,39 @@ pub trait Sink {
 }
 
 /// The colours of the Console look (dark).
-pub(crate) mod col {
+pub mod col {
     use eframe::egui::Color32;
+    /// The window's background.
     pub const BG: Color32 = Color32::from_rgb(0x15, 0x17, 0x1b);
+    /// A card (strip, bus, recorder, menu).
     pub const CARD: Color32 = Color32::from_rgb(0x1e, 0x21, 0x27);
+    /// Sunken parts: meters, fields.
     pub const WELL: Color32 = Color32::from_rgb(0x11, 0x13, 0x16);
+    /// Card borders and grid lines.
     pub const EDGE: Color32 = Color32::from_rgb(0x2c, 0x30, 0x38);
+    /// A button that is off.
     pub const BTN: Color32 = Color32::from_rgb(0x2a, 0x2e, 0x36);
+    /// Text.
     pub const TEXT: Color32 = Color32::from_rgb(0xe6, 0xe8, 0xec);
+    /// Labels and second lines.
     pub const DIM: Color32 = Color32::from_rgb(0x8a, 0x90, 0x9c);
+    /// Scale marks, unlit dots.
     pub const FAINT: Color32 = Color32::from_rgb(0x55, 0x5b, 0x66);
+    /// Inputs, on, the engine running.
     pub const GREEN: Color32 = Color32::from_rgb(0x3f, 0xd2, 0x8a);
+    /// Meters from -12 dB, the limiter.
     pub const AMBER: Color32 = Color32::from_rgb(0xf0, 0xb4, 0x3c);
+    /// Meters from -3 dB, recording, errors.
     pub const RED: Color32 = Color32::from_rgb(0xec, 0x5b, 0x5b);
+    /// Virtual buses V1-V3.
     pub const BLUE: Color32 = Color32::from_rgb(0x4a, 0x8c, 0xff);
+    /// Output buses B1-B2, recorder choices.
     pub const PURPLE: Color32 = Color32::from_rgb(0xa8, 0x7c, 0xff);
+    /// Output bus cards, VBAN on.
     pub const YELLOW: Color32 = Color32::from_rgb(0xe8, 0xc5, 0x47);
+    /// MUTE when on.
     pub const MUTE: Color32 = Color32::from_rgb(0xd9, 0x4c, 0x4c);
+    /// SOLO when on.
     pub const SOLO: Color32 = Color32::from_rgb(0xe8, 0xc5, 0x47);
 }
 
@@ -136,6 +152,8 @@ pub struct Mixer {
     peaks: HashMap<usize, (f64, f64)>,
     /// Menus, dialogs and fields open over the mixer.
     pub(crate) ov: crate::menus::Overlay,
+    /// The EQ or dynamics editor that is open.
+    pub(crate) editor: Option<crate::editors::Editor>,
 }
 
 /// How long a control keeps its own value after it was let go, s.
@@ -147,14 +165,14 @@ struct Ctx<'a> {
 }
 
 impl Mixer {
-    fn held(&self, key: &str, server: f64, now: f64) -> f64 {
+    pub(crate) fn held(&self, key: &str, server: f64, now: f64) -> f64 {
         match self.holds.get(key) {
             Some(&(v, until)) if until > now => v,
             _ => server,
         }
     }
 
-    fn hold(&mut self, key: &str, v: f64, now: f64) {
+    pub(crate) fn hold(&mut self, key: &str, v: f64, now: f64) {
         self.holds.insert(key.to_string(), (v, now + HOLD));
     }
 
@@ -235,6 +253,7 @@ impl Mixer {
         label(rx, "MULTITRACK RECORDER");
         self.recorder(ui, &cx, s, Rect::from_min_max(pos2(rx, top), body.max));
         self.overlays(ui, now, s, sink);
+        self.editors(&ui.ctx().clone(), now, s, sink);
     }
 
     fn header(&mut self, ui: &mut Ui, r: Rect, state: Option<&State>, online: bool, sink: &dyn Sink) {
@@ -391,14 +410,21 @@ impl Mixer {
         let eq_key = format!("eq{ch}");
         let eq_on = self.flag(cx, &eq_key, c.eq.on);
         let eq = Rect::from_min_size(pos2(x1 - bw, y), vec2(bw, 18.0));
-        if button(ui, id(("eq", ch)), eq, "EQ", eq_on, col::GREEN).clicked() {
-            self.toggle(cx, &eq_key, eq_on, &[("op", "eq"), ("ch", &ch.to_string())]);
+        let state = if eq_on { "on" } else { "off" };
+        if button(ui, id(("eq", ch)), eq, "EQ", eq_on, col::GREEN)
+            .on_hover_text(format!("EQ of {} is {state}: open the editor", c.id))
+            .clicked()
+        {
+            self.open_editor(crate::editors::Editor::Eq(ch));
         }
         if let Some(d) = &c.dynamics {
             let dyn_r = Rect::from_min_size(pos2(x1 - 2.0 * bw - 4.0, y), vec2(bw + 4.0, 18.0));
-            button(ui, id(("dyn", ch)), dyn_r, "DYN", d.any(), col::GREEN).on_hover_text(
-                "Gate, compressor, hum remover and noise suppressor: the editor comes in a later version",
-            );
+            if button(ui, id(("dyn", ch)), dyn_r, "DYN", d.any(), col::GREEN)
+                .on_hover_text("Clean-up and dynamics: open the editor")
+                .clicked()
+            {
+                self.open_editor(crate::editors::Editor::Dyn(ch));
+            }
         }
         y += 24.0;
 
