@@ -9,7 +9,9 @@
 //! * [`state`]: the state JSON, typed.
 //! * [`net`]: the two connections (events in, commands out).
 //! * [`view`]: the drawing, testable without a window (`tests/shots.rs`).
+//! * [`menus`]: the channel, scene and main menus, renaming, the folder.
 
+pub mod menus;
 pub mod net;
 pub mod state;
 pub mod view;
@@ -26,6 +28,14 @@ pub struct App {
 impl Sink for Link {
     fn send(&self, key: &str, fields: &[(&str, &str)]) {
         Link::send(self, key, fields);
+    }
+
+    fn fetch(&self, path: &str) {
+        Link::fetch(self, path);
+    }
+
+    fn got(&self, path: &str) -> Option<Result<String, String>> {
+        Link::got(self, path)
     }
 }
 

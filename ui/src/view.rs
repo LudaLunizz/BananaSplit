@@ -20,10 +20,18 @@ pub trait Sink {
     /// Send `fields` (`op` first). A later command with the same `key` may
     /// replace this one if it has not gone yet.
     fn send(&self, key: &str, fields: &[(&str, &str)]);
+
+    /// `GET path` in the background (the channel menu's device list).
+    fn fetch(&self, _path: &str) {}
+
+    /// The last answer to `GET path`, if one came.
+    fn got(&self, _path: &str) -> Option<Result<String, String>> {
+        None
+    }
 }
 
 /// The colours of the Console look (dark).
-mod col {
+pub(crate) mod col {
     use eframe::egui::Color32;
     pub const BG: Color32 = Color32::from_rgb(0x15, 0x17, 0x1b);
     pub const CARD: Color32 = Color32::from_rgb(0x1e, 0x21, 0x27);
@@ -126,6 +134,8 @@ pub struct Mixer {
     holds: HashMap<String, (f64, f64)>,
     /// Per channel: the peak shown and when it was set.
     peaks: HashMap<usize, (f64, f64)>,
+    /// Menus, dialogs and fields open over the mixer.
+    pub(crate) ov: crate::menus::Overlay,
 }
 
 /// How long a control keeps its own value after it was let go, s.
@@ -182,7 +192,13 @@ impl Mixer {
         let foot = Rect::from_min_max(pos2(full.min.x, full.max.y - 34.0), full.max);
         let body =
             Rect::from_min_max(pos2(full.min.x + 14.0, head.max.y + 4.0), pos2(full.max.x - 14.0, foot.min.y - 8.0));
-        self.header(ui, head, state, online);
+        if let Some(z) = state.map(|s| s.app.zoom).filter(|z| (0.5..=2.0).contains(z)) {
+            let z = z as f32;
+            if (ui.ctx().zoom_factor() - z).abs() > 0.001 {
+                ui.ctx().set_zoom_factor(z);
+            }
+        }
+        self.header(ui, head, state, online, sink);
         self.footer(ui, foot, state, online, note);
 
         let Some(s) = state.filter(|s| s.ch.len() >= STRIPS + BUSES) else {
@@ -218,10 +234,11 @@ impl Mixer {
         let rx = body.max.x - rec_w;
         label(rx, "MULTITRACK RECORDER");
         self.recorder(ui, &cx, s, Rect::from_min_max(pos2(rx, top), body.max));
+        self.overlays(ui, now, s, sink);
     }
 
-    fn header(&mut self, ui: &mut Ui, r: Rect, state: Option<&State>, online: bool) {
-        let p = ui.painter();
+    fn header(&mut self, ui: &mut Ui, r: Rect, state: Option<&State>, online: bool, sink: &dyn Sink) {
+        let p = ui.painter().clone();
         p.line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, col::EDGE));
         p.text(
             pos2(r.min.x + 16.0, r.center().y),
@@ -232,14 +249,37 @@ impl Mixer {
         );
         let mut x = r.max.x - 16.0;
         let font = FontId::proportional(13.0);
+        if let Some(s) = state {
+            // the two menu buttons
+            let scene = if s.scene.is_empty() { "None".to_string() } else { s.scene.clone() };
+            for (which, label) in [(1, "Menu".to_string()), (0, format!("Scene / {scene}"))] {
+                let g = p.layout_no_wrap(label.clone(), font.clone(), col::TEXT);
+                let b = Rect::from_min_max(pos2(x - g.size().x - 34.0, r.min.y + 8.0), pos2(x, r.max.y - 8.0));
+                let resp = ui.interact(b, id(("hbtn", which)), Sense::click());
+                resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, if which == 1 { "Menu" } else { "Scene" })
+                });
+                p.rect_filled(b, 4.0, if resp.hovered() { col::BTN.gamma_multiply(1.4) } else { col::BTN });
+                p.text(pos2(b.min.x + 10.0, b.center().y), Align2::LEFT_CENTER, label, font.clone(), col::TEXT);
+                let (cx_, cy) = (b.max.x - 14.0, b.center().y);
+                p.add(egui::Shape::convex_polygon(
+                    vec![pos2(cx_ - 4.0, cy - 2.0), pos2(cx_ + 4.0, cy - 2.0), pos2(cx_, cy + 3.0)],
+                    col::DIM,
+                    Stroke::NONE,
+                ));
+                if resp.clicked() {
+                    let open = if which == 1 { crate::menus::Open::Main(b) } else { crate::menus::Open::Scene(b) };
+                    self.toggle_menu(open, sink);
+                }
+                x = b.min.x - 10.0;
+            }
+        }
         let mut right = |t: String, c: Color32| {
             let w = p.text(pos2(x, r.center().y), Align2::RIGHT_CENTER, t, font.clone(), c);
             x = w.min.x - 18.0;
             w
         };
         if let Some(s) = state {
-            let scene = if s.scene.is_empty() { "—".to_string() } else { s.scene.clone() };
-            right(format!("Scene / {scene}"), col::TEXT);
             right(
                 format!("VBAN {}", if s.vban.on { "on" } else { "off" }),
                 if s.vban.on { col::YELLOW } else { col::DIM },
@@ -296,13 +336,31 @@ impl Mixer {
 
         // name and its signal dot
         let name = if c.name.is_empty() { c.id.clone() } else { c.name.clone() };
-        p.with_clip_rect(Rect::from_min_max(pos2(x0, y), pos2(x1 - 12.0, y + 22.0))).text(
-            pos2(x0, y + 11.0),
-            Align2::LEFT_CENTER,
-            name,
-            FontId::proportional(15.0),
-            col::TEXT,
-        );
+        let name_r = Rect::from_min_max(pos2(x0, y), pos2(x1 - 12.0, y + 22.0));
+        let renaming = self.ov.rename.as_ref().is_some_and(|(k, _)| *k == ch);
+        if renaming {
+            let focus = std::mem::take(&mut self.ov.focus_new);
+            let text = &mut self.ov.rename.as_mut().expect("renaming").1;
+            if let Some(done) = crate::menus::edit_field(ui, name_r, text, 32, focus) {
+                if let Some(new) = done.filter(|n| !n.is_empty() && *n != c.name) {
+                    cx.sink.send(&format!("name{ch}"), &[("op", "name"), ("ch", &ch.to_string()), ("v", &new)]);
+                }
+                self.ov.rename = None;
+            }
+        } else {
+            p.with_clip_rect(name_r).text(
+                pos2(x0, y + 11.0),
+                Align2::LEFT_CENTER,
+                name.clone(),
+                FontId::proportional(15.0),
+                col::TEXT,
+            );
+            let resp = ui.interact(name_r, id(("name", ch)), Sense::click()).on_hover_text("Double-click to rename");
+            if resp.double_clicked() {
+                self.ov.rename = Some((ch, c.name.clone()));
+                self.ov.focus_new = true;
+            }
+        }
         let live = c.m[0].max(c.m[1]) > -50.0 && !silenced;
         p.circle_filled(pos2(x1 - 4.0, y + 11.0), 3.5, if live { col::GREEN } else { col::FAINT });
         y += 26.0;
@@ -320,7 +378,11 @@ impl Mixer {
             FontId::proportional(11.0),
             col::DIM,
         );
-        ui.interact(dev, id(("dev", ch)), Sense::hover()).on_hover_text(&c.conn);
+        let resp = ui.interact(dev, id(("dev", ch)), Sense::click()).on_hover_text(&c.conn);
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Connect {}", c.id)));
+        if resp.clicked() {
+            self.toggle_menu(crate::menus::Open::Chan(ch, dev), cx.sink);
+        }
         y += 26.0;
 
         // GAIN, DYN, EQ
@@ -612,15 +674,29 @@ impl Mixer {
 
         // folder
         let fr = Rect::from_min_max(pos2(x0, y), pos2(x1 - 58.0, y + 22.0));
-        p.rect_filled(fr, 3.0, col::WELL);
-        p.rect_stroke(fr, 3.0, Stroke::new(1.0, col::EDGE), StrokeKind::Inside);
-        p.with_clip_rect(fr.shrink(2.0)).text(
-            pos2(fr.min.x + 6.0, fr.center().y),
-            Align2::LEFT_CENTER,
-            &s.rec.folder,
-            FontId::proportional(11.0),
-            col::TEXT,
-        );
+        if let Some(text) = self.ov.folder.as_mut() {
+            let focus = std::mem::take(&mut self.ov.focus_new);
+            if let Some(done) = crate::menus::edit_field(ui, fr, text, 1024, focus) {
+                if let Some(new) = done.filter(|n| !n.is_empty() && *n != s.rec.folder) {
+                    cx.sink.send("folder", &[("op", "recset"), ("folder", &new)]);
+                }
+                self.ov.folder = None;
+            }
+        } else {
+            p.rect_filled(fr, 3.0, col::WELL);
+            p.rect_stroke(fr, 3.0, Stroke::new(1.0, col::EDGE), StrokeKind::Inside);
+            p.with_clip_rect(fr.shrink(2.0)).text(
+                pos2(fr.min.x + 6.0, fr.center().y),
+                Align2::LEFT_CENTER,
+                &s.rec.folder,
+                FontId::proportional(11.0),
+                col::TEXT,
+            );
+            if ui.interact(fr, id("folder"), Sense::click()).on_hover_text("Click to change the folder").clicked() {
+                self.ov.folder = Some(s.rec.folder.clone());
+                self.ov.focus_new = true;
+            }
+        }
         let or = Rect::from_min_max(pos2(x1 - 52.0, y), pos2(x1, y + 22.0));
         if button(ui, id("open"), or, "OPEN", false, col::TEXT).clicked() {
             cx.sink.send("openfolder", &[("op", "openfolder")]);
@@ -651,7 +727,7 @@ impl Mixer {
 }
 
 /// A widget's id: the same every frame for the same `k`.
-fn id(k: impl std::hash::Hash + std::fmt::Debug) -> Id {
+pub(crate) fn id(k: impl std::hash::Hash + std::fmt::Debug) -> Id {
     Id::NULL.with(k)
 }
 

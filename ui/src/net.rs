@@ -32,6 +32,10 @@ pub struct Shared {
     pub online: bool,
     /// The last answer to a command, or the last error (shown in the footer).
     pub note: Option<String>,
+    /// Answers to `GET`s ([`Link::fetch`]), by path.
+    pub fetched: std::collections::HashMap<String, Result<String, String>>,
+    /// `GET`s on the way.
+    pub fetching: std::collections::HashSet<String>,
 }
 
 /// A command waiting to go out: `key` says which value it sets, so that a
@@ -46,6 +50,8 @@ pub struct Link {
     /// What the threads found.
     pub shared: Arc<Mutex<Shared>>,
     tx: Sender<Pending>,
+    conn: Conn,
+    wake: Arc<dyn Fn() + Send + Sync>,
 }
 
 impl Link {
@@ -53,7 +59,7 @@ impl Link {
     /// window asks for a repaint).
     pub fn start(conn: Conn, wake: impl Fn() + Send + Sync + 'static) -> Link {
         let shared = Arc::new(Mutex::new(Shared::default()));
-        let wake = Arc::new(wake);
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(wake);
         let (tx, rx) = channel();
         {
             let (conn, shared, wake) = (conn.clone(), shared.clone(), wake.clone());
@@ -63,13 +69,38 @@ impl Link {
                 .expect("thread");
         }
         {
-            let (shared, wake) = (shared.clone(), wake.clone());
+            let (conn, shared, wake) = (conn.clone(), shared.clone(), wake.clone());
             std::thread::Builder::new()
                 .name("ui-cmd".into())
                 .spawn(move || sender(conn, rx, shared, move || wake()))
                 .expect("thread");
         }
-        Link { shared, tx }
+        Link { shared, tx, conn, wake }
+    }
+
+    /// `GET path` in the background; the answer lands in
+    /// [`Shared::fetched`]. A fetch of a path already on the way is dropped.
+    pub fn fetch(&self, path: &str) {
+        if !lock(&self.shared).fetching.insert(path.to_string()) {
+            return;
+        }
+        let (conn, shared, wake, path) = (self.conn.clone(), self.shared.clone(), self.wake.clone(), path.to_string());
+        let spawned = std::thread::Builder::new().name("ui-get".into()).spawn(move || {
+            let r = get(&conn, &path);
+            let mut g = lock(&shared);
+            g.fetching.remove(&path);
+            g.fetched.insert(path, r);
+            drop(g);
+            wake();
+        });
+        if spawned.is_err() {
+            lock(&self.shared).fetching.clear();
+        }
+    }
+
+    /// The last answer to `GET path`, if one came.
+    pub fn got(&self, path: &str) -> Option<Result<String, String>> {
+        lock(&self.shared).fetched.get(path).cloned()
     }
 
     /// Send `op` with its fields. A later command for the same `key` before
@@ -211,6 +242,34 @@ fn sender(conn: Conn, rx: Receiver<Pending>, shared: Arc<Mutex<Shared>>, wake: i
             }
         }
     }
+}
+
+/// `GET path` (JSON wanted); the body, or the refusal.
+pub fn get(conn: &Conn, path: &str) -> Result<String, String> {
+    let mut s = TcpStream::connect_timeout(&addr(conn.port), Duration::from_secs(2)).map_err(|e| e.to_string())?;
+    s.set_read_timeout(Some(Duration::from_secs(10))).ok();
+    let mut req = format!(
+        "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAccept: application/json\r\nConnection: close\r\n",
+        conn.port
+    );
+    if !conn.token.is_empty() {
+        req.push_str(&format!("X-BananaSplit-Token: {}\r\n", conn.token));
+    }
+    req.push_str("\r\n");
+    s.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
+    let mut r = BufReader::new(s);
+    let code = head(&mut r)?;
+    let mut text = String::new();
+    r.read_to_string(&mut text).map_err(|e| e.to_string())?;
+    if code == 200 { Ok(text) } else { Err(error_text(&text)) }
+}
+
+/// A refusal's message: `{"error": "..."}` or the plain text.
+fn error_text(body: &str) -> String {
+    serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .and_then(|v| v.get("error").and_then(|e| e.as_str()).map(str::to_string))
+        .unwrap_or_else(|| body.trim().to_string())
 }
 
 /// `POST path` with a form body; the answer's text, or the refusal.

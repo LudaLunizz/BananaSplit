@@ -67,6 +67,22 @@ fn against_a_running_mixer() {
         img.save(std::path::Path::new(&dir).join("live.png")).unwrap();
     }
     eprintln!("answer to REC: {note}");
+    // the channel menu: the device list comes over GET /api/devices
+    h.get_by_label("Connect 2").click();
+    h.step();
+    let t = Instant::now();
+    while link.got("/api/devices").is_none() {
+        assert!(t.elapsed() < Duration::from_secs(5), "no device list");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(link.got("/api/devices").unwrap().is_ok(), "{:?}", link.got("/api/devices"));
+    h.run_steps(4);
+    h.get_by_label("Firefox");
+    if let Some(dir) = std::env::var_os("BS_UI_SHOTS") {
+        h.render().unwrap().save(std::path::Path::new(&dir).join("live-menu.png")).unwrap();
+    }
+    h.get_by_label("Connect 2").click();
+    h.run();
     // put it back
     h.get_all_by_label("REC").next().unwrap().click();
     h.get_all_by_label("MUTE").nth(1).unwrap().click();
