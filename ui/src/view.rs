@@ -1,0 +1,858 @@
+//! The mixer drawn with egui: the page's "Console" look (header, six strips,
+//! three virtual and two output buses, the recorder, the footer), laid out
+//! by hand in rectangles so it looks the same on every system.
+//!
+//! Every change goes out through a [`Sink`] as the same `POST /api/cmd`
+//! command the page sends; the window never changes the mixer itself. While a
+//! control is held (and a moment after), it shows its own value instead of
+//! the state's, so a fader does not jump back while its command is on the way.
+
+use crate::state::{BUS_IDS, BUSES, Chan, STRIPS, State};
+use eframe::egui::{
+    self, Align2, Color32, CornerRadius, FontId, Id, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, pos2,
+    vec2,
+};
+use std::collections::HashMap;
+
+/// Where commands go: the mixer's server ([`crate::net::Link`]) or, in tests,
+/// a list.
+pub trait Sink {
+    /// Send `fields` (`op` first). A later command with the same `key` may
+    /// replace this one if it has not gone yet.
+    fn send(&self, key: &str, fields: &[(&str, &str)]);
+}
+
+/// The colours of the Console look (dark).
+mod col {
+    use eframe::egui::Color32;
+    pub const BG: Color32 = Color32::from_rgb(0x15, 0x17, 0x1b);
+    pub const CARD: Color32 = Color32::from_rgb(0x1e, 0x21, 0x27);
+    pub const WELL: Color32 = Color32::from_rgb(0x11, 0x13, 0x16);
+    pub const EDGE: Color32 = Color32::from_rgb(0x2c, 0x30, 0x38);
+    pub const BTN: Color32 = Color32::from_rgb(0x2a, 0x2e, 0x36);
+    pub const TEXT: Color32 = Color32::from_rgb(0xe6, 0xe8, 0xec);
+    pub const DIM: Color32 = Color32::from_rgb(0x8a, 0x90, 0x9c);
+    pub const FAINT: Color32 = Color32::from_rgb(0x55, 0x5b, 0x66);
+    pub const GREEN: Color32 = Color32::from_rgb(0x3f, 0xd2, 0x8a);
+    pub const AMBER: Color32 = Color32::from_rgb(0xf0, 0xb4, 0x3c);
+    pub const RED: Color32 = Color32::from_rgb(0xec, 0x5b, 0x5b);
+    pub const BLUE: Color32 = Color32::from_rgb(0x4a, 0x8c, 0xff);
+    pub const PURPLE: Color32 = Color32::from_rgb(0xa8, 0x7c, 0xff);
+    pub const YELLOW: Color32 = Color32::from_rgb(0xe8, 0xc5, 0x47);
+    pub const MUTE: Color32 = Color32::from_rgb(0xd9, 0x4c, 0x4c);
+    pub const SOLO: Color32 = Color32::from_rgb(0xe8, 0xc5, 0x47);
+}
+
+/// The fader and meter scale: dB to the fraction of the height from the top
+/// (+12 at the top, -60 at the bottom, more room around 0 dB).
+const SCALE: [(f64, f32); 6] = [(12.0, 0.0), (0.0, 0.2), (-12.0, 0.45), (-24.0, 0.7), (-36.0, 0.85), (-60.0, 1.0)];
+
+/// `db` as a fraction of the scale's height, from the top.
+pub fn db_to_frac(db: f64) -> f32 {
+    let db = db.clamp(-60.0, 12.0);
+    for w in SCALE.windows(2) {
+        let ((a, fa), (b, fb)) = (w[0], w[1]);
+        if db <= a && db >= b {
+            let t = ((a - db) / (a - b)) as f32;
+            return fa + (fb - fa) * t;
+        }
+    }
+    1.0
+}
+
+/// The fraction of the height from the top back to dB, rounded to 0.1.
+pub fn frac_to_db(f: f32) -> f64 {
+    let f = f.clamp(0.0, 1.0);
+    for w in SCALE.windows(2) {
+        let ((a, fa), (b, fb)) = (w[0], w[1]);
+        if f >= fa && f <= fb {
+            let db = a + (b - a) * f64::from((f - fa) / (fb - fa));
+            return (db * 10.0).round() / 10.0;
+        }
+    }
+    -60.0
+}
+
+/// Input gain as the page writes it: `0 dB`, `+06 dB`, `-12 dB`.
+pub fn fmt_trim(v: f64) -> String {
+    let r = v.round() as i64;
+    if r == 0 { "0 dB".into() } else { format!("{r:+03} dB") }
+}
+
+/// The fader's value: `00.0`, `-03.0`, `+06.5`.
+pub fn fmt_gain(v: f64) -> String {
+    let v = (v * 10.0).round() / 10.0;
+    if v == 0.0 {
+        "00.0".into()
+    } else if v > 0.0 {
+        format!("+{v:04.1}")
+    } else {
+        format!("-{:04.1}", -v)
+    }
+}
+
+/// Pan: `C`, `L25`, `R100`.
+pub fn fmt_pan(v: f64) -> String {
+    let p = (v * 100.0).round() as i64;
+    match p {
+        0 => "C".into(),
+        p if p < 0 => format!("L{}", -p),
+        p => format!("R{p}"),
+    }
+}
+
+/// The buses a bus reaches through its sends, as a mask over the buses
+/// (bit 0 = V1), itself not included.
+pub fn reach(state: &State, bus: usize) -> u32 {
+    let buses = state.buses();
+    let mut seen = 0u32;
+    let mut todo = vec![bus];
+    while let Some(b) = todo.pop() {
+        let Some(c) = buses.get(b) else { continue };
+        for t in 0..BUSES {
+            if (c.routes >> t) & 1 == 1 && (seen >> t) & 1 == 0 {
+                seen |= 1 << t;
+                todo.push(t);
+            }
+        }
+    }
+    seen & !(1 << bus)
+}
+
+/// The window's own memory: held values and peak holds.
+#[derive(Default)]
+pub struct Mixer {
+    /// Values the window shows instead of the state's, until a time.
+    holds: HashMap<String, (f64, f64)>,
+    /// Per channel: the peak shown and when it was set.
+    peaks: HashMap<usize, (f64, f64)>,
+}
+
+/// How long a control keeps its own value after it was let go, s.
+const HOLD: f64 = 0.8;
+
+struct Ctx<'a> {
+    now: f64,
+    sink: &'a dyn Sink,
+}
+
+impl Mixer {
+    fn held(&self, key: &str, server: f64, now: f64) -> f64 {
+        match self.holds.get(key) {
+            Some(&(v, until)) if until > now => v,
+            _ => server,
+        }
+    }
+
+    fn hold(&mut self, key: &str, v: f64, now: f64) {
+        self.holds.insert(key.to_string(), (v, now + HOLD));
+    }
+
+    fn flag(&mut self, cx: &Ctx, key: &str, server: bool) -> bool {
+        self.held(key, if server { 1.0 } else { 0.0 }, cx.now) > 0.5
+    }
+
+    /// A flag was clicked: hold its new value and send it.
+    fn toggle(&mut self, cx: &Ctx, key: &str, now_on: bool, fields: &[(&str, &str)]) {
+        let v = !now_on;
+        self.hold(key, if v { 1.0 } else { 0.0 }, cx.now);
+        let mut f: Vec<(&str, &str)> = fields.to_vec();
+        f.push(("v", if v { "1" } else { "0" }));
+        cx.sink.send(key, &f);
+    }
+
+    fn peak(&mut self, ch: usize, db: f64, now: f64) -> f64 {
+        let e = self.peaks.entry(ch).or_insert((-60.0, now));
+        if db >= e.0 || now - e.1 > 3.0 {
+            *e = (db, now);
+        }
+        e.0
+    }
+
+    /// Draw the whole window into `ui` and handle what was done in it.
+    pub fn show(&mut self, ui: &mut Ui, state: Option<&State>, online: bool, note: Option<&str>, sink: &dyn Sink) {
+        let full = ui.max_rect();
+        let p = ui.painter().clone();
+        p.rect_filled(full, 0.0, col::BG);
+        let now = ui.input(|i| i.time);
+        let cx = Ctx { now, sink };
+        self.holds.retain(|_, (_, until)| *until > now);
+
+        let head = Rect::from_min_size(full.min, vec2(full.width(), 44.0));
+        let foot = Rect::from_min_max(pos2(full.min.x, full.max.y - 34.0), full.max);
+        let body =
+            Rect::from_min_max(pos2(full.min.x + 14.0, head.max.y + 4.0), pos2(full.max.x - 14.0, foot.min.y - 8.0));
+        self.header(ui, head, state, online);
+        self.footer(ui, foot, state, online, note);
+
+        let Some(s) = state.filter(|s| s.ch.len() >= STRIPS + BUSES) else {
+            let msg = if online { "Waiting for the mixer's state…" } else { "Connecting to BananaSplit…" };
+            p.text(body.center(), Align2::CENTER_CENTER, msg, FontId::proportional(18.0), col::DIM);
+            return;
+        };
+
+        let rec_w = (body.width() * 0.2).clamp(240.0, 330.0);
+        let gap_group = 14.0;
+        let gap = 6.0;
+        let mix_w = body.width() - rec_w - gap_group;
+        let cw = (mix_w - 2.0 * gap_group - 8.0 * gap) / 11.0;
+        let top = body.min.y + 18.0;
+        let mut x = body.min.x;
+        let label = |x: f32, t: &str| {
+            p.text(pos2(x, body.min.y + 2.0), Align2::LEFT_TOP, t, FontId::proportional(11.0), col::DIM);
+        };
+        for (i, c) in s.ch.iter().take(STRIPS + BUSES).enumerate() {
+            if i == 0 {
+                label(x, "INPUTS / 1–6");
+            } else if i == STRIPS {
+                x += gap_group - gap;
+                label(x, "VIRTUAL / V1–V3");
+            } else if i == STRIPS + 3 {
+                x += gap_group - gap;
+                label(x, "OUTPUTS / B1–B2");
+            }
+            let r = Rect::from_min_size(pos2(x, top), vec2(cw, body.max.y - top));
+            self.channel(ui, &cx, s, i, c, r);
+            x += cw + gap;
+        }
+        let rx = body.max.x - rec_w;
+        label(rx, "MULTITRACK RECORDER");
+        self.recorder(ui, &cx, s, Rect::from_min_max(pos2(rx, top), body.max));
+    }
+
+    fn header(&mut self, ui: &mut Ui, r: Rect, state: Option<&State>, online: bool) {
+        let p = ui.painter();
+        p.line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, col::EDGE));
+        p.text(
+            pos2(r.min.x + 16.0, r.center().y),
+            Align2::LEFT_CENTER,
+            "BananaSplit.",
+            FontId::proportional(18.0),
+            col::TEXT,
+        );
+        let mut x = r.max.x - 16.0;
+        let font = FontId::proportional(13.0);
+        let mut right = |t: String, c: Color32| {
+            let w = p.text(pos2(x, r.center().y), Align2::RIGHT_CENTER, t, font.clone(), c);
+            x = w.min.x - 18.0;
+            w
+        };
+        if let Some(s) = state {
+            let scene = if s.scene.is_empty() { "—".to_string() } else { s.scene.clone() };
+            right(format!("Scene / {scene}"), col::TEXT);
+            right(
+                format!("VBAN {}", if s.vban.on { "on" } else { "off" }),
+                if s.vban.on { col::YELLOW } else { col::DIM },
+            );
+            right(format!("{} kHz · {:.2} ms", trim_khz(s.sr), s.period), col::DIM);
+        }
+        let (t, c) = if online { ("Engine online", col::GREEN) } else { ("Offline", col::RED) };
+        let w = right(t.into(), col::DIM);
+        p.circle_filled(pos2(w.min.x - 9.0, r.center().y), 4.0, c);
+    }
+
+    fn footer(&mut self, ui: &mut Ui, r: Rect, state: Option<&State>, online: bool, note: Option<&str>) {
+        let p = ui.painter();
+        p.line_segment([r.left_top(), r.right_top()], Stroke::new(1.0, col::EDGE));
+        let font = FontId::proportional(12.0);
+        let left = note.filter(|n| !n.is_empty()).map(str::to_string).or_else(|| state.map(|s| s.status.clone()));
+        if let Some(t) = left {
+            p.text(pos2(r.min.x + 16.0, r.center().y), Align2::LEFT_CENTER, t, font.clone(), col::DIM);
+        }
+        if let (Some(s), true) = (state, online) {
+            let t = format!("Round trip {:.1} ms · DSP {:.0}% · Xruns {} · Cables {}", s.rtt, s.cpu, s.xruns, s.cables);
+            p.text(pos2(r.max.x - 16.0, r.center().y), Align2::RIGHT_CENTER, t, font, col::DIM);
+        }
+    }
+
+    /// One strip or bus card.
+    fn channel(&mut self, ui: &mut Ui, cx: &Ctx, s: &State, ch: usize, c: &Chan, r: Rect) {
+        let strip = ch < STRIPS;
+        let me = ch.wrapping_sub(STRIPS);
+        let accent = if strip {
+            col::GREEN
+        } else if me < 3 {
+            col::BLUE
+        } else {
+            col::YELLOW
+        };
+        let p = ui.painter().clone();
+        let silenced = c.mute || (strip && s.any_solo && !c.solo);
+        p.rect_filled(r, 6.0, col::CARD);
+        p.rect_stroke(
+            r,
+            6.0,
+            Stroke::new(1.0, if strip { col::EDGE } else { accent.gamma_multiply(0.7) }),
+            StrokeKind::Inside,
+        );
+        p.line_segment(
+            [pos2(r.min.x + 6.0, r.min.y + 1.0), pos2(r.max.x - 6.0, r.min.y + 1.0)],
+            Stroke::new(2.0, accent),
+        );
+        let pad = 8.0;
+        let inner = r.shrink(pad);
+        let (x0, x1, w) = (inner.min.x, inner.max.x, inner.width());
+        let mut y = inner.min.y;
+
+        // name and its signal dot
+        let name = if c.name.is_empty() { c.id.clone() } else { c.name.clone() };
+        p.with_clip_rect(Rect::from_min_max(pos2(x0, y), pos2(x1 - 12.0, y + 22.0))).text(
+            pos2(x0, y + 11.0),
+            Align2::LEFT_CENTER,
+            name,
+            FontId::proportional(15.0),
+            col::TEXT,
+        );
+        let live = c.m[0].max(c.m[1]) > -50.0 && !silenced;
+        p.circle_filled(pos2(x1 - 4.0, y + 11.0), 3.5, if live { col::GREEN } else { col::FAINT });
+        y += 26.0;
+
+        // what it is connected to
+        let dev = Rect::from_min_size(pos2(x0, y), vec2(w, 20.0));
+        p.rect_filled(dev, 3.0, col::WELL);
+        p.rect_stroke(dev, 3.0, Stroke::new(1.0, col::EDGE), StrokeKind::Inside);
+        let tag = if strip { "IN" } else { "OUT" };
+        let dev_text = if c.dev.is_empty() { "Not connected".to_string() } else { c.dev.clone() };
+        p.with_clip_rect(dev.shrink(2.0)).text(
+            pos2(dev.min.x + 6.0, dev.center().y),
+            Align2::LEFT_CENTER,
+            format!("{tag}  {dev_text}"),
+            FontId::proportional(11.0),
+            col::DIM,
+        );
+        ui.interact(dev, id(("dev", ch)), Sense::hover()).on_hover_text(&c.conn);
+        y += 26.0;
+
+        // GAIN, DYN, EQ
+        p.text(pos2(x0, y + 9.0), Align2::LEFT_CENTER, "GAIN", FontId::proportional(10.0), col::DIM);
+        let bw = 30.0;
+        let eq_key = format!("eq{ch}");
+        let eq_on = self.flag(cx, &eq_key, c.eq.on);
+        let eq = Rect::from_min_size(pos2(x1 - bw, y), vec2(bw, 18.0));
+        if button(ui, id(("eq", ch)), eq, "EQ", eq_on, col::GREEN).clicked() {
+            self.toggle(cx, &eq_key, eq_on, &[("op", "eq"), ("ch", &ch.to_string())]);
+        }
+        if let Some(d) = &c.dynamics {
+            let dyn_r = Rect::from_min_size(pos2(x1 - 2.0 * bw - 4.0, y), vec2(bw + 4.0, 18.0));
+            button(ui, id(("dyn", ch)), dyn_r, "DYN", d.any(), col::GREEN).on_hover_text(
+                "Gate, compressor, hum remover and noise suppressor: the editor comes in a later version",
+            );
+        }
+        y += 24.0;
+
+        // input gain knob
+        let tk = format!("trim{ch}");
+        let trim = self.held(&tk, c.trim, cx.now);
+        let kr = Rect::from_min_size(pos2(x0, y), vec2(30.0, 30.0));
+        if let Some(v) = knob(ui, id(("trim", ch)), kr, trim, -24.0, 24.0, 0.0, 0.2, accent) {
+            let v = (v * 10.0).round() / 10.0;
+            self.hold(&tk, v, cx.now);
+            cx.sink.send(&tk, &[("op", "trim"), ("ch", &ch.to_string()), ("v", &format!("{v:.1}"))]);
+        }
+        p.text(pos2(x0 + 38.0, y + 15.0), Align2::LEFT_CENTER, fmt_trim(trim), FontId::proportional(12.0), col::TEXT);
+        y += 38.0;
+
+        // bottom part, from the bottom up
+        let mut yb = inner.max.y;
+        let rb = 18.0;
+        if strip {
+            let row = Rect::from_min_max(pos2(x0, yb - rb), pos2(x1, yb));
+            yb -= rb + 2.0;
+            for b in 0..BUSES {
+                let key = format!("route{ch}_{b}");
+                let on = self.flag(cx, &key, (c.routes >> b) & 1 == 1);
+                let cr = cell(row, b, BUSES, 3.0);
+                let tint = if b < 3 { col::BLUE } else { col::PURPLE };
+                if button(ui, id(("route", ch, b)), cr, BUS_IDS[b], on, tint).clicked() {
+                    self.toggle(cx, &key, on, &[("op", "route"), ("ch", &ch.to_string()), ("bus", &b.to_string())]);
+                }
+            }
+            p.text(pos2(x0, yb - 6.0), Align2::LEFT_CENTER, "TO", FontId::proportional(10.0), col::DIM);
+            yb -= 16.0;
+        } else {
+            let mine = reach(s, me);
+            let row2 = Rect::from_min_max(pos2(x0 + 12.0, yb - rb), pos2(x1, yb));
+            let row1 = Rect::from_min_max(pos2(x0 + 12.0, yb - 2.0 * rb - 3.0), pos2(x1, yb - rb - 3.0));
+            yb -= 2.0 * rb + 6.0;
+            let others: Vec<usize> = (0..BUSES).filter(|&b| b != me).collect();
+            let srcs: Vec<(usize, Rect, String)> = (0..STRIPS)
+                .map(|i| (i, cell(row1, i, STRIPS, 2.0), (i + 1).to_string()))
+                .chain(
+                    others
+                        .iter()
+                        .enumerate()
+                        .map(|(k, &b)| (STRIPS + b, cell(row2, k, BUSES - 1, 2.0), BUS_IDS[b].to_string())),
+                )
+                .collect();
+            for (src, cr, txt) in srcs {
+                let key = format!("route{src}_{me}");
+                let direct = self.flag(cx, &key, (c.from >> src) & 1 == 1);
+                let via = (c.via >> src) & 1 == 1;
+                let looped = src >= STRIPS && (mine >> (src - STRIPS)) & 1 == 1;
+                let tint = if src < STRIPS {
+                    col::GREEN
+                } else if src - STRIPS < 3 {
+                    col::BLUE
+                } else {
+                    col::PURPLE
+                };
+                let resp = button(ui, id(("from", ch, src)), cr, &txt, direct, tint);
+                if via && !direct {
+                    p.rect_stroke(cr, 3.0, Stroke::new(1.0, tint), StrokeKind::Inside);
+                }
+                if looped {
+                    p.line_segment([cr.left_bottom(), cr.right_top()], Stroke::new(1.0, col::FAINT));
+                }
+                if resp.clicked() && !looped {
+                    self.toggle(
+                        cx,
+                        &key,
+                        direct,
+                        &[("op", "route"), ("ch", &src.to_string()), ("bus", &me.to_string())],
+                    );
+                }
+            }
+            let lr = Rect::from_min_max(pos2(x0, row1.min.y), pos2(x0 + 10.0, row2.max.y));
+            p.text(lr.center(), Align2::CENTER_CENTER, "F", FontId::proportional(9.0), col::DIM);
+        }
+
+        // MUTE, SOLO
+        let row = Rect::from_min_max(pos2(x0, yb - 24.0), pos2(x1, yb));
+        yb -= 30.0;
+        let mk = format!("mute{ch}");
+        let muted = self.flag(cx, &mk, c.mute);
+        let mr = if strip { cell(row, 0, 2, 6.0) } else { row };
+        if button(ui, id(("mute", ch)), mr, "MUTE", muted, col::MUTE).clicked() {
+            self.toggle(cx, &mk, muted, &[("op", "mute"), ("ch", &ch.to_string())]);
+        }
+        if strip {
+            let sk = format!("solo{ch}");
+            let solo = self.flag(cx, &sk, c.solo);
+            if button(ui, id(("solo", ch)), cell(row, 1, 2, 6.0), "SOLO", solo, col::SOLO).clicked() {
+                self.toggle(cx, &sk, solo, &[("op", "solo"), ("ch", &ch.to_string())]);
+            }
+        }
+
+        // PAN / BALANCE knob, MONO
+        let pk = format!("pan{ch}");
+        let pan = self.held(&pk, c.pan, cx.now);
+        let kr = Rect::from_min_size(pos2(x0, yb - 30.0), vec2(30.0, 30.0));
+        if let Some(v) = knob(ui, id(("pan", ch)), kr, pan, -1.0, 1.0, 0.0, 0.01, accent) {
+            let v = (v * 100.0).round() / 100.0;
+            self.hold(&pk, v, cx.now);
+            cx.sink.send(&pk, &[("op", "pan"), ("ch", &ch.to_string()), ("v", &format!("{v:.2}"))]);
+        }
+        p.text(pos2(x0 + 38.0, yb - 15.0), Align2::LEFT_CENTER, fmt_pan(pan), FontId::proportional(12.0), col::TEXT);
+        yb -= 34.0;
+        p.text(
+            pos2(x0, yb - 9.0),
+            Align2::LEFT_CENTER,
+            if strip { "PAN" } else { "BALANCE" },
+            FontId::proportional(10.0),
+            col::DIM,
+        );
+        let mono_k = format!("mono{ch}");
+        let mono = self.flag(cx, &mono_k, c.mono);
+        let mono_r = Rect::from_min_size(pos2(x1 - 44.0, yb - 18.0), vec2(44.0, 18.0));
+        if button(ui, id(("mono", ch)), mono_r, "MONO", mono, col::GREEN).clicked() {
+            self.toggle(cx, &mono_k, mono, &[("op", "mono"), ("ch", &ch.to_string())]);
+        }
+        yb -= 26.0;
+
+        // peak and fader value
+        let lvl = if silenced { c.mi } else { c.m };
+        let pk_db = self.peak(ch, lvl[0].max(lvl[1]), cx.now);
+        let gk = format!("gain{ch}");
+        let gain = self.held(&gk, c.gain, cx.now);
+        p.text(pos2(x0, yb - 26.0), Align2::LEFT_TOP, "PK", FontId::proportional(9.0), col::FAINT);
+        let pk_txt = if pk_db <= -59.9 { "-∞".to_string() } else { format!("{pk_db:.1}") };
+        p.text(pos2(x0, yb - 14.0), Align2::LEFT_TOP, pk_txt, FontId::proportional(11.0), col::DIM);
+        let vbox = Rect::from_min_size(pos2(x1 - 54.0, yb - 22.0), vec2(54.0, 20.0));
+        p.rect_filled(vbox, 3.0, col::WELL);
+        p.rect_stroke(vbox, 3.0, Stroke::new(1.0, col::EDGE), StrokeKind::Inside);
+        p.text(vbox.center(), Align2::CENTER_CENTER, fmt_gain(gain), FontId::monospace(12.0), col::TEXT);
+        yb -= 28.0;
+
+        // meter and fader
+        let area = Rect::from_min_max(pos2(x0, y + 6.0), pos2(x1, yb - 6.0));
+        if area.height() > 40.0 {
+            let mw = (w * 0.22).clamp(12.0, 22.0);
+            let meter = Rect::from_min_size(area.min, vec2(mw, area.height()));
+            draw_meter(&p, meter, lvl, silenced);
+            let fader = Rect::from_min_max(pos2(meter.max.x + 6.0, area.min.y), pos2(x1, area.max.y));
+            draw_scale(&p, fader);
+            if let Some(v) = fader_ctl(ui, id(("gain", ch)), fader, gain) {
+                self.hold(&gk, v, cx.now);
+                cx.sink.send(&gk, &[("op", "gain"), ("ch", &ch.to_string()), ("v", &format!("{v:.1}"))]);
+            }
+            if !strip {
+                let off = c.limit >= 11.95;
+                let t = if off { "LIM\noff".to_string() } else { format!("LIM\n{:.1}", c.limit) };
+                let ly = area.min.y + area.height() * db_to_frac(c.limit.min(12.0)) - 14.0;
+                let lr = Rect::from_min_size(pos2(meter.min.x - 1.0, ly.max(area.min.y)), vec2(mw + 10.0, 28.0));
+                let tint = if off { col::FAINT } else { col::AMBER };
+                let limiting = !off && c.lim_gr > 0.5;
+                p.rect_filled(lr, 3.0, if limiting { col::AMBER.gamma_multiply(0.35) } else { col::WELL });
+                p.rect_stroke(lr, 3.0, Stroke::new(1.0, tint), StrokeKind::Inside);
+                p.text(lr.center(), Align2::CENTER_CENTER, t, FontId::proportional(9.0), tint);
+            }
+        }
+        if silenced && strip && s.any_solo && !c.solo {
+            p.rect_filled(r, 6.0, Color32::from_black_alpha(90));
+        }
+    }
+
+    fn recorder(&mut self, ui: &mut Ui, cx: &Ctx, s: &State, r: Rect) {
+        let p = ui.painter().clone();
+        p.rect_filled(r, 6.0, col::CARD);
+        p.rect_stroke(r, 6.0, Stroke::new(1.0, col::EDGE), StrokeKind::Inside);
+        let inner = r.shrink(14.0);
+        let (x0, x1, w) = (inner.min.x, inner.max.x, inner.width());
+        let mut y = inner.min.y;
+        let rec_on = s.rec.on;
+        let playing = s.player.state == "playing";
+        let secs = if rec_on { s.rec.secs } else { s.player.pos };
+        p.text(pos2(x0, y), Align2::LEFT_TOP, fmt_clock(secs), FontId::monospace(28.0), col::TEXT);
+        let (st, sc) = if rec_on {
+            ("RECORDING", col::RED)
+        } else if playing {
+            ("PLAYING", col::GREEN)
+        } else if s.player.state == "paused" {
+            ("PAUSED", col::AMBER)
+        } else {
+            ("IDLE", col::FAINT)
+        };
+        let sr = p.text(pos2(x1, y + 14.0), Align2::RIGHT_CENTER, st, FontId::proportional(11.0), sc);
+        p.circle_filled(pos2(sr.min.x - 8.0, sr.center().y), 3.5, sc);
+        y += 40.0;
+        let fmt = match s.rec.format.as_str() {
+            "mp3" => format!("MP3 {} KBPS", s.rec.kbps),
+            "wav16" => "WAV 16-BIT".into(),
+            "wav24" => "WAV 24-BIT".into(),
+            "wav32f" => "WAV 32-BIT FLOAT".into(),
+            f => f.to_uppercase(),
+        };
+        p.text(
+            pos2(x0, y),
+            Align2::LEFT_TOP,
+            format!("{} kHz · {fmt}", trim_khz(s.sr)),
+            FontId::proportional(11.0),
+            col::DIM,
+        );
+        y += 24.0;
+
+        // transport
+        let row = Rect::from_min_size(pos2(x0, y), vec2(w, 34.0));
+        let play_txt = if playing { "PAUSE" } else { "PLAY" };
+        if button(ui, id("play"), cell(row, 0, 3, 6.0), play_txt, playing, col::GREEN).clicked() {
+            cx.sink.send("play", &[("op", if playing { "pause" } else { "play" })]);
+        }
+        if button(ui, id("rec"), cell(row, 1, 3, 6.0), "REC", rec_on, col::RED).clicked() {
+            cx.sink.send("rec", &[("op", "rec"), ("v", if rec_on { "0" } else { "1" })]);
+        }
+        if button(ui, id("stop"), cell(row, 2, 3, 6.0), "STOP", false, col::TEXT).clicked() {
+            if rec_on {
+                cx.sink.send("rec", &[("op", "rec"), ("v", "0")]);
+            } else {
+                cx.sink.send("stop", &[("op", "stop")]);
+            }
+        }
+        y += 46.0;
+
+        // play back on
+        p.text(pos2(x0, y + 9.0), Align2::LEFT_CENTER, "PLAY BACK ON", FontId::proportional(10.0), col::DIM);
+        let row = Rect::from_min_max(pos2(x1 - 5.0 * 30.0, y), pos2(x1, y + 18.0));
+        for b in 0..BUSES {
+            let key = format!("playto{b}");
+            let on = self.flag(cx, &key, (s.play_to >> b) & 1 == 1);
+            if button(ui, id(("playto", b)), cell(row, b, BUSES, 3.0), BUS_IDS[b], on, col::BLUE).clicked() {
+                self.toggle(cx, &key, on, &[("op", "playto"), ("bus", &b.to_string())]);
+            }
+        }
+        y += 30.0;
+
+        // armed tracks
+        p.text(pos2(x0, y + 9.0), Align2::LEFT_CENTER, "ARMED TRACKS", FontId::proportional(10.0), col::DIM);
+        let mode = Rect::from_min_max(pos2(x1 - 90.0, y), pos2(x1, y + 18.0));
+        for (k, m) in ["mix", "multi"].iter().enumerate() {
+            let on = s.rec.mode == *m;
+            let t = if k == 0 { "Mix" } else { "Multi" };
+            if button(ui, id(("mode", k)), cell(mode, k, 2, 2.0), t, on, col::PURPLE).clicked() && !on {
+                cx.sink.send("recmode", &[("op", "recset"), ("mode", m)]);
+            }
+        }
+        y += 26.0;
+        let rows = (STRIPS + BUSES).div_ceil(3);
+        for i in 0..STRIPS + BUSES {
+            let c = &s.ch[i];
+            let (rw, cl) = (i / 3, i % 3);
+            let cr = cell(Rect::from_min_size(pos2(x0, y + rw as f32 * 26.0), vec2(w, 22.0)), cl, 3, 4.0);
+            let key = format!("link{i}");
+            let on = self.flag(cx, &key, c.link);
+            let name = if c.name.is_empty() { c.id.clone() } else { c.name.clone() };
+            if track(ui, id(("link", i)), cr, &c.id, &name, on).clicked() {
+                self.toggle(cx, &key, on, &[("op", "link"), ("ch", &i.to_string())]);
+            }
+        }
+        y += rows as f32 * 26.0 + 10.0;
+
+        // format
+        p.text(pos2(x0, y + 9.0), Align2::LEFT_CENTER, "FORMAT", FontId::proportional(10.0), col::DIM);
+        y += 22.0;
+        let row = Rect::from_min_size(pos2(x0, y), vec2(w, 20.0));
+        for (k, (f, t)) in
+            [("mp3", "MP3"), ("wav16", "16-bit"), ("wav24", "24-bit"), ("wav32f", "32f")].iter().enumerate()
+        {
+            let on = s.rec.format == *f;
+            if button(ui, id(("fmt", k)), cell(row, k, 4, 3.0), t, on, col::PURPLE).clicked() && !on {
+                cx.sink.send("recfmt", &[("op", "recset"), ("format", f)]);
+            }
+        }
+        y += 30.0;
+
+        // folder
+        let fr = Rect::from_min_max(pos2(x0, y), pos2(x1 - 58.0, y + 22.0));
+        p.rect_filled(fr, 3.0, col::WELL);
+        p.rect_stroke(fr, 3.0, Stroke::new(1.0, col::EDGE), StrokeKind::Inside);
+        p.with_clip_rect(fr.shrink(2.0)).text(
+            pos2(fr.min.x + 6.0, fr.center().y),
+            Align2::LEFT_CENTER,
+            &s.rec.folder,
+            FontId::proportional(11.0),
+            col::TEXT,
+        );
+        let or = Rect::from_min_max(pos2(x1 - 52.0, y), pos2(x1, y + 22.0));
+        if button(ui, id("open"), or, "OPEN", false, col::TEXT).clicked() {
+            cx.sink.send("openfolder", &[("op", "openfolder")]);
+        }
+        y += 32.0;
+
+        // disk
+        if let Some(d) = s.disk.as_ref().filter(|d| d.total > 0) {
+            let pct = d.free as f64 / d.total as f64;
+            let t = format!("DISK {} / {:.0}% FREE", fmt_bytes(d.total), pct * 100.0);
+            p.text(
+                pos2(x0, y),
+                Align2::LEFT_TOP,
+                t,
+                FontId::proportional(10.0),
+                if d.low { col::RED } else { col::DIM },
+            );
+            let bar = Rect::from_min_size(pos2(x0, y + 16.0), vec2(w, 4.0));
+            p.rect_filled(bar, 2.0, col::WELL);
+            let used = Rect::from_min_size(bar.min, vec2(w * (1.0 - pct as f32), 4.0));
+            p.rect_filled(used, 2.0, if d.low { col::RED } else { col::BLUE });
+            y += 28.0;
+        }
+        if let Some(e) = &s.rec.error {
+            p.with_clip_rect(inner).text(pos2(x0, y), Align2::LEFT_TOP, e, FontId::proportional(11.0), col::RED);
+        }
+    }
+}
+
+/// A widget's id: the same every frame for the same `k`.
+fn id(k: impl std::hash::Hash + std::fmt::Debug) -> Id {
+    Id::NULL.with(k)
+}
+
+/// The `i`th of `n` equal cells across `r`, with `gap` between them.
+fn cell(r: Rect, i: usize, n: usize, gap: f32) -> Rect {
+    let w = (r.width() - gap * (n as f32 - 1.0)) / n as f32;
+    Rect::from_min_size(pos2(r.min.x + i as f32 * (w + gap), r.min.y), vec2(w, r.height()))
+}
+
+/// A push button: lit in `tint` when `on`.
+fn button(ui: &mut Ui, id: Id, r: Rect, text: &str, on: bool, tint: Color32) -> Response {
+    let resp = ui.interact(r, id, Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, text));
+    let p = ui.painter();
+    let fill = if on {
+        tint
+    } else if resp.hovered() {
+        col::BTN.gamma_multiply(1.4)
+    } else {
+        col::BTN
+    };
+    p.rect_filled(r, 3.0, fill);
+    let tc = if on { Color32::from_rgb(0x10, 0x12, 0x14) } else { col::TEXT };
+    let size = if r.height() < 20.0 { 10.0 } else { 12.0 };
+    p.with_clip_rect(r).text(r.center(), Align2::CENTER_CENTER, text, FontId::proportional(size), tc);
+    resp
+}
+
+/// An armed-track cell of the recorder: a dot (red when armed), id, name.
+fn track(ui: &mut Ui, id: Id, r: Rect, ch_id: &str, name: &str, on: bool) -> Response {
+    let resp = ui.interact(r, id, Sense::click());
+    let p = ui.painter();
+    p.rect_filled(r, 3.0, if resp.hovered() { col::BTN } else { col::WELL });
+    p.circle_filled(pos2(r.min.x + 9.0, r.center().y), 3.0, if on { col::RED } else { col::FAINT });
+    let t = format!("{ch_id}  {name}");
+    p.with_clip_rect(r.shrink(1.0)).text(
+        pos2(r.min.x + 18.0, r.center().y),
+        Align2::LEFT_CENTER,
+        t,
+        FontId::proportional(11.0),
+        if on { col::TEXT } else { col::DIM },
+    );
+    resp
+}
+
+/// A knob: drag up or down by `per_px` a pixel, double-click for `home`.
+/// Returns the new value while it is changed.
+#[allow(clippy::too_many_arguments)]
+fn knob(ui: &mut Ui, id: Id, r: Rect, v: f64, lo: f64, hi: f64, home: f64, per_px: f64, tint: Color32) -> Option<f64> {
+    let resp = ui.interact(r, id, Sense::click_and_drag());
+    let mut out = None;
+    if resp.double_clicked() {
+        out = Some(home);
+    } else if resp.dragged() {
+        let d = -f64::from(resp.drag_delta().y) + f64::from(resp.drag_delta().x);
+        if d != 0.0 {
+            out = Some((v + d * per_px).clamp(lo, hi));
+        }
+    }
+    let shown = out.unwrap_or(v);
+    let p = ui.painter();
+    let c = r.center();
+    let rad = r.width().min(r.height()) / 2.0 - 1.0;
+    p.circle_filled(c, rad, col::BTN);
+    p.circle_stroke(c, rad, Stroke::new(1.5, col::EDGE));
+    // -135° (lo) to +135° (hi), 0 straight up
+    let t = ((shown - lo) / (hi - lo)) as f32;
+    let a = (-135.0 + 270.0 * t).to_radians();
+    let dir = vec2(a.sin(), -a.cos());
+    p.line_segment([c + dir * (rad * 0.25), c + dir * (rad - 2.0)], Stroke::new(2.5, tint));
+    out
+}
+
+/// The fader's grooves and its dB marks.
+fn draw_scale(p: &egui::Painter, r: Rect) {
+    let gx = r.max.x - 14.0;
+    p.rect_filled(Rect::from_min_max(pos2(gx - 2.0, r.min.y), pos2(gx + 2.0, r.max.y)), 2.0, col::WELL);
+    for db in [12.0, 0.0, -12.0, -24.0, -36.0] {
+        let y = r.min.y + r.height() * db_to_frac(db);
+        let t = if db > 0.0 { format!("+{db:.0}") } else { format!("{db:.0}") };
+        p.text(pos2(r.min.x, y), Align2::LEFT_CENTER, t, FontId::proportional(9.0), col::FAINT);
+        let w = if db == 0.0 { 12.0 } else { 6.0 };
+        p.line_segment(
+            [pos2(gx - w, y), pos2(gx + w, y)],
+            Stroke::new(1.0, if db == 0.0 { col::DIM } else { col::EDGE }),
+        );
+    }
+}
+
+/// The fader's cap: drag it (or click on the groove) to set the gain,
+/// double-click for 0 dB. Returns the new value while it is changed.
+fn fader_ctl(ui: &mut Ui, id: Id, r: Rect, gain: f64) -> Option<f64> {
+    let resp = ui.interact(r, id, Sense::click_and_drag());
+    let mut out = None;
+    if resp.double_clicked() {
+        out = Some(0.0);
+    } else if (resp.dragged() || resp.clicked())
+        && let Some(pos) = resp.interact_pointer_pos()
+    {
+        let v = frac_to_db((pos.y - r.min.y) / r.height());
+        if (v - gain).abs() >= 0.05 {
+            out = Some(v);
+        }
+    }
+    let shown = out.unwrap_or(gain);
+    let gx = r.max.x - 14.0;
+    let y = r.min.y + r.height() * db_to_frac(shown);
+    let cap = Rect::from_center_size(pos2(gx, y), vec2(30.0, 14.0));
+    let p = ui.painter();
+    p.rect_filled(cap, 3.0, Color32::from_rgb(0xd8, 0xdb, 0xe0));
+    p.line_segment(
+        [pos2(cap.min.x + 3.0, y), pos2(cap.max.x - 3.0, y)],
+        Stroke::new(1.0, Color32::from_rgb(0x50, 0x55, 0x60)),
+    );
+    out
+}
+
+/// A stereo meter of segments: green, amber from -12 dB, red from -3 dB.
+fn draw_meter(p: &egui::Painter, r: Rect, lvl: [f64; 2], silenced: bool) {
+    p.rect_filled(r, 2.0, col::WELL);
+    let n = ((r.height() / 6.0) as usize).max(4);
+    let seg_h = r.height() / n as f32;
+    let half = (r.width() - 3.0) / 2.0;
+    for (k, db) in lvl.iter().enumerate() {
+        let x = r.min.x + 1.0 + k as f32 * (half + 1.0);
+        let lit_from = r.min.y + r.height() * db_to_frac(*db);
+        for i in 0..n {
+            let y0 = r.min.y + i as f32 * seg_h;
+            let seg = Rect::from_min_size(Pos2::new(x, y0 + 1.0), Vec2::new(half, seg_h - 2.0));
+            let mid_db = frac_to_db((i as f32 + 0.5) / n as f32);
+            let base = if mid_db >= -3.0 {
+                col::RED
+            } else if mid_db >= -12.0 {
+                col::AMBER
+            } else {
+                col::GREEN
+            };
+            let lit = y0 + seg_h * 0.5 >= lit_from && *db > -59.9;
+            let c = match (lit, silenced) {
+                (true, false) => base,
+                (true, true) => col::DIM.gamma_multiply(0.6),
+                (false, _) => base.gamma_multiply(0.08),
+            };
+            p.rect_filled(seg, CornerRadius::same(1), c);
+        }
+    }
+}
+
+fn trim_khz(sr: u32) -> String {
+    let k = f64::from(sr) / 1000.0;
+    if k.fract() == 0.0 { format!("{k:.0}") } else { format!("{k:.1}") }
+}
+
+/// `00:20:04.30`.
+pub fn fmt_clock(secs: f64) -> String {
+    let cs = (secs.max(0.0) * 100.0).round() as u64;
+    format!("{:02}:{:02}:{:02}.{:02}", cs / 360_000, cs / 6000 % 60, cs / 100 % 60, cs % 100)
+}
+
+fn fmt_bytes(b: u64) -> String {
+    let gb = b as f64 / 1e9;
+    if gb >= 1000.0 { format!("{:.1} TB", gb / 1000.0) } else { format!("{gb:.0} GB") }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_scale_goes_both_ways() {
+        assert_eq!(db_to_frac(12.0), 0.0);
+        assert_eq!(db_to_frac(-60.0), 1.0);
+        assert_eq!(db_to_frac(-80.0), 1.0);
+        assert!((db_to_frac(0.0) - 0.2).abs() < 1e-6);
+        for db in [-60.0, -42.5, -12.0, -3.4, 0.0, 6.2, 12.0] {
+            assert_eq!(frac_to_db(db_to_frac(db)), db, "{db}");
+        }
+    }
+
+    #[test]
+    fn values_read_as_on_the_page() {
+        assert_eq!(fmt_trim(0.2), "0 dB");
+        assert_eq!(fmt_trim(6.0), "+06 dB");
+        assert_eq!(fmt_trim(-12.0), "-12 dB");
+        assert_eq!(fmt_gain(0.0), "00.0");
+        assert_eq!(fmt_gain(-3.0), "-03.0");
+        assert_eq!(fmt_gain(-12.0), "-12.0");
+        assert_eq!(fmt_gain(6.5), "+06.5");
+        assert_eq!(fmt_pan(0.0), "C");
+        assert_eq!(fmt_pan(-0.25), "L25");
+        assert_eq!(fmt_pan(1.0), "R100");
+        assert_eq!(fmt_clock(1204.3), "00:20:04.30");
+    }
+
+    #[test]
+    fn a_bus_reaches_what_its_sends_reach() {
+        let mut s = State { ch: vec![Chan::default(); STRIPS + BUSES], ..Default::default() };
+        s.ch[STRIPS].routes = 0b01000; // V1 → B1
+        s.ch[STRIPS + 3].routes = 0b10000; // B1 → B2
+        assert_eq!(reach(&s, 0), 0b11000, "V1 reaches B1 and, through it, B2");
+        assert_eq!(reach(&s, 3), 0b10000);
+        assert_eq!(reach(&s, 4), 0);
+    }
+}

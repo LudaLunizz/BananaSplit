@@ -1,0 +1,298 @@
+//! Talking to the app's own server on 127.0.0.1, as the page does: the state
+//! comes in on `GET /api/events` (server-sent events), a change goes out as
+//! `POST /api/cmd` (a form). The rules the server checks (docs/api.md, "What
+//! it checks") are met here: the right `Host`, `X-BananaSplit: 1` on a POST,
+//! and the token in `X-BananaSplit-Token`.
+//!
+//! Plain HTTP/1.1 on a `TcpStream`: two requests, one stream, no library.
+
+use crate::state::State;
+use std::collections::VecDeque;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+/// Where the server is and the key to its protected operations.
+#[derive(Clone, Debug)]
+pub struct Conn {
+    /// The server's port on 127.0.0.1.
+    pub port: u16,
+    /// The token (64 hex digits), or empty (protected operations refused).
+    pub token: String,
+}
+
+/// What the background threads have to tell the window.
+#[derive(Default)]
+pub struct Shared {
+    /// The newest state, once one came.
+    pub state: Option<State>,
+    /// The event stream is connected.
+    pub online: bool,
+    /// The last answer to a command, or the last error (shown in the footer).
+    pub note: Option<String>,
+}
+
+/// A command waiting to go out: `key` says which value it sets, so that a
+/// fader moved 50 times before the first answer sends only its last place.
+struct Pending {
+    key: String,
+    body: String,
+}
+
+/// The connection to the mixer: the state and a way to send commands.
+pub struct Link {
+    /// What the threads found.
+    pub shared: Arc<Mutex<Shared>>,
+    tx: Sender<Pending>,
+}
+
+impl Link {
+    /// Start the two threads. `wake` is called when something new came (the
+    /// window asks for a repaint).
+    pub fn start(conn: Conn, wake: impl Fn() + Send + Sync + 'static) -> Link {
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let wake = Arc::new(wake);
+        let (tx, rx) = channel();
+        {
+            let (conn, shared, wake) = (conn.clone(), shared.clone(), wake.clone());
+            std::thread::Builder::new()
+                .name("ui-events".into())
+                .spawn(move || events(conn, shared, move || wake()))
+                .expect("thread");
+        }
+        {
+            let (shared, wake) = (shared.clone(), wake.clone());
+            std::thread::Builder::new()
+                .name("ui-cmd".into())
+                .spawn(move || sender(conn, rx, shared, move || wake()))
+                .expect("thread");
+        }
+        Link { shared, tx }
+    }
+
+    /// Send `op` with its fields. A later command for the same `key` before
+    /// this one has gone replaces it.
+    pub fn send(&self, key: &str, fields: &[(&str, &str)]) {
+        let body = form(fields);
+        let _ = self.tx.send(Pending { key: key.to_string(), body });
+    }
+}
+
+/// `a=1&b=x%20y`: a form body.
+pub fn form(fields: &[(&str, &str)]) -> String {
+    let mut out = String::new();
+    for (i, (k, v)) in fields.iter().enumerate() {
+        if i > 0 {
+            out.push('&');
+        }
+        enc(&mut out, k);
+        out.push('=');
+        enc(&mut out, v);
+    }
+    out
+}
+
+fn enc(out: &mut String, s: &str) {
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+}
+
+fn addr(port: u16) -> SocketAddr {
+    SocketAddr::from((Ipv4Addr::LOCALHOST, port))
+}
+
+fn lock(m: &Mutex<Shared>) -> std::sync::MutexGuard<'_, Shared> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Read the event stream for as long as the program runs; connect again a
+/// second after it ends.
+fn events(conn: Conn, shared: Arc<Mutex<Shared>>, wake: impl Fn()) {
+    loop {
+        let r = read_events(&conn, &mut |json| {
+            match State::parse(json) {
+                Ok(s) => {
+                    let mut g = lock(&shared);
+                    g.state = Some(s);
+                    g.online = true;
+                }
+                Err(e) => lock(&shared).note = Some(e),
+            }
+            wake();
+        });
+        {
+            let mut g = lock(&shared);
+            g.online = false;
+            if let Err(e) = r {
+                g.note = Some(e);
+            }
+        }
+        wake();
+        std::thread::sleep(Duration::from_secs(1));
+    }
+}
+
+/// One connection to `/api/events`: every `data:` event goes to `on_data`.
+fn read_events(conn: &Conn, on_data: &mut dyn FnMut(&str)) -> Result<(), String> {
+    let mut s = TcpStream::connect_timeout(&addr(conn.port), Duration::from_secs(2))
+        .map_err(|e| format!("cannot reach BananaSplit on port {}: {e}", conn.port))?;
+    // The server sends a ping every second; three missed means it is gone.
+    s.set_read_timeout(Some(Duration::from_secs(3))).ok();
+    let req = format!("GET /api/events HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAccept: text/event-stream\r\n\r\n", conn.port);
+    s.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
+    let mut r = BufReader::new(s);
+    let status = head(&mut r)?;
+    if status != 200 {
+        return Err(format!("the state stream answered {status}"));
+    }
+    let mut data = String::new();
+    let mut line = String::new();
+    loop {
+        line.clear();
+        if r.read_line(&mut line).map_err(|e| e.to_string())? == 0 {
+            return Ok(()); // closed: the mixer quit
+        }
+        let l = line.trim_end_matches(['\r', '\n']);
+        if l.is_empty() {
+            if !data.is_empty() {
+                on_data(&data);
+                data.clear();
+            }
+        } else if let Some(d) = l.strip_prefix("data:") {
+            if !data.is_empty() {
+                data.push('\n');
+            }
+            data.push_str(d.strip_prefix(' ').unwrap_or(d));
+        }
+        // `retry:`, `: ping` and anything else: nothing to do.
+    }
+}
+
+/// Read the status line and the headers; returns the status code.
+fn head(r: &mut impl BufRead) -> Result<u16, String> {
+    let mut line = String::new();
+    r.read_line(&mut line).map_err(|e| e.to_string())?;
+    let code = line.split_whitespace().nth(1).and_then(|c| c.parse().ok()).ok_or("not an HTTP answer")?;
+    loop {
+        line.clear();
+        if r.read_line(&mut line).map_err(|e| e.to_string())? == 0 || line.trim().is_empty() {
+            return Ok(code);
+        }
+    }
+}
+
+/// Send the commands one after another, in order; of several waiting for
+/// the same value only the last goes.
+fn sender(conn: Conn, rx: Receiver<Pending>, shared: Arc<Mutex<Shared>>, wake: impl Fn()) {
+    let mut queue: VecDeque<Pending> = VecDeque::new();
+    while let Ok(first) = rx.recv() {
+        queue.push_back(first);
+        while let Ok(more) = rx.try_recv() {
+            queue.push_back(more);
+        }
+        while let Some(p) = queue.pop_front() {
+            if queue.iter().any(|q| q.key == p.key) {
+                continue; // a newer one for the same value follows
+            }
+            let answer = post(&conn, "/api/cmd", &p.body);
+            lock(&shared).note = Some(match answer {
+                Ok(t) => t,
+                Err(e) => e,
+            });
+            wake();
+            while let Ok(more) = rx.try_recv() {
+                queue.push_back(more);
+            }
+        }
+    }
+}
+
+/// `POST path` with a form body; the answer's text, or the refusal.
+pub fn post(conn: &Conn, path: &str, body: &str) -> Result<String, String> {
+    let mut s = TcpStream::connect_timeout(&addr(conn.port), Duration::from_secs(2)).map_err(|e| e.to_string())?;
+    s.set_read_timeout(Some(Duration::from_secs(10))).ok();
+    let mut req = format!(
+        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nX-BananaSplit: 1\r\n\
+         Content-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\nConnection: close\r\n",
+        conn.port,
+        body.len()
+    );
+    if !conn.token.is_empty() {
+        req.push_str(&format!("X-BananaSplit-Token: {}\r\n", conn.token));
+    }
+    req.push_str("\r\n");
+    req.push_str(body);
+    s.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
+    let mut r = BufReader::new(s);
+    let code = head(&mut r)?;
+    let mut text = String::new();
+    r.read_to_string(&mut text).map_err(|e| e.to_string())?;
+    let text = text.trim().to_string();
+    if code == 200 { Ok(text) } else { Err(text) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+
+    #[test]
+    fn a_form_is_encoded() {
+        assert_eq!(form(&[("op", "gain"), ("ch", "2"), ("v", "-3.5")]), "op=gain&ch=2&v=-3.5");
+        assert_eq!(form(&[("name", "Mic & Co")]), "name=Mic%20%26%20Co");
+    }
+
+    /// A stand-in server: two events, split the way a stream may split them.
+    #[test]
+    fn events_are_read_from_the_stream() {
+        let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = l.local_addr().unwrap().port();
+        let srv = std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let mut buf = [0u8; 1024];
+            let n = s.read(&mut buf).unwrap();
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\nretry: 1000\n\n").unwrap();
+            s.write_all(b"data: {\"client\":\"a\"}\n\n: ping\n\ndata: {\"cli").unwrap();
+            s.write_all(b"ent\":\"b\",\"sr\":48000}\n\n").unwrap();
+            req
+        });
+        let mut got = Vec::new();
+        let conn = Conn { port, token: String::new() };
+        read_events(&conn, &mut |d| got.push(State::parse(d).unwrap())).unwrap();
+        let req = srv.join().unwrap();
+        assert!(req.starts_with("GET /api/events ") && req.contains(&format!("Host: 127.0.0.1:{port}")));
+        assert_eq!(got.len(), 2);
+        assert_eq!((got[0].client.as_str(), got[1].client.as_str(), got[1].sr), ("a", "b", 48000));
+    }
+
+    #[test]
+    fn a_command_carries_the_headers_and_its_answer_comes_back() {
+        let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = l.local_addr().unwrap().port();
+        let srv = std::thread::spawn(move || {
+            let mut got = Vec::new();
+            for answer in ["HTTP/1.1 200 OK\r\n\r\n-3.5 dB", "HTTP/1.1 400 Bad Request\r\n\r\nch is missing"] {
+                let (mut s, _) = l.accept().unwrap();
+                let mut buf = [0u8; 2048];
+                let n = s.read(&mut buf).unwrap();
+                got.push(String::from_utf8_lossy(&buf[..n]).to_string());
+                s.write_all(answer.as_bytes()).unwrap();
+            }
+            got
+        });
+        let conn = Conn { port, token: "ab".repeat(32) };
+        assert_eq!(post(&conn, "/api/cmd", "op=gain&ch=1&v=-3.5"), Ok("-3.5 dB".into()));
+        assert_eq!(post(&conn, "/api/cmd", "op=gain"), Err("ch is missing".into()));
+        let reqs = srv.join().unwrap();
+        assert!(reqs[0].contains("X-BananaSplit: 1\r\n"));
+        assert!(reqs[0].contains(&format!("X-BananaSplit-Token: {}\r\n", "ab".repeat(32))));
+        assert!(reqs[0].ends_with("\r\n\r\nop=gain&ch=1&v=-3.5"));
+    }
+}

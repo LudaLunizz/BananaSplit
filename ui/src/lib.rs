@@ -1,0 +1,64 @@
+//! BananaSplit's native window (#TBD): the mixer drawn with egui instead of
+//! the HTML page in a web view.
+//!
+//! It is a client of the app's own server on 127.0.0.1, like the page: the
+//! state comes from `GET /api/events`, every change is a `POST /api/cmd`
+//! (docs/api.md). So the mixer, its API, the touch deck and MIDI stay as they
+//! are; only what draws the window changes.
+//!
+//! * [`state`]: the state JSON, typed.
+//! * [`net`]: the two connections (events in, commands out).
+//! * [`view`]: the drawing, testable without a window (`tests/shots.rs`).
+
+pub mod net;
+pub mod state;
+pub mod view;
+
+use eframe::egui;
+use net::{Conn, Link};
+
+/// The window's app: the connection and the view's memory.
+pub struct App {
+    link: Link,
+    mixer: view::Mixer,
+}
+
+impl Sink for Link {
+    fn send(&self, key: &str, fields: &[(&str, &str)]) {
+        Link::send(self, key, fields);
+    }
+}
+
+pub use view::Sink;
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let (state, online, note) = {
+            let g = self.link.shared.lock().unwrap_or_else(|e| e.into_inner());
+            (g.state.clone(), g.online, g.note.clone())
+        };
+        self.mixer.show(ui, state.as_ref(), online, note.as_deref(), &self.link);
+    }
+}
+
+/// Open the window and run it until it is closed. `title` is the window's
+/// title; the mixer is reached through `conn`.
+pub fn run(conn: Conn, title: &str) -> Result<(), String> {
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title(title)
+            .with_inner_size([1600.0, 900.0])
+            .with_min_inner_size([1100.0, 700.0]),
+        ..Default::default()
+    };
+    eframe::run_native(
+        title,
+        options,
+        Box::new(move |cc| {
+            let ctx = cc.egui_ctx.clone();
+            let link = Link::start(conn, move || ctx.request_repaint());
+            Ok(Box::new(App { link, mixer: view::Mixer::default() }))
+        }),
+    )
+    .map_err(|e| format!("could not open the window: {e}"))
+}
