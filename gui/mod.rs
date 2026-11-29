@@ -2627,6 +2627,13 @@ mod tests {
         assert!(cmd("op=midibind&src=note:1:1&target=/strips/1/gain_db").unwrap_err().contains("is a button"));
         assert!(cmd("op=midibind&src=cc:1:7&target=/nope").is_err());
 
+        // The feedback pass sends the fader's own position (102) to the controller within 30 ms of the
+        // bind, and a message equal to it that comes back inside the echo window is dropped as our own
+        // echo. Playing 102 at once raced with that pass: it won only when the test thread was not
+        // stalled (a macOS runner failed on main, "the fader picks up"). So let the feedback go out first
+        // and the window close, then play.
+        wait("the fader's position is sent", &|| dev.0.lock().unwrap().sent.contains(&vec![0xb0, 7, 102]));
+        std::thread::sleep(Duration::from_millis(ECHO_WAIT));
         // an absolute fader at the value picks it up and moves it (0 dB = 0.8 of the travel = 102)
         dev.play(&[0xb0, 7, 102]);
         wait("the fader picks up", &|| {
