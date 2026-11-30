@@ -815,6 +815,7 @@ impl Config {
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         let mut cfg = Config::default();
         let mut sec = Section::None;
+        let mut legacy_bus = false; // the bus section is headed by its 2.8.24 ID ([bus.A1])
         // A `connect` list from the file replaces the default list the first
         // time it is seen in a section, then appends.
         let mut strip_seen = [false; NUM_STRIPS];
@@ -853,7 +854,10 @@ impl Config {
                     }
                 } else if let Some(id) = h.strip_prefix("bus.") {
                     match bus_index(id) {
-                        Some(i) => Section::Bus(i),
+                        Some(i) => {
+                            legacy_bus = i < 3 && id.eq_ignore_ascii_case(crate::engine::LEGACY_BUS_IDS[i]);
+                            Section::Bus(i)
+                        }
                         None => return Err(err(format!("unknown section [{h}] (buses are bus.V1..bus.B2)"))),
                     }
                 } else {
@@ -930,8 +934,10 @@ impl Config {
                     let b = &mut cfg.buses[i];
                     match k {
                         // A bus still named by its old ID (2.8.24 named A3 "A3"
-                        // by default) takes the new one; real names stay.
-                        "name" if v.eq_ignore_ascii_case(crate::engine::LEGACY_BUS_IDS[i]) && i < 3 => {
+                        // by default) takes the new one; real names stay. Only
+                        // in a 2.8.24 file ([bus.A3]): a bus named "A1" since
+                        // ([bus.V1]) keeps the name it was given.
+                        "name" if legacy_bus && v.eq_ignore_ascii_case(crate::engine::LEGACY_BUS_IDS[i]) => {
                             b.name = BUS_IDS[i].into()
                         }
                         "name" => b.name = v.into(),
@@ -1839,6 +1845,12 @@ mod tests {
         assert_eq!(c.buses[1].name, "V2", "any case");
         assert_eq!(c.buses[0].name, "Speakers", "a real name stays");
         assert_eq!(c.buses[3].name, "B1", "B buses keep their IDs");
+        // named A1 by the user since 2.8.25: the name stays, also through a save
+        let mut c = Config::default();
+        c.buses[0].name = "A1".into();
+        c.buses[2].name = "a3".into();
+        let back = Config::parse(&c.to_ini()).unwrap();
+        assert_eq!((back.buses[0].name.as_str(), back.buses[2].name.as_str()), ("A1", "a3"));
     }
 
     #[test]
