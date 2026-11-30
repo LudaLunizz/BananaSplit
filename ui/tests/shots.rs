@@ -295,7 +295,20 @@ fn the_vban_and_midi_windows_open() {
 
 #[test]
 fn the_takes_browse_and_play() {
+    // while it records, the take box neither steps nor plays (as on the page)
     let (mixer, state, sent) = (RefCell::new(Mixer::default()), busy(), Sent::default());
+    assert!(state.rec.on);
+    let mut h = harness(&mixer, &state, &sent);
+    h.run();
+    h.get_by_label("Previous recording").click();
+    h.get_by_label("Waveform").click();
+    h.step();
+    assert!(!sent.0.borrow().iter().any(|c| c.starts_with("op=take") || c.starts_with("op=play")), "{:?}", sent.0);
+    drop(h);
+
+    let mut state = busy();
+    state.rec.on = false;
+    let (mixer, sent) = (RefCell::new(Mixer::default()), Sent::default());
     let mut h = harness(&mixer, &state, &sent);
     h.run();
     h.get_by_label("Previous recording").click();
