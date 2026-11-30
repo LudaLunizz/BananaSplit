@@ -1251,8 +1251,9 @@ pub struct Take {
     rate_note: Option<String>,
     /// Samples beyond full scale that the files had to clip.
     clipped: u64,
-    /// `frames` at the last audible sample (see [`AUDIBLE`]).
-    heard: u64,
+    /// When the last audible sample was (see [`AUDIBLE`]), in seconds of
+    /// the take as [`Take::secs`] counts them (each part at its own rate).
+    heard_secs: f64,
     refreshed: Instant,
     /// Asks how much room is left (none: never asked), how often, and when
     /// it was last asked.
@@ -1356,7 +1357,7 @@ impl Take {
             prior_secs: 0.0,
             rate_note: None,
             clipped: 0,
-            heard: 0,
+            heard_secs: 0.0,
             refreshed: Instant::now(),
             free_space: None,
             disk_every: DISK_CHECK,
@@ -1413,10 +1414,10 @@ impl Take {
     }
 
     /// Seconds since the last audible sample (since the start if none).
-    /// Frames count at the server's rate, not the files' (an MP3 take at
-    /// 96 kHz is written at 48).
+    /// In seconds of the server's audio, not of the files (an MP3 take at
+    /// 96 kHz is written at 48), and right across a change of its rate.
     pub fn quiet_secs(&self) -> f64 {
-        (self.frames - self.heard) as f64 / f64::from(self.spec.rate.max(1))
+        (self.secs() - self.heard_secs).max(0.0)
     }
 
     /// Length so far, in seconds (each part at its own sample rate).
@@ -1491,7 +1492,7 @@ impl Take {
         next.frames = self.frames;
         next.prior_secs = before;
         next.clipped = self.clipped;
-        next.heard = self.heard;
+        next.heard_secs = self.heard_secs;
         // the take goes on: so does its disk-space guard (only a start sets it)
         (next.free_space, next.disk_every, next.disk_checked) = (self.free_space, self.disk_every, self.disk_checked);
         let new_file = next.files.first().cloned();
@@ -1552,7 +1553,8 @@ impl Take {
                         self.clipped += u64::from(l.abs() > 1.0) + u64::from(r.abs() > 1.0);
                     }
                     if l.abs() > AUDIBLE || r.abs() > AUDIBLE {
-                        self.heard = self.frames + f + 1 - done;
+                        self.heard_secs = self.prior_secs
+                            + (self.rate_frames + f + 1 - done) as f64 / f64::from(self.spec.rate.max(1));
                     }
                     buf.push(l);
                     buf.push(r);
@@ -2609,6 +2611,17 @@ mod tests {
         t.emit(4800, |_, _| (0.25, -0.25)).unwrap();
         t.change_rate(44100).unwrap();
         assert!(t.quiet_secs() < 0.001, "{}", t.quiet_secs());
+        t.finish().unwrap();
+        // 1 s of silence at 48 kHz, then the rate doubles: still 1 s
+        let mut t =
+            Take::create(&dir, "Q3", &labels, spec(Format::Wav16, 48000, MAX_WAV_DATA_BYTES, 0), no_clock).unwrap();
+        t.emit(480, |_, _| (0.25, -0.25)).unwrap();
+        t.emit(48000, |_, _| (0.0, 0.0)).unwrap();
+        t.change_rate(96000).unwrap();
+        t.emit(1, |_, _| (0.0, 0.0)).unwrap();
+        assert!((t.quiet_secs() - 1.0).abs() < 1e-3, "{}", t.quiet_secs());
+        t.change_rate(44100).unwrap();
+        assert!((t.quiet_secs() - 1.0).abs() < 1e-3, "and down to 44.1 kHz: {}", t.quiet_secs());
         t.finish().unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
     }
