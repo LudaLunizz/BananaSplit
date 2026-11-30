@@ -123,6 +123,18 @@ jobs:
           Compress-Archive -Path "$stage/*" -DestinationPath "dist/$name.zip" -Force
           Copy-Item target/x86_64-pc-windows-msvc/release/bananasplit.exe "dist/bananasplit-$version-windows-x64.exe"
 
+      - name: Check the program runs and has the version
+        run: |
+          # as the Linux and macOS jobs do: a program that does not start, or
+          # names another version, is not released
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          $said = (& "dist/bananasplit-$version-windows-x64.exe" --version 2>&1 | Out-String).Trim()
+          Write-Output $said
+          if ($LASTEXITCODE -ne 0 -or -not $said.StartsWith("BananaSplit $version ")) {
+            Write-Output "::error::the program says `"$said`", not BananaSplit $version"
+            exit 1
+          }
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-windows
