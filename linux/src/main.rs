@@ -959,6 +959,7 @@ fn run_tui(ctx: &Ctx, cfg: &mut Config, rec: &Recorder, notes: Vec<String>) -> R
         view.status = format!("\x1b[33m{}\x1b[0m", notes.join(" | "));
     }
     let mut pending = Vec::new();
+    let mut esc_at: Option<Instant> = None; // since when an ESC waits alone
     let mut conn: Vec<String> = Vec::new();
     let mut changed_at: Option<Instant> = Some(Instant::now());
     let mut force_connect = false;
@@ -984,9 +985,17 @@ fn run_tui(ctx: &Ctx, cfg: &mut Config, rec: &Recorder, notes: Vec<String>) -> R
 
         while let Ok(bytes) = rx.try_recv() {
             pending.extend_from_slice(&bytes);
+            esc_at = None;
         }
         let mut quit = false;
-        for k in tui::decode(&mut pending) {
+        let mut keys = tui::decode(&mut pending);
+        if tui::waits_for_escape(&pending) && esc_at.get_or_insert(t0).elapsed() >= tui::ESC_WAIT {
+            // the Esc key, not a sequence: what follows it is typed again
+            pending.remove(0);
+            keys.extend(tui::decode(&mut pending));
+            esc_at = None;
+        }
+        for k in keys {
             match view.handle(shared, k) {
                 tui::Action::None => {}
                 tui::Action::Quit => quit = true,
