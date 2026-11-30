@@ -2621,6 +2621,9 @@ $("stopbtn").addEventListener("click", () => {
 // ---- recordings: list, waveform ------------------------------------------------
 let takes = [], takesRev = -1, takesLoading = false, browseKey = null;
 let wave = null, waveFor = "", liveHist = [];
+// what the waveform was last drawn from: an unchanged picture is not drawn
+// again on every frame (20 a second, 5 style reads each)
+let waveRev = 0, waveSig = "";
 async function loadTakes(rev) {
   if (takesLoading) return;
   takesLoading = true;
@@ -2647,7 +2650,7 @@ async function loadWave(key, n, want) {
     if (waveFor !== want) return;
     if (r.ok) {
       const j = await r.json();
-      if (waveFor === want) { wave = j; drawWave(); }
+      if (waveFor === want) { wave = j; waveRev++; drawWave(); }
       ok = true;
     }
   } catch (e) { /* tried again below */ }
@@ -2681,6 +2684,13 @@ function drawWave() {
   const c = $("wavec");
   const w = Math.max(50, Math.round(c.clientWidth)), h = Math.round(c.clientHeight);
   const dpr = window.devicePixelRatio || 1;
+  if (!(last && last.rec.on)) {
+    const k = shownTake(), P0 = last ? last.player : null;
+    const at = P0 && P0.take === k && wave && wave.secs > 0 ? Math.round(P0.pos / wave.secs * w * 2) : -1;
+    const sig = [w, h, dpr, k, waveRev, at, document.documentElement.dataset.theme, document.documentElement.dataset.look].join("|");
+    if (sig === waveSig) return;
+    waveSig = sig;
+  } else waveSig = "";
   if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
   const g = c.getContext("2d");
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -2778,6 +2788,8 @@ function buildSceneMenu() {
       sceneDelArm = performance.now() + 3000;
       sceneDelName = cur;
       del.lastChild.textContent = "Click again to delete “" + cur + "”";
+      // the second click's time runs out: the label says so (as Quit's does)
+      setTimeout(() => { if (performance.now() >= sceneDelArm) del.lastChild.textContent = "Delete “" + cur + "”"; }, 3050);
     });
     m.append(upd, del);
   }
@@ -3791,12 +3803,15 @@ function renderRecorder(S, now, full) {
     // track each time)
     const n = Math.max(1, R.tracks || 1);
     const f = (R.files[Math.max(0, R.files.length - n)] || "").split("/").pop();
+    delete $("taketitle").dataset.k;
     setText($("taketitle"), "REC · " + (R.takeMode === "multi" ? n + (n === 1 ? " track" : " tracks") : "mix"));
     setText($("takeinfo"), f);
   } else if (t) {
-    $("taketitle").replaceChildren(document.createTextNode("Take " + pad2(t.n) + "  /  "), el("b", null, t.label));
+    const tt = $("taketitle"), tk = "Take " + pad2(t.n) + "  /  " + t.label;
+    if (tt.dataset.k !== tk) { tt.dataset.k = tk; tt.replaceChildren(document.createTextNode("Take " + pad2(t.n) + "  /  "), el("b", null, t.label)); }
     setText($("takeinfo"), [t.when ? t.when.slice(5, 16).replace("-", ".") : "", dur(t.secs), (t.sr / 1000) + " kHz", t.fmt].filter(Boolean).join(" · "));
   } else {
+    delete $("taketitle").dataset.k;
     setText($("taketitle"), "No recordings yet");
     setText($("takeinfo"), "");
   }
