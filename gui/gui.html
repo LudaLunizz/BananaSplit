@@ -1910,6 +1910,8 @@ function buildStrip(ch) {
   root.setAttribute("role", "group");
   root.setAttribute("aria-label", (strip ? "Input strip " : "Bus ") + id);
   root.addEventListener("pointerdown", () => select(ch));
+  // Tab into a strip selects it too: the keys (M, S, 1-5 ...) act on the strip that has the focus
+  root.addEventListener("focusin", () => { if (selected !== ch) select(ch); });
 
   const sh = el("div", "sh");
   sh.append(el("i", "bar"));
@@ -2285,7 +2287,7 @@ function wireLimiter(u) {
 }
 function wireReadout(u) {
   const r = u.readout;
-  r.addEventListener("focus", () => { r.value = fmtDb(u.gain); r.select(); });
+  r.addEventListener("focus", () => { r.value = fmtDb(u.gain); r.dataset.was = r.value; r.select(); });
   r.addEventListener("keydown", (e) => {
     e.stopPropagation();
     if (e.key === "Enter") r.blur();
@@ -2293,6 +2295,9 @@ function wireReadout(u) {
   });
   r.addEventListener("blur", () => {
     if (r.dataset.cancel) { delete r.dataset.cancel; r.value = fmtFader(u.gain); return; }
+    // not typed in: the level may have moved since (a click on the fader
+    // takes the focus from here after it set the new level), keep that
+    if (r.value === r.dataset.was) { r.value = fmtFader(u.gain); return; }
     const v = parseFloat(r.value.replace(",", ".").replace("−", "-").replace(/db/i, ""));
     if (Number.isFinite(v)) setGain(u, v);
     r.value = fmtFader(u.gain);
@@ -4660,7 +4665,9 @@ function renderMidi(S) {
   }
 }
 $("m-midi").addEventListener("click", () => { closeMenus(); midiSig = ""; $("mididlg").showModal(); loadMidiPaths(); if (last) renderMidi(last); });
-$("midiclose").addEventListener("click", () => { if (last && last.midi && last.midi.learn) send({ op: "midi", a: "stop" }, true); $("mididlg").close(); });
+$("midiclose").addEventListener("click", () => $("mididlg").close());
+// however it closes (Close, Esc): learning stops, else the controller drives nothing for a minute
+$("mididlg").addEventListener("close", () => { if (last && last.midi && last.midi.learn) send({ op: "midi", a: "stop" }, true); });
 $("midiin").addEventListener("change", (e) => { hold("midimidiin", 1500); send({ op: "midiport", in: e.target.value }, true); });
 $("midiout").addEventListener("change", (e) => { hold("midimidiout", 1500); send({ op: "midiport", out: e.target.value }, true); });
 $("midilearnbtn").addEventListener("click", () => { delete $("midimode").dataset.user; send({ op: "midi", a: last && last.midi && last.midi.learn ? "stop" : "learn" }, true); });
