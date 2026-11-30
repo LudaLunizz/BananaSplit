@@ -483,6 +483,15 @@ pub struct Decoder {
 
 const N14: f32 = 16383.0;
 
+/// A 14-bit value from its coarse (MSB) byte alone: `msb` steps of 128, and
+/// the last one the very top. A controller that sends no fine byte (many
+/// NRPN ones) reached only 16256 of 16383: a fader +11.5 dB, never +12, a
+/// pan never hard right. Below the top the fine bits stay 0, so nothing
+/// overshoots the exact value a fine byte that follows sets.
+fn coarse(msb: u8) -> u16 {
+    if msb >= 127 { 16383 } else { (msb as u16) << 7 }
+}
+
 impl Decoder {
     /// Every control one message speaks for, with what it says. A CC can
     /// count for a plain CC binding and as half of a 14-bit one; which binding
@@ -515,8 +524,14 @@ impl Decoder {
                     100 | 101 => self.nrpn_on[c] = false, // an RPN
                     6 | 38 if self.nrpn_on[c] => {
                         let v = &mut self.nrpn_val[c];
-                        *v = if d1 == 6 { (d2 as u16) << 7 } else { (*v & !0x7f) | d2 as u16 };
-                        out.push((Src::Nrpn { ch, param: self.nrpn_param[c] }, Input::Pos(*v as f32 / N14)));
+                        let pos = if d1 == 6 {
+                            *v = (d2 as u16) << 7;
+                            coarse(d2)
+                        } else {
+                            *v = (*v & !0x7f) | d2 as u16;
+                            *v
+                        };
+                        out.push((Src::Nrpn { ch, param: self.nrpn_param[c] }, Input::Pos(pos as f32 / N14)));
                         return out;
                     }
                     _ => {}
@@ -525,8 +540,7 @@ impl Decoder {
                 if d1 < 32 {
                     self.msb[c][d1 as usize] = d2;
                     self.lsb[c][d1 as usize] = 0;
-                    let v = (d2 as u16) << 7;
-                    out.push((Src::Cc14 { ch, msb: d1 }, Input::Pos(v as f32 / N14)));
+                    out.push((Src::Cc14 { ch, msb: d1 }, Input::Pos(coarse(d2) as f32 / N14)));
                 } else if d1 < 64 {
                     let k = (d1 - 32) as usize;
                     self.lsb[c][k] = d2;
@@ -1552,7 +1566,7 @@ mod tests {
         p(&mut d, [0xb2, 99, 2]);
         p(&mut d, [0xb2, 98, 44]);
         let v = p(&mut d, [0xb2, 6, 127]);
-        assert_eq!(v, [(Src::Nrpn { ch: 2, param: 300 }, Input::Pos((127 << 7) as f32 / N14))]);
+        assert_eq!(v, [(Src::Nrpn { ch: 2, param: 300 }, Input::Pos(1.0))], "MSB 127 alone is the top");
         let v = p(&mut d, [0xb2, 38, 127]);
         assert_eq!(v, [(Src::Nrpn { ch: 2, param: 300 }, Input::Pos(1.0))]);
         // after an RPN, CC 6 is an ordinary CC again
@@ -1579,6 +1593,12 @@ mod tests {
         assert_eq!(p(&mut d, [0xb0, 6, 6]), [(nrpn(1), pos(6 << 7))]);
         p(&mut d, [0xb0, 98, 2]);
         assert_eq!(p(&mut d, [0xb0, 38, 9]), [(nrpn(2), pos(9))], "not parameter 1's MSB");
+        // a controller that sends only the MSB reaches both ends
+        p(&mut d, [0xb0, 99, 0]);
+        p(&mut d, [0xb0, 98, 3]);
+        assert_eq!(p(&mut d, [0xb0, 6, 127]), [(nrpn(3), Input::Pos(1.0))]);
+        assert_eq!(p(&mut d, [0xb0, 6, 0]), [(nrpn(3), Input::Pos(0.0))]);
+        assert_eq!(p(&mut d, [0xb0, 7, 127])[1], (Src::Cc14 { ch: 0, msb: 7 }, Input::Pos(1.0)), "a CC pair too");
     }
 
     #[test]
