@@ -369,6 +369,12 @@ pub struct Reader {
 /// Frames between two entries of the VBR frame index.
 const INDEX_EVERY: u64 = 64;
 
+#[cfg(test)]
+thread_local! {
+    /// How often this thread walked a VBR file's headers for its index.
+    pub(crate) static INDEX_WALKS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
 const READ_CHUNK: usize = 64 * 1024;
 
 impl Reader {
@@ -459,6 +465,8 @@ impl Reader {
     /// its headers. Ends early (and the seek then falls back to estimating)
     /// where the frames stop following each other.
     fn index_frames(&mut self) -> Result<Vec<u64>, String> {
+        #[cfg(test)]
+        INDEX_WALKS.with(|w| w.set(w.get() + 1));
         let mut ix = Vec::new();
         let (mut p, mut n) = (self.info.audio_start, 0u64);
         while let Some(h) = self.header_at(p)? {
