@@ -196,6 +196,16 @@ async function until(pred, what, ms = 4000) {
   await strip(3).locator(".fader").hover();
   await page.mouse.wheel(0, -100);
   await until((s) => s.ch[3].gain === -12, "wheel up on the fader: +0.5 dB");
+  // the level box has the focus, then a click on the fader's track: the
+  // click's level stays (the box's blur sent its old value after it)
+  await strip(3).locator(".fval").click();
+  const track = await strip(3).locator(".fader").boundingBox();
+  await page.mouse.click(track.x + track.width / 2, track.y + track.height * 0.85);
+  await sleep(600);
+  const low = (await state()).ch[3].gain;
+  check(low < -20, `a click on the fader while its level box has the focus keeps the click's level (${low} dB)`);
+  await post({ op: "gain", ch: 3, v: -12 });
+  await until((s) => s.ch[3].gain === -12, "back to -12 dB");
 
   // ---- knobs ----
   const knob = strip(4).locator(".knob").first();
@@ -635,6 +645,14 @@ async function until(pred, what, ms = 4000) {
   await page.keyboard.press("m");
   await until((s) => !s.ch[0].mute, "key M toggles mute of the selected strip");
 
+  // Tab into another strip: the keys act on it (the selection followed only clicks)
+  const muted4 = (await state()).ch[4].mute;
+  await strip(4).locator(".fader").focus();
+  await page.keyboard.press("m");
+  await until((s) => s.ch[4].mute === !muted4 && !s.ch[0].mute, "key M after Tab to strip 5 mutes strip 5, not the selected one");
+  await page.keyboard.press("m");
+  await until((s) => s.ch[4].mute === muted4, "and M again unmutes it");
+
   // ---- Ctrl on a limiter set above 0 dB (2.9.22): every bus copies it, nothing is cut to 0 ----
   await post({ op: "limit", ch: 6, v: 6 });
   await until((s) => s.ch[6].limit === 6, "V1's limiter at +6 dB (from the API)");
@@ -651,6 +669,14 @@ async function until(pred, what, ms = 4000) {
   await until((s) => [6, 7, 8, 9, 10].every((c) => s.ch[c].limit === 6), "Ctrl+click on it: every bus's limiter at +6 dB, not 0");
   for (const c of [6, 7, 8, 9, 10]) await post({ op: "limit", ch: c, v: 12 });
   await until((s) => [6, 7, 8, 9, 10].every((c) => s.ch[c].limit === 12), "limiters off again");
+
+  // ---- MIDI learn closed with Esc: learning stops (it held the controller for a minute) ----
+  await page.locator("#menubtn").click();
+  await page.locator("#m-midi").click();
+  await page.locator("#midilearnbtn").click();
+  await until((s) => s.midi && s.midi.learn, "MIDI learning");
+  await page.keyboard.press("Escape");
+  await until((s) => !(s.midi && s.midi.learn), "Esc on the MIDI window stops learning");
 
   // ---- a Quit refused (a tab without the token, 2.9.22): that page goes on ----
   const tab = await browser.newPage({ viewport: { width: 1760, height: 960 } });
