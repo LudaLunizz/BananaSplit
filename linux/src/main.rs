@@ -318,6 +318,18 @@ fn cleanup(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// The client name `--quit` looks for. A config the user named that cannot
+/// be read is an error: falling back to the default name quit the other
+/// mixer (the default one) instead. The default config falls back, so the
+/// app menu's Quit still works with a broken one.
+fn quit_client(path: &Path, default: &Path) -> Result<String, String> {
+    match Config::load_or_default(path) {
+        Ok(c) => Ok(c.client_name),
+        Err(_) if path == default => Ok(Config::default().client_name),
+        Err(e) => Err(format!("{e}: not quitting anything (which BananaSplit would that be?)")),
+    }
+}
+
 fn run(args: Args) -> Result<(), String> {
     match args.mode {
         Mode::ListPorts => return list_ports(&args.config),
@@ -333,7 +345,7 @@ fn run(args: Args) -> Result<(), String> {
         }
         Mode::Update => return update::cli(false),
         Mode::QuitRunning => {
-            let client = Config::load_or_default(&args.config).unwrap_or_default().client_name;
+            let client = quit_client(&args.config, &Config::default_path())?;
             let Some(port) = gui::find_running(&client, args.gui_port) else {
                 return Err("no BananaSplit GUI is running".into());
             };
@@ -1666,6 +1678,21 @@ fn run_gui(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quit_with_a_broken_config_quits_nothing() {
+        let d = std::env::temp_dir().join(format!("bs-quit-client-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let (studio, broken, default) = (d.join("studio.ini"), d.join("broken.ini"), d.join("bananasplit.ini"));
+        std::fs::write(&studio, "[global]\nclient_name = Studio\n").unwrap();
+        std::fs::write(&broken, "[global]\nclient_name = Studio\nnot a line\n").unwrap();
+        assert_eq!(quit_client(&studio, &default).unwrap(), "Studio");
+        assert!(quit_client(&broken, &default).is_err(), "not the default mixer's name");
+        assert_eq!(quit_client(&d.join("missing.ini"), &default).unwrap(), "BananaSplit", "no file: the default");
+        std::fs::write(&default, "not a line\n").unwrap();
+        assert_eq!(quit_client(&default, &default).unwrap(), "BananaSplit", "the default config may be broken");
+        let _ = std::fs::remove_dir_all(&d);
+    }
     use std::ffi::OsString;
     use std::os::unix::ffi::OsStringExt;
 
