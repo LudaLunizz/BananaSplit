@@ -167,8 +167,34 @@ pub struct Mixer {
     pub(crate) dlg: crate::dialogs::DialogState,
     /// The takes list's revision last fetched.
     takes_rev: Option<u64>,
-    /// The waveform last asked for.
-    wave_path: Option<String>,
+    /// The waveform last asked for: what, for which length, when, how often.
+    wave_asked: Option<WaveAsked>,
+}
+
+/// The waveform asked for: a take that grows (it was being recorded) or an
+/// answer that failed is asked for again.
+#[derive(Debug, Clone, PartialEq)]
+struct WaveAsked {
+    path: String,
+    secs: f64,
+    at: f64,
+    tries: u32,
+}
+
+/// Seconds between tries of a waveform that failed, and how many.
+const WAVE_RETRY: f64 = 2.0;
+const WAVE_TRIES: u32 = 5;
+
+/// Ask for the waveform at `path` (a take `secs` long) now? Not while
+/// recording (the take is still growing: asked once it stops, as the page
+/// does); again when the take's length changed, or after a failed answer.
+fn ask_wave(last: Option<&WaveAsked>, path: &str, secs: f64, rec_on: bool, failed: bool, now: f64) -> bool {
+    match last {
+        Some(a) if a.path == path => {
+            !rec_on && (a.secs != secs || (failed && a.tries < WAVE_TRIES && now - a.at >= WAVE_RETRY))
+        }
+        _ => true,
+    }
 }
 
 /// The size the layout is drawn for (points): a smaller window scales it down.
@@ -837,7 +863,9 @@ impl Mixer {
             let b =
                 Rect::from_min_size(pos2(inner.max.x - 46.0 + k as f32 * 24.0, inner.min.y - 2.0), vec2(20.0, 18.0));
             let name = if *step < 0 { "Previous recording" } else { "Next recording" };
-            let target = at.and_then(|i| usize::try_from(i as i64 + step).ok()).filter(|i| *i < list.len());
+            // not while recording (the take being written would play into the buses), as on the page
+            let target =
+                at.and_then(|i| usize::try_from(i as i64 + step).ok()).filter(|i| *i < list.len() && !s.rec.on);
             let resp = ui.interact(b, id(("takenav", k)), Sense::click());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, target.is_some(), name));
             p.rect_filled(
@@ -862,8 +890,13 @@ impl Mixer {
         let wave = Rect::from_min_max(pos2(inner.min.x, inner.min.y + 20.0), pos2(inner.max.x, inner.max.y - 16.0));
         if let Some(t) = at.map(|i| &list[i]) {
             let path = format!("/api/wave?{}", crate::net::form(&[("key", &t.key), ("n", "240")]));
-            if self.wave_path.as_deref() != Some(path.as_str()) {
-                self.wave_path = Some(path.clone());
+            let failed = matches!(cx.sink.got(&path), Some(Err(_)));
+            if ask_wave(self.wave_asked.as_ref(), &path, t.secs, s.rec.on, failed, cx.now) {
+                let tries = match &self.wave_asked {
+                    Some(a) if a.path == path && a.secs == t.secs => a.tries + 1,
+                    _ => 1,
+                };
+                self.wave_asked = Some(WaveAsked { path: path.clone(), secs: t.secs, at: cx.now, tries });
                 cx.sink.fetch(&path);
             }
             #[derive(serde::Deserialize, Default)]
@@ -892,8 +925,9 @@ impl Mixer {
                 p.line_segment([pos2(x, wave.min.y), pos2(x, wave.max.y)], Stroke::new(1.0, col::AMBER));
             }
             let resp = ui.interact(wave, id("wave"), Sense::click());
-            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Waveform"));
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !s.rec.on, "Waveform"));
             if resp.clicked()
+                && !s.rec.on
                 && let Some(pos) = resp.interact_pointer_pos()
             {
                 let from = f64::from((pos.x - wave.min.x) / wave.width()) * t.secs;
@@ -1112,6 +1146,21 @@ mod tests {
         assert_eq!(reach(&s, 0), 0b11000, "V1 reaches B1 and, through it, B2");
         assert_eq!(reach(&s, 3), 0b10000);
         assert_eq!(reach(&s, 4), 0);
+    }
+
+    #[test]
+    fn a_waveform_is_asked_again_when_its_take_grew_or_failed() {
+        let p = "/api/wave?key=a&n=240";
+        assert!(ask_wave(None, p, 3.0, false, false, 0.0), "first time");
+        let a = WaveAsked { path: p.into(), secs: 3.0, at: 0.0, tries: 1 };
+        assert!(!ask_wave(Some(&a), p, 3.0, false, false, 10.0), "the same take, answered");
+        assert!(ask_wave(Some(&a), p, 30.0, false, false, 10.0), "the recording stopped at 30 s");
+        assert!(!ask_wave(Some(&a), p, 30.0, true, false, 10.0), "not while it records");
+        assert!(!ask_wave(Some(&a), p, 3.0, false, true, 1.0), "a failure waits a little");
+        assert!(ask_wave(Some(&a), p, 3.0, false, true, 2.5), "then it is asked again");
+        let a = WaveAsked { tries: WAVE_TRIES, ..a };
+        assert!(!ask_wave(Some(&a), p, 3.0, false, true, 60.0), "but not for ever");
+        assert!(ask_wave(Some(&a), "/api/wave?key=b&n=240", 3.0, true, false, 60.0), "another take");
     }
 
     /// Menu actions (ticking three devices quickly) each keep a key of their
