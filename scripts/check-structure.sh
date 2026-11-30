@@ -22,22 +22,24 @@ deps() {
             sec = $0
             sub(/^[[:space:]]*\[+[[:space:]]*/, "", sec)
             sub(/[[:space:]]*\]+[[:space:]]*(#.*)?$/, "", sec)
+            # TOML lets keys be quoted ("" or \047\047) and dots have spaces round them
+            gsub(/["\047[:space:]]/, "", sec)
             table = ""
             indeps = (sec ~ /(^|\.)(dev-|build-)?dependencies$/)
             # [dependencies.name] / [target.x.dependencies.name]
             if (sec ~ /(^|\.)(dev-|build-)?dependencies\.[^.]+$/) {
                 table = sec
                 sub(/.*dependencies\./, "", table)
-                gsub(/"/, "", table)
+                gsub(/["\047]/, "", table)
                 print sec "\t" table "\t" NR
             }
             next
         }
-        indeps && /^[[:space:]]*[A-Za-z0-9_"-]+(\.[A-Za-z0-9_"-]+)*[[:space:]]*=/ {
+        indeps && /^[[:space:]]*["\047A-Za-z0-9_-]+([[:space:]]*\.[[:space:]]*["\047A-Za-z0-9_-]+)*[[:space:]]*=/ {
             name = $0
             sub(/[[:space:]]*=.*/, "", name)
+            gsub(/[[:space:]"\047]/, "", name)
             sub(/\..*/, "", name)  # serde.version = "1" is the dependency serde
-            gsub(/[[:space:]"]/, "", name)
             print sec "\t" name "\t" NR "\t" $0
         }
     ' "$1"
