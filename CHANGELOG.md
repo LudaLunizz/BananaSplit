@@ -11,6 +11,14 @@ the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
 ## [Unreleased]
 
+* **A third round of ten fixes.** No new feature.
+  * **Page and deck**: the scene menu's Delete says Delete again once its 3 s for the second click are over (a third click deleted); the take box is no longer rewritten and redrawn while nothing in it changes; the deck shows a fader at the bottom as −60.0 dB, which it is (it said −∞ while the strip could still be heard).
+  * **MIDI**: a controller that sends only the coarse byte of an NRPN or 14-bit value reaches the top (a fader stopped at +11.5 dB, a pan short of hard right).
+  * **Config**: a bus you named A1, A2 or A3 keeps that name (the 2.8.24 upgrade turned it into V1-V3 on every start).
+  * **Terminal mixer**: the EQ curve is drawn right before the audio's sample rate is known (every band above 3.9 kHz was drawn at 3.9 kHz).
+  * **Linux**: an app on its own strip whose move failed (right after start, the cables new) is tried again for 30 s, as on the buses.
+  * **Windows**: a VB-Audio Cable A-D endpoint renamed in Sound settings keeps its own pair (it was taken for the plain CABLE); the updater puts the old program aside in its own folder when that folder's name is not valid Unicode (every update failed there); a release's program is run once before it is published, as on Linux and macOS.
+
 * **Ten more fixes from a second review.** No new feature.
   * **Page**: with the level box focused, a click on the fader keeps the clicked level (the box sent its old value after it and the fader snapped back); closing the MIDI window with Esc stops learning (the controller drove nothing for up to a minute); Tab into a strip selects it, so M, S, 1-5 ... act on the strip that has the focus.
   * **Windows and macOS window**: a command's answer shows in the footer for 4 s, then the mixer's own status line is back (one click on MUTE left "ok" there for good).
