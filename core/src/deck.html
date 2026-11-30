@@ -198,7 +198,8 @@ function posToDb(p) {
   }
   return MAX_DB;
 }
-const fmtDb = (v) => (v <= MIN_DB ? "−∞" : (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(1));
+// the bottom is −60 dB, not silence (the strip still plays 60 dB down)
+const fmtDb = (v) => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(1);
 const setText = (el, t) => { if (el.textContent !== t) el.textContent = t; };
 const setPressed = (el, on) => { const v = on ? "true" : "false"; if (el.getAttribute("aria-pressed") !== v) el.setAttribute("aria-pressed", v); };
 
