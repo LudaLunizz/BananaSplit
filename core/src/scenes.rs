@@ -2,7 +2,8 @@
 //!
 //! A scene holds what you set while mixing: every strip's and bus's fader,
 //! input gain, pan, mute, solo, mono, routing (a bus's sends to other buses
-//! too), EQ, each strip's gate and compressor, and which channels are linked to the recorder. It does not hold names, device connections,
+//! too), EQ, each strip's hum remover, noise suppressor, gate, compressor,
+//! ducker and clip guard, and which channels are linked to the recorder. It does not hold names, device connections,
 //! VBAN or recorder settings, so loading a scene never rewires anything.
 //! Nor does it hold the buses' limiters: a limit stays where it was put
 //! until it is moved, whatever scene is loaded.
@@ -125,11 +126,9 @@ pub fn to_ini(sh: &Shared) -> String {
     let mut c = Config::default();
     c.capture(sh);
     let mut o = String::new();
-    let _ = writeln!(o, "{HEADER}: faders, input gain, pan, mute, solo, mono, routing, EQ, gate,");
-    let _ = writeln!(
-        o,
-        "# compressor and recorder links. Names, devices, VBAN and recorder settings are not part of a scene."
-    );
+    let _ = writeln!(o, "{HEADER}: faders, input gain, pan, mute, solo, mono, routing, EQ, hum remover,");
+    let _ = writeln!(o, "# noise suppressor, gate, compressor, ducker, clip guard and recorder links.");
+    let _ = writeln!(o, "# Names, devices, VBAN and recorder settings are not part of a scene.");
     for (i, s) in c.strips.iter().enumerate() {
         let _ = writeln!(o, "\n[strip{}]", i + 1);
         let _ = writeln!(o, "gain_db = {}", s.gain_db);
