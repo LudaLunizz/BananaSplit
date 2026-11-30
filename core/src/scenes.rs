@@ -162,12 +162,14 @@ pub fn to_ini(sh: &Shared) -> String {
 
 /// `gate`, `comp` and their settings (strips only).
 fn is_dynamics_key(key: &str) -> bool {
-    use crate::dynamics::{COMP, DENOISE, GATE};
+    use crate::dynamics::{COMP, DENOISE, DUCK, GATE, GUARD};
     key == "gate"
         || key == "comp"
         || key == "hum"
         || key == "denoise"
-        || GATE.iter().chain(&COMP).chain(&DENOISE).any(|s| s.key == key)
+        || key == "duck"
+        || key == "clipguard"
+        || GATE.iter().chain(&COMP).chain(&DENOISE).chain(&DUCK).chain(&GUARD).any(|s| s.key == key)
 }
 
 /// Check that `text` only holds keys a scene may hold, then parse it with

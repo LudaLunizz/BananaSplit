@@ -97,7 +97,7 @@
 //! `[recorder]` or `[vban]` section or EQ keys (written by an older BananaSplit)
 //! loads with their defaults.
 
-use crate::dynamics::{COMP, DENOISE, DynSettings, GATE, parse_hum};
+use crate::dynamics::{COMP, DENOISE, DUCK, DynSettings, GATE, GUARD, parse_hum};
 use crate::engine::{BUS_IDS, NUM_BUSES, NUM_STRIPS, Shared, bus_index, clamp_db, clamp_pan, clamp_trim};
 use crate::eq::{BANDS, Band, DEFAULT_BANDS, EqSettings};
 use crate::error::{IoError, into_string};
@@ -629,7 +629,15 @@ fn dynamics_key(d: &mut DynSettings, k: &str, v: &str) -> Option<Result<(), Stri
         "comp" => return Some(parse_bool(v).map(|b| d.comp_on = b)),
         "hum" => return Some(parse_hum(v).map(|h| d.hum = h)),
         "denoise" => return Some(parse_bool(v).map(|b| d.denoise_on = b)),
+        "duck" => return Some(parse_bool(v).map(|b| d.duck_on = b)),
+        "clipguard" => return Some(parse_bool(v).map(|b| d.guard_on = b)),
         _ => {}
+    }
+    if let Some(i) = DUCK.iter().position(|s| s.key == k) {
+        return Some(DUCK[i].parse(v).map(|x| d.duck[i] = x));
+    }
+    if let Some(i) = GUARD.iter().position(|s| s.key == k) {
+        return Some(GUARD[i].parse(v).map(|x| d.guard[i] = x));
     }
     if let Some(i) = DENOISE.iter().position(|s| s.key == k) {
         return Some(DENOISE[i].parse(v).map(|x| d.denoise[i] = x));
@@ -671,6 +679,23 @@ pub(crate) fn write_dynamics(o: &mut String, d: &DynSettings) {
         for (i, s) in DENOISE.iter().enumerate() {
             if d.denoise[i] != s.def {
                 let _ = writeln!(o, "{} = {}", s.key, d.denoise[i]);
+            }
+        }
+    }
+    // (only when set: a config without them still loads in 2.9.22 and older)
+    if d.duck_on || d.duck != def.duck {
+        let _ = writeln!(o, "duck = {}", onoff(d.duck_on));
+        for (i, s) in DUCK.iter().enumerate() {
+            if d.duck[i] != s.def {
+                let _ = writeln!(o, "{} = {}", s.key, d.duck[i]);
+            }
+        }
+    }
+    if d.guard_on || d.guard != def.guard {
+        let _ = writeln!(o, "clipguard = {}", onoff(d.guard_on));
+        for (i, s) in GUARD.iter().enumerate() {
+            if d.guard[i] != s.def {
+                let _ = writeln!(o, "{} = {}", s.key, d.guard[i]);
             }
         }
     }
@@ -1031,6 +1056,10 @@ impl Config {
         let _ = writeln!(o, "# hum = off | 50 | 60: hum remover, notches on the mains frequency and its harmonics");
         let _ = writeln!(o, "# denoise = on | off;  denoise_amount (%, 100): RNNoise noise suppressor (48 kHz only,");
         let _ = writeln!(o, "#           the strip runs 20 ms later while it is on)");
+        let _ = writeln!(o, "# duck = on | off;  duck_key (strip 1-6 whose sound turns this one down, 1),");
+        let _ = writeln!(o, "#           duck_threshold (dB, -40), duck_depth (dB, -15), duck_attack (ms, 30),");
+        let _ = writeln!(o, "#           duck_hold (ms, 300), duck_release (ms, 800)");
+        let _ = writeln!(o, "# clipguard = on | off;  clipguard_ceiling (dBFS, -1): nothing leaves the strip above it");
         let _ = writeln!(o, "#           (strips only; a setting not written here has the default in brackets)");
         let _ = writeln!(o, "\n[global]");
         let _ = writeln!(o, "client_name = {}", self.client_name);
@@ -1630,6 +1659,29 @@ mod tests {
         assert!(e.line == 2 && e.msg.contains("comp_ratio") && e.msg.contains("out of range"), "{e}");
         assert!(Config::parse("[strip1]\ngate = maybe\n").is_err());
         assert!(Config::parse("[bus.A1]\ngate = on\n").unwrap_err().msg.contains("gate"), "strips only");
+    }
+
+    #[test]
+    fn duck_and_clipguard_round_trip() {
+        use crate::dynamics::{CG_CEILING, K_DEPTH, K_KEY};
+        let mut c = Config::default();
+        assert!(
+            !c.to_ini().contains("\nduck = ") && !c.to_ini().contains("\nclipguard = "),
+            "defaults are not written"
+        );
+        c.strips[1].dynamics.duck_on = true;
+        c.strips[1].dynamics.duck[K_KEY] = 1.0;
+        c.strips[1].dynamics.duck[K_DEPTH] = -20.0;
+        c.strips[0].dynamics.guard_on = true;
+        c.strips[0].dynamics.guard[CG_CEILING] = -3.0;
+        let text = c.to_ini();
+        assert!(text.contains("\nduck = on\nduck_depth = -20\n"), "{text}");
+        assert!(text.contains("\nclipguard = on\nclipguard_ceiling = -3\n"), "{text}");
+        let back = Config::parse(&text).unwrap();
+        assert_eq!(back.strips[1].dynamics, c.strips[1].dynamics);
+        assert_eq!(back.strips[0].dynamics, c.strips[0].dynamics);
+        assert!(Config::parse("[strip1]\nduck_key = 7\n").unwrap_err().msg.contains("out of range"));
+        assert!(Config::parse("[strip1]\nclipguard_ceiling = 1\n").unwrap_err().msg.contains("out of range"));
     }
 
     #[test]

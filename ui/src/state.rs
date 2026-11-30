@@ -320,12 +320,24 @@ pub struct Dyn {
     pub cgr: f64,
     /// How far the noise suppressor turned the strip down, dB.
     pub dgr: f64,
+    /// Ducker on.
+    pub dk: bool,
+    /// The ducker's 6 settings (the first is the key strip, 1 to 6).
+    pub k: Vec<f64>,
+    /// How far the ducker turned the strip down now, dB (≤ 0).
+    pub kgr: f64,
+    /// Clip guard on.
+    pub cg: bool,
+    /// The clip guard's setting (ceiling, dBFS).
+    pub cgs: Vec<f64>,
+    /// How far the clip guard held the strip down lately, dB (≥ 0).
+    pub cggr: f64,
 }
 
 impl Dyn {
     /// Anything of the dynamics section is on (the DYN button lights).
     pub fn any(&self) -> bool {
-        self.gate || self.comp || self.hum != 0 || self.dn
+        self.gate || self.comp || self.hum != 0 || self.dn || self.dk || self.cg
     }
 }
 

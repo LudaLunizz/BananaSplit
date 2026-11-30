@@ -8,7 +8,7 @@
 use super::MAX_NAME;
 use super::api::ApiError;
 use bananasplit::config::{Look, Theme, parse_listen, parse_pan, parse_trim, parse_zoom};
-use bananasplit::dynamics::{COMP, DENOISE, GATE};
+use bananasplit::dynamics::{COMP, DENOISE, DUCK, GATE, GUARD};
 use bananasplit::engine::{NUM_BUSES, NUM_STRIPS, clamp_db};
 use bananasplit::eq::{self, BANDS, Kind};
 use bananasplit::limiter;
@@ -126,12 +126,15 @@ fn vban_name(f: &Form) -> Result<Option<String>, String> {
         .transpose()
 }
 
-/// Which of a strip's gate, compressor or noise suppressor settings (an index into `GATE`, `COMP` or `DENOISE`).
+/// Which of a strip's gate, compressor, noise suppressor, ducker or clip
+/// guard settings (an index into `GATE`, `COMP`, `DENOISE`, `DUCK` or `GUARD`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DynSetting {
     Gate(usize),
     Comp(usize),
     Denoise(usize),
+    Duck(usize),
+    Guard(usize),
 }
 
 /// What a scene command does with the named scene.
@@ -271,6 +274,16 @@ pub enum Cmd {
     },
     /// Noise suppressor on or off.
     Denoise {
+        strip: usize,
+        on: bool,
+    },
+    /// Ducker on or off.
+    Duck {
+        strip: usize,
+        on: bool,
+    },
+    /// Clip guard on or off.
+    ClipGuard {
         strip: usize,
         on: bool,
     },
@@ -472,6 +485,8 @@ impl Cmd {
             "comp" => Cmd::Comp { strip: f.strip()?, on: f.flag()? },
             "hum" => Cmd::Hum { strip: f.strip()?, hz: bananasplit::dynamics::parse_hum(f.req("v")?)? },
             "denoise" => Cmd::Denoise { strip: f.strip()?, on: f.flag()? },
+            "duck" => Cmd::Duck { strip: f.strip()?, on: f.flag()? },
+            "clipguard" => Cmd::ClipGuard { strip: f.strip()?, on: f.flag()? },
             "dynset" => {
                 let strip = f.strip()?;
                 let key = f.req("key")?;
@@ -481,6 +496,10 @@ impl Cmd {
                     (DynSetting::Comp(i), &COMP[i])
                 } else if let Some(i) = DENOISE.iter().position(|s| s.key == key) {
                     (DynSetting::Denoise(i), &DENOISE[i])
+                } else if let Some(i) = DUCK.iter().position(|s| s.key == key) {
+                    (DynSetting::Duck(i), &DUCK[i])
+                } else if let Some(i) = GUARD.iter().position(|s| s.key == key) {
+                    (DynSetting::Guard(i), &GUARD[i])
                 } else {
                     return Err(format!("unknown setting {key:?}").into());
                 };
@@ -849,6 +868,10 @@ mod tests {
             "op=hum&ch=0&v=50",
             "op=denoise&ch=0&v=1",
             "op=dynset&ch=0&key=denoise_amount&v=80",
+            "op=duck&ch=1&v=1",
+            "op=clipguard&ch=0&v=1",
+            "op=dynset&ch=1&key=duck_key&v=1",
+            "op=dynset&ch=0&key=clipguard_ceiling&v=-2",
             "op=play",
             "op=pause",
             "op=stop",

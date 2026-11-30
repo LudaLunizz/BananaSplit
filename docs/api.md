@@ -241,10 +241,12 @@ number.
 | `band` | `ch`, `band` (`0` to `5`), any of `on` flag, `type` (`bell`, `lowshelf`, `highshelf`, `lowcut`, `highcut`, `notch`), `f` Hz (20 to 20000), `g` dB (-24 to 24), `q` (0.1 to 30) | Change what is given of one band. | `ok` |
 | `eqreset` | `ch` | All six bands flat. | `EQ bands reset (flat)` |
 | `gate`, `comp` | `ch` (a strip), `v` flag | The gate or the compressor on or off. | `Gate on`, `Compressor off` ... |
-| `dynset` | `ch` (a strip), `key`, `v` | One setting. Gate: `gate_threshold` (dB, -80 to 0), `gate_range` (-80 to 0), `gate_attack` (ms, 0.1 to 50), `gate_hold` (0 to 2000), `gate_release` (5 to 4000). Compressor: `comp_threshold` (dB, -60 to 0), `comp_ratio` (1 to 20), `comp_knee` (0 to 24), `comp_attack` (ms, 0.1 to 200), `comp_release` (10 to 4000), `comp_makeup` (dB, 0 to 24). Noise suppressor: `denoise_amount` (%, 0 to 100: how much of the suppressed signal replaces the original). A value outside its range is refused. | `ok` |
+| `dynset` | `ch` (a strip), `key`, `v` | One setting. Gate: `gate_threshold` (dB, -80 to 0), `gate_range` (-80 to 0), `gate_attack` (ms, 0.1 to 50), `gate_hold` (0 to 2000), `gate_release` (5 to 4000). Compressor: `comp_threshold` (dB, -60 to 0), `comp_ratio` (1 to 20), `comp_knee` (0 to 24), `comp_attack` (ms, 0.1 to 200), `comp_release` (10 to 4000), `comp_makeup` (dB, 0 to 24). Noise suppressor: `denoise_amount` (%, 0 to 100: how much of the suppressed signal replaces the original). Ducker: `duck_key` (the strip whose sound turns this one down, 1 to 6), `duck_threshold` (dB, -80 to 0), `duck_depth` (dB, -60 to 0), `duck_attack` (ms, 1 to 1000), `duck_hold` (0 to 3000), `duck_release` (10 to 5000). Clip guard: `clipguard_ceiling` (dBFS, -24 to 0). A value outside its range is refused. | `ok` |
 | `hum` | `ch` (a strip), `v`: `off` (or `0`), `50` or `60` | The hum remover: notches on the mains frequency and its harmonics up to 1 kHz. | `Hum remover on 50 Hz`, `Hum remover off` |
 | `denoise` | `ch` (a strip), `v` flag | The noise suppressor (RNNoise) on or off. Only works at 48 kHz; while it is on the strip reaches the buses 20 ms later. | `Noise suppressor on` ... |
-| `dynreset` | `ch` (a strip) | Gate, compressor and noise suppressor settings back to their defaults (the switches and the hum remover stay). | `Gate, compressor and noise suppressor settings reset` |
+| `duck` | `ch` (a strip), `v` flag | The ducker on or off: while the strip named by `duck_key` is above `duck_threshold`, this strip goes down by `duck_depth`. The key is read after its own fader and mute (a muted microphone ducks nothing), in the same cycle; a strip never ducks itself. | `Ducker on` ... |
+| `clipguard` | `ch` (a strip), `v` flag | The clip guard on or off: the strip's last stage (after its fader and ducker), a brickwall limiter that keeps everything it sends at or under `clipguard_ceiling`. | `Clip guard on` ... |
+| `dynreset` | `ch` (a strip) | Gate, compressor, noise suppressor, ducker and clip guard settings back to their defaults (the switches and the hum remover stay). | `Gate, compressor, noise suppressor, ducker and clip guard settings reset` |
 
 **VBAN** (network audio, Voicemeeter-compatible)
 
@@ -339,7 +341,7 @@ A channel in `ch`:
 | `m`, `mi` | Output and input level `[left, right]` in dB (about -60: silence). |
 | `conn` | What it is connected to, as text. `dev` is what the menu button says. `cable`: it has a virtual cable. |
 | `eq` | `on`, and `b`: six bands, each `[on (0 or 1), type, Hz, dB, Q]`. |
-| `dyn` | Strips only: `gate` and `comp` on/off, `g` (5 gate settings) and `c` (6 compressor settings) in the order of the `dynset` table, `ggr` and `cgr`: the gain reduction in the last cycle, dB; `hum`: the hum remover's mains frequency (50 or 60, 0 = off); `dn`: the noise suppressor on/off, `d` (its 1 setting, `denoise_amount`), `dgr`: how far it turned the strip down in the last 10 ms frames, dB (0 when off or at a sample rate other than 48 kHz). |
+| `dyn` | Strips only: `gate` and `comp` on/off, `g` (5 gate settings) and `c` (6 compressor settings) in the order of the `dynset` table, `ggr` and `cgr`: the gain reduction in the last cycle, dB; `hum`: the hum remover's mains frequency (50 or 60, 0 = off); `dn`: the noise suppressor on/off, `d` (its 1 setting, `denoise_amount`), `dgr`: how far it turned the strip down in the last 10 ms frames, dB (0 when off or at a sample rate other than 48 kHz); `dk`: the ducker on/off, `k` (its 6 settings in the order of the `dynset` table; the first, the key, is a strip number), `kgr`: how far it turned the strip down in the last cycle, dB (≤ 0); `cg`: the clip guard on/off, `cgs` (its 1 setting, `clipguard_ceiling`), `cggr`: how far it held the strip down lately, dB (≥ 0, falls back at 20 dB a second). |
 
 ## Other answers
 
@@ -413,6 +415,12 @@ Added after 2.9.2: the EQ bands, the gate and compressor settings, VBAN and the 
 | `/strips/{1-6}/hum` | `off`, `50` or `60`: the hum remover (a choice) |
 | `/strips/{1-6}/denoise` | on/off: the noise suppressor (RNNoise, 48 kHz only, the strip runs 20 ms later) |
 | `/strips/{1-6}/denoise/amount_pct` | 0 to 100 %: how much of the suppressed signal replaces the original |
+| `/strips/{1-6}/duck` | on/off: the ducker (this strip goes down while its key strip sounds) |
+| `/strips/{1-6}/duck/key` | 1 to 6, whole numbers: the key strip (usually the microphone); the strip itself = no ducking |
+| `/strips/{1-6}/duck/threshold_db`, `depth_db` | -80 to 0 dB (the key's level, after its fader), -60 to 0 dB (how far down) |
+| `/strips/{1-6}/duck/attack_ms`, `hold_ms`, `release_ms` | 1 to 1000, 0 to 3000, 10 to 5000 ms |
+| `/strips/{1-6}/clipguard` | on/off: the clip guard (a ceiling at the end of the strip) |
+| `/strips/{1-6}/clipguard/ceiling_db` | -24 to 0 dBFS |
 | `/vban/on` | on/off: VBAN as a whole |
 | `/vban/port` | The UDP port it listens on, 1 to 65535 |
 | `/vban/in/{1-8}/on` | on/off: incoming stream 1 to 8 |

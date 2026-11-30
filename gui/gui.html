@@ -465,7 +465,7 @@ dialog::backdrop { background: var(--overlay); }
 .dyncard .bhead { display: flex; justify-content: space-between; align-items: center; font-weight: 700; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; }
 .dynfields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .dynfields label { display: flex; flex-direction: column; gap: 3px; font-size: 8.5px; color: var(--muted); letter-spacing: .08em; text-transform: uppercase; }
-.dynfields input { width: 100%; border: 1px solid var(--raised-edge); border-radius: 6px; padding: 3px 7px; background: var(--sunk); min-height: 26px; font-size: 11px; color: var(--text); }
+.dynfields input, .dynfields select { width: 100%; border: 1px solid var(--raised-edge); border-radius: 6px; padding: 3px 7px; background: var(--sunk); min-height: 26px; font-size: 11px; color: var(--text); }
 .grrow { display: flex; align-items: center; gap: 8px; font-size: 9px; color: var(--muted); letter-spacing: .06em; text-transform: uppercase; }
 .grbar { flex: 1; height: 8px; border-radius: 4px; background: var(--sunk); overflow: hidden; display: flex; justify-content: flex-end; }
 .grbar i { display: block; height: 100%; width: 0; background: var(--amber); transition: width .08s linear; }
@@ -1435,7 +1435,7 @@ useLook(document.documentElement.dataset.look || "classic");
   <div class="dlg-head">
     <h3 id="dyn-h">Clean-up &amp; dynamics</h3>
     <button class="tool" id="voicepreset" title="Voice clean-up: hum remover on 50 Hz, noise suppressor on at 100 %, EQ on with band 1 a low cut at 100 Hz and band 6 a high cut at 16 kHz (bands 2 to 5 stay as they are)">Voice preset</button>
-    <button class="tool" id="dynreset" title="Every gate, compressor and noise suppressor setting back to its default (the On switches and the hum remover stay)">Reset settings</button>
+    <button class="tool" id="dynreset" title="Every gate, compressor, noise suppressor, ducker and clip guard setting back to its default (the On switches and the hum remover stay)">Reset settings</button>
     <button class="tool" id="dynclose">Close</button>
   </div>
   <div class="dlg-body">
@@ -1462,8 +1462,20 @@ useLook(document.documentElement.dataset.look || "classic");
         <div class="grrow"><span>Reduction</span><div class="grbar" title="How far the compressor turns the strip down now"><i id="compgr"></i></div><span class="num" id="compgrt">0.0 dB</span></div>
         <p class="dynnote">Above the threshold the level rises only 1/ratio as fast, so loud and quiet parts come closer together. Make-up gain brings the whole strip back up.</p>
       </div>
+      <div class="dyncard" id="duckcard">
+        <div class="bhead"><span>Ducker</span><button class="tool switch" id="duckon" aria-pressed="false">Off</button></div>
+        <div class="dynfields" id="duckfields"><label>Ducked by <select id="duckkey" title="The strip whose sound turns this one down, usually your microphone"></select></label></div>
+        <div class="grrow"><span>Ducked</span><div class="grbar" title="How far the ducker turns the strip down now"><i id="duckgr"></i></div><span class="num" id="duckgrt">off</span></div>
+        <p class="dynnote" id="ducknote">Turns this strip down while the strip it is ducked by sounds: music under your voice, on every bus at once. Depth: how far down. It stays down through pauses shorter than the hold time. A muted key strip ducks nothing.</p>
+      </div>
+      <div class="dyncard" id="cgcard">
+        <div class="bhead"><span>Clip guard</span><button class="tool switch" id="cgon" aria-pressed="false">Off</button></div>
+        <div class="dynfields" id="cgfields"></div>
+        <div class="grrow"><span>Held</span><div class="grbar" title="How far the clip guard held the strip down lately"><i id="cggr"></i></div><span class="num" id="cggrt">off</span></div>
+        <p class="dynnote">A ceiling at the very end of the strip, after its fader: a sudden shout or a hot gain never leaves the strip above it, so nothing it sends clips. Below the ceiling the strip is unchanged.</p>
+      </div>
     </div>
-    <p class="dynnote" style="margin-top:12px">In this order, all before the EQ: hum remover, noise suppressor, gate, compressor. The gate and compressor read the level after the GAIN knob. Off, each leaves the strip unchanged.</p>
+    <p class="dynnote" style="margin-top:12px">In this order, all before the EQ: hum remover, noise suppressor, gate, compressor. The gate and compressor read the level after the GAIN knob. After the fader: ducker, then clip guard. Off, each leaves the strip unchanged.</p>
   </div>
 </dialog>
 
@@ -3658,8 +3670,8 @@ function render(S) {
       setPressed(u.eq, c.eq.on);
       setTitle(u.eq, "EQ of " + IDS[ch] + " is " + (c.eq.on ? "on" : "off") + ": open the editor");
       if (u.dyn && c.dyn) {
-        setPressed(u.dyn, !!(c.dyn.gate || c.dyn.comp || c.dyn.hum || c.dyn.dn));
-        const parts = (c.dyn.hum ? ["hum remover " + c.dyn.hum + " Hz"] : []).concat(c.dyn.dn ? ["noise suppressor on"] : [], c.dyn.gate ? ["gate on"] : [], c.dyn.comp ? ["compressor on"] : []);
+        setPressed(u.dyn, !!(c.dyn.gate || c.dyn.comp || c.dyn.hum || c.dyn.dn || c.dyn.dk || c.dyn.cg));
+        const parts = (c.dyn.hum ? ["hum remover " + c.dyn.hum + " Hz"] : []).concat(c.dyn.dn ? ["noise suppressor on"] : [], c.dyn.gate ? ["gate on"] : [], c.dyn.comp ? ["compressor on"] : [], c.dyn.dk ? ["ducked by strip " + Math.round(c.dyn.k[0])] : [], c.dyn.cg ? ["clip guard on"] : []);
         setTitle(u.dyn, "Clean-up and dynamics of " + IDS[ch] + ": " + (parts.join(", ") || "off") + ". Click to open the editor");
       }
       u.routes.forEach((k, b) => { if (!held("route" + ch + b)) setPressed(k, (c.routes >> b) & 1); });
@@ -4136,13 +4148,17 @@ $("eqreset").addEventListener("click", () => {
 // [config key, label, unit, min, max, default]: the same table as dynamics.rs
 const GATE_SPEC = [["gate_threshold", "Threshold", "dB", -80, 0, -50], ["gate_range", "Range", "dB", -80, 0, -80], ["gate_attack", "Attack", "ms", 0.1, 50, 1], ["gate_hold", "Hold", "ms", 0, 2000, 100], ["gate_release", "Release", "ms", 5, 4000, 200]];
 const DN_SPEC = [["denoise_amount", "Amount", "%", 0, 100, 100]];
+const DUCK_SPEC = [["duck_key", "Key strip", "", 1, 6, 1], ["duck_threshold", "Threshold", "dB", -80, 0, -40], ["duck_depth", "Depth", "dB", -60, 0, -15], ["duck_attack", "Attack", "ms", 1, 1000, 30], ["duck_hold", "Hold", "ms", 0, 3000, 300], ["duck_release", "Release", "ms", 10, 5000, 800]];
+const CG_SPEC = [["clipguard_ceiling", "Ceiling", "dB", -24, 0, -1]];
 const COMP_SPEC = [["comp_threshold", "Threshold", "dB", -60, 0, -18], ["comp_ratio", "Ratio", ":1", 1, 20, 3], ["comp_knee", "Knee", "dB", 0, 24, 6], ["comp_attack", "Attack", "ms", 0.1, 200, 10], ["comp_release", "Release", "ms", 10, 4000, 150], ["comp_makeup", "Make-up", "dB", 0, 24, 0]];
 let dynCh = -1;
-const dynInputs = { g: [], c: [], d: [] };
+const dynInputs = { g: [], c: [], d: [], k: [], cgs: [] };
 const fmtDyn = (v) => (Math.round(v * 10) / 10).toString();
 (function buildDyn() {
-  for (const [which, spec, box] of [["g", GATE_SPEC, "gatefields"], ["c", COMP_SPEC, "compfields"], ["d", DN_SPEC, "dnfields"]]) {
-    spec.forEach(([key, label, unit, lo, hi]) => {
+  // (the ducker's key, its first setting, is the "Ducked by" list instead)
+  for (const [which, spec, box, from] of [["g", GATE_SPEC, "gatefields", 0], ["c", COMP_SPEC, "compfields", 0], ["d", DN_SPEC, "dnfields", 0], ["k", DUCK_SPEC, "duckfields", 1], ["cgs", CG_SPEC, "cgfields", 0]]) {
+    spec.forEach(([key, label, unit, lo, hi], idx) => {
+      if (idx < from) return;
       const l = el("label", null, label + " " + unit);
       const i = el("input");
       i.inputMode = "decimal"; i.spellcheck = false;
@@ -4159,9 +4175,15 @@ const fmtDyn = (v) => (Math.round(v * 10) / 10).toString();
       });
       l.append(i);
       $(box).append(l);
-      dynInputs[which].push({ key, i });
+      dynInputs[which].push({ key, i, idx });
     });
   }
+  $("duckkey").addEventListener("change", () => {
+    if (dynCh < 0) return;
+    const v = Number($("duckkey").value);
+    hold("dyn" + dynCh + "duck_key", 1500);
+    send({ op: "dynset", ch: dynCh, key: "duck_key", v }, true);
+  });
 })();
 function renderDyn(S, force) {
   if (dynCh < 0 || !S) return;
@@ -4174,14 +4196,31 @@ function renderDyn(S, force) {
   // keep the page's own text before the first render can replace it
   if (dnNote.dataset.text === undefined) dnNote.dataset.text = dnNote.textContent;
   setText(dnNote, dnOk ? dnNote.dataset.text : "Only works at 48 kHz; the sound server runs at " + S.sr + " Hz, so it passes the strip through unchanged.");
-  for (const [which, on, card, sw] of [["g", c.dyn.gate, "gatecard", "gateon"], ["c", c.dyn.comp, "compcard", "compon"], ["d", !!c.dyn.dn, "dncard", "dnon"]]) {
+  for (const [which, on, card, sw] of [["g", c.dyn.gate, "gatecard", "gateon"], ["c", c.dyn.comp, "compcard", "compon"], ["d", !!c.dyn.dn, "dncard", "dnon"], ["k", !!c.dyn.dk, "duckcard", "duckon"], ["cgs", !!c.dyn.cg, "cgcard", "cgon"]]) {
     if (!held(sw + dynCh)) { setPressed($(sw), on); setText($(sw), on ? "On" : "Off"); }
     $(card).classList.toggle("off", !on);
-    dynInputs[which].forEach(({ key, i }, k) => {
+    if (!c.dyn[which]) continue;
+    dynInputs[which].forEach(({ key, i, idx }) => {
       if (document.activeElement === i || held("dyn" + dynCh + key)) return;
-      const v = fmtDyn(c.dyn[which][k]);
+      const v = fmtDyn(c.dyn[which][idx]);
       if (force || i.value !== v) i.value = v;
     });
+  }
+  // the ducker's key: every other strip, by number and name
+  const dk = $("duckkey");
+  if (c.dyn.k && document.activeElement !== dk && !held("dyn" + dynCh + "duck_key")) {
+    const want = Math.round(c.dyn.k[0]);
+    const opts = [];
+    for (let s = 0; s < NUM_STRIPS; s++) {
+      const name = S.ch[s].name ? S.ch[s].id + " " + S.ch[s].name : "Strip " + S.ch[s].id;
+      opts.push([s + 1, s === dynCh ? name + " (itself: no ducking)" : name]);
+    }
+    const sig = opts.map((o) => o.join(":")).join("|");
+    if (force || dk.dataset.sig !== sig) {
+      dk.replaceChildren(...opts.map(([v, t]) => { const o = el("option", null, t); o.value = String(v); return o; }));
+      dk.dataset.sig = sig;
+    }
+    if (dk.value !== String(want)) dk.value = String(want);
   }
   // gain reduction: 0 .. 40 dB across the bar
   const gg = c.dyn.gate ? c.dyn.ggr : 0, cg = c.dyn.comp ? c.dyn.cgr : 0;
@@ -4192,6 +4231,12 @@ function renderDyn(S, force) {
   const dg = c.dyn.dn ? (c.dyn.dgr || 0) : 0;
   $("dngr").style.width = Math.min(100, (-dg / 40) * 100).toFixed(1) + "%";
   setText($("dngrt"), c.dyn.dn ? dg.toFixed(1) + " dB" : "off");
+  const kg = c.dyn.dk ? (c.dyn.kgr || 0) : 0;
+  $("duckgr").style.width = Math.min(100, (-kg / 40) * 100).toFixed(1) + "%";
+  setText($("duckgrt"), c.dyn.dk ? (kg > -0.1 ? "not now" : kg.toFixed(1) + " dB") : "off");
+  const hg = c.dyn.cg ? (c.dyn.cggr || 0) : 0;
+  $("cggr").style.width = Math.min(100, (hg / 20) * 100).toFixed(1) + "%";
+  setText($("cggrt"), c.dyn.cg ? (hg < 0.1 ? "clear" : "−" + hg.toFixed(1) + " dB") : "off");
 }
 function openDyn(ch) {
   if (ch < 0 || ch >= NUM_STRIPS) return;
@@ -4214,6 +4259,8 @@ function wireDynSwitch(sw, field, sendIt) {
 wireDynSwitch("gateon", "gate", (ch, v) => send({ op: "gate", ch, v }, true));
 wireDynSwitch("compon", "comp", (ch, v) => send({ op: "comp", ch, v }, true));
 wireDynSwitch("dnon", "dn", (ch, v) => send({ op: "denoise", ch, v }, true));
+wireDynSwitch("duckon", "dk", (ch, v) => send({ op: "duck", ch, v }, true));
+wireDynSwitch("cgon", "cg", (ch, v) => send({ op: "clipguard", ch, v }, true));
 for (const hz of [0, 50, 60]) {
   $("hum" + hz).addEventListener("click", () => {
     if (dynCh < 0) return;

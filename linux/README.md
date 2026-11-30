@@ -113,12 +113,12 @@ Click a strip to select it (green outline); then **M** mutes it, **S** solos it,
 
 **The recorder:** the **state** (ready, recording, playing, with the free disk space), the **waveform** of the selected recording (‹ › go through your takes; click into it to play from there; while recording it shows the armed channels' level), the **time code**, and **PLAY** (PAUSE while playing), **REC** and **STOP** (stops playback and recording). **PLAY BACK ON** chooses the buses recordings play on (V1 by default; it does not change what is recorded): playback joins those buses before their EQ and fader, so it is heard, recorded and sent like anything else on them. **ARMED TRACKS · RECORDED** are the channels that are recorded: MIX puts them into one stereo file, MULTI writes one file per channel. **FORMAT** is MP3 (the default), or 16-bit, 24-bit or 32-bit float WAV. **OPEN** opens the recordings folder; the bar at the bottom is the disk.
 
-**Scenes:** the **SCENE** menu saves the whole mix under a name ("Save the mix as a new scene…") and loads it back with one click; "Update" saves over the current scene, "Delete" (click twice) removes it. A scene holds every fader, gain, pan, mute, solo, mono, routing, EQ, gate and compressor, and the armed tracks; it never changes names, devices, VBAN or recorder settings, and everything changes with the usual click-free ramps. Scenes are small files in `~/.config/bananasplit/scenes/`. Loading one is all or nothing at the file level: the whole file is read and checked first, and a file with an error (a key that does not belong in a scene, a bad value) changes nothing; the message names the line. A good file then sets every value it holds, one after another, each with the usual ramp. The buses' limiters are not part of a scene and stay where they are.
+**Scenes:** the **SCENE** menu saves the whole mix under a name ("Save the mix as a new scene…") and loads it back with one click; "Update" saves over the current scene, "Delete" (click twice) removes it. A scene holds every fader, gain, pan, mute, solo, mono, routing, EQ, gate, compressor, ducker and clip guard, and the armed tracks; it never changes names, devices, VBAN or recorder settings, and everything changes with the usual click-free ramps. Scenes are small files in `~/.config/bananasplit/scenes/`. Loading one is all or nothing at the file level: the whole file is read and checked first, and a file with an error (a key that does not belong in a scene, a bad value) changes nothing; the message names the line. A good file then sets every value it holds, one after another, each with the usual ramp. The buses' limiters are not part of a scene and stay where they are.
 
 **MENU:** Save settings, Reconnect devices, Open the recordings folder, **Theme** (Classic or Console), **Mode** (Dark, Light, or Auto to follow the desktop's light or dark style, GNOME's included), **Zoom**, **MIDI controllers…** (see [MIDI controllers](#midi-controllers)), **Start with the system**, **Closing the window keeps it running**, Add BananaSplit to the app menu (when it is not there yet), and **Quit BananaSplit** (click twice; it removes the virtual cables). The **VBAN** button opens the network audio window (its dot is green while streams flow).
 
 * **EQ editor:** drag a numbered point on the curve to change that band's frequency and gain, scroll over it to change its Q, double-click it to flatten it, or select it and use the arrow keys (Page Up/Down for Q, Space for on/off). Below the curve, each band has its on switch, type, frequency (`1.5k` works), gain and Q. The switch at the top turns the channel's EQ on and off.
-* **Clean-up and dynamics (DYN):** the hum remover (Off, 50 Hz, 60 Hz), the noise suppressor, the gate and the compressor. Each has an On switch, its settings (type a value, Enter) and, except the hum remover, a bar that shows how far it turns the strip down right now. **Voice preset** sets up a voice microphone in one click: hum remover on 50 Hz, noise suppressor on at 100 %, and the EQ on with band 1 a low cut at 100 Hz and band 6 a high cut at 16 kHz (bands 2 to 5 stay as they are). **Reset settings** puts every gate, compressor and noise suppressor value back to its default and leaves the On switches and the hum remover as they are.
+* **Clean-up and dynamics (DYN):** the hum remover (Off, 50 Hz, 60 Hz), the noise suppressor, the gate, the compressor, the [ducker and the clip guard](#ducker-and-clip-guard) (the ducker's key strip is a list, "Ducked by"). Each has an On switch, its settings (type a value, Enter) and, except the hum remover, a bar that shows how far it turns the strip down right now. **Voice preset** sets up a voice microphone in one click: hum remover on 50 Hz, noise suppressor on at 100 %, and the EQ on with band 1 a low cut at 100 Hz and band 6 a high cut at 16 kHz (bands 2 to 5 stay as they are). **Reset settings** puts every gate, compressor, noise suppressor, ducker and clip guard value back to its default and leaves the On switches and the hum remover as they are.
 * **VBAN window:** this computer's IP addresses (with Copy, and each network's broadcast address), the on switch, the UDP port, the incoming and outgoing streams with their status, and a list of streams that arrive but are not set up yet; **Receive** next to one of those adds it as an incoming stream. The VBAN button shows the main IP address while VBAN is on.
 
 ### Channel menus
@@ -251,6 +251,29 @@ It closes again 4 dB below the threshold, so a level right at the threshold does
 * Both are off by default. Off, and settled, they do nothing at all: the audio is unchanged bit for bit.
 * Switching either one on or off, and moving the make-up gain, glides over 10 ms; every other change acts through the attack and release, so nothing clicks.
 * The window's editor shows how far each one turns the strip down right now. The strip's meter shows the level after them (and after the EQ and fader); while the strip is muted, the grey meter shows what comes in.
+
+## Ducker and clip guard
+
+Every input strip has a ducker and a clip guard, in that order, after its fader and before its routes: what they do reaches every bus the strip goes to, the strip's meter and the recorder. Both are off by default; off, and settled, they leave the audio unchanged bit for bit and compute nothing.
+
+**Ducker** (`duck = on`): turns the strip down while another strip, its key, sounds. Put it on the music strip with your microphone's strip as the key, and the music goes down while you talk and comes back when you stop, on the stream and in your headphones alike.
+
+| Setting | Key | Range | Default | What it does |
+|---|---|---|---|---|
+| Ducked by | `duck_key` | strip 1 to 6 | 1 | the key strip (usually the microphone) |
+| Threshold | `duck_threshold` | −80 to 0 dB | −40 | the key's level that starts the ducking |
+| Depth | `duck_depth` | −60 to 0 dB | −15 | how far the strip goes down |
+| Attack | `duck_attack` | 1 to 1000 ms | 30 | how fast it goes down |
+| Hold | `duck_hold` | 0 to 3000 ms | 300 | how long it stays down after the key goes quiet (pauses between words) |
+| Release | `duck_release` | 10 to 5000 ms | 800 | how fast it comes back |
+
+* The key is read **after its own fader and mute**: a muted microphone ducks nothing, and the threshold follows what the key strip really sends. It counts as quiet again 3 dB below the threshold, so a level right at the threshold does not make it flutter.
+* The gain moves in dB, down over the attack and up over the release, so the music fades rather than jumps. Switched off while down, it comes back over the release.
+* **No added latency, any order:** the key is read in the same audio cycle, and every ducker reads its key before any strip is ducked, so two strips may duck each other and the order of the strips never matters. A strip set to duck itself does nothing.
+
+**Clip guard** (`clipguard = on`, `clipguard_ceiling` −24 to 0 dBFS, default −1): a ceiling at the very end of the strip. A sudden shout, a hot GAIN knob or a fader at +12 never leaves the strip above it, so nothing the strip sends clips on its way to the buses, the stream or a recording. It is the same brickwall as the [bus limiter](#bus-limiter) (no look-ahead, no added latency, a 5 ms hold and an 80 ms release, one gain for left and right), placed on the strip, so it works with any microphone. Below the ceiling the strip is unchanged. It cannot repair sound that clipped before it reached BananaSplit (in the microphone or the sound card): keep the sound card's input level below its top.
+
+The DYN editor shows how far the ducker turns the strip down now and how far the clip guard held it down lately. In the API: `op=duck`, `op=clipguard`, `dynset` with the keys above, and `/strips/{1-6}/duck/...`, `/strips/{1-6}/clipguard/...` in API v1, which MIDI controllers can learn as well.
 
 ## Bus limiter
 
@@ -418,6 +441,8 @@ gate_threshold = -40
 comp = on
 comp_ratio = 4
 comp_makeup = 3
+# ducker and clip guard (strips only): on | off (default off), see Ducker and clip guard
+clipguard = on
 
 [recorder]
 folder = ~/Music/BananaSplit

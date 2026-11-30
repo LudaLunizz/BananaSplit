@@ -1,8 +1,8 @@
 //! The two editors a strip or bus opens: the EQ (six bands on a curve, as
 //! the page's EQ dialog) and, on strips, clean-up and dynamics (hum
-//! remover, noise suppressor, gate, compressor). The same commands as the
-//! page: `eq`, `band`, `eqreset`, `hum`, `denoise`, `gate`, `comp`,
-//! `dynset`, `dynreset`.
+//! remover, noise suppressor, gate, compressor, ducker, clip guard). The
+//! same commands as the page: `eq`, `band`, `eqreset`, `hum`, `denoise`,
+//! `gate`, `comp`, `duck`, `clipguard`, `dynset`, `dynreset`.
 
 use crate::state::{Band, State};
 use crate::view::{Mixer, Sink, col, id};
@@ -44,6 +44,16 @@ pub const COMP: [(&str, &str, &str, f64, f64); 6] = [
 ];
 /// The noise suppressor's setting.
 pub const DENOISE: [(&str, &str, &str, f64, f64); 1] = [("denoise_amount", "Amount", "%", 0.0, 100.0)];
+/// The ducker's settings after its key strip (`duck_key`, a list of its own).
+pub const DUCK: [(&str, &str, &str, f64, f64); 5] = [
+    ("duck_threshold", "Threshold", "dB", -80.0, 0.0),
+    ("duck_depth", "Depth", "dB", -60.0, 0.0),
+    ("duck_attack", "Attack", "ms", 1.0, 1000.0),
+    ("duck_hold", "Hold", "ms", 0.0, 3000.0),
+    ("duck_release", "Release", "ms", 10.0, 5000.0),
+];
+/// The clip guard's setting.
+pub const GUARD: [(&str, &str, &str, f64, f64); 1] = [("clipguard_ceiling", "Ceiling", "dB", -24.0, 0.0)];
 
 /// Does a band of this type have a gain?
 pub fn has_gain(kind: &str) -> bool {
@@ -391,7 +401,9 @@ impl Mixer {
             }
             if ui
                 .button("Reset settings")
-                .on_hover_text("Every gate, compressor and noise suppressor setting back to its default")
+                .on_hover_text(
+                    "Every gate, compressor, noise suppressor, ducker and clip guard setting back to its default",
+                )
                 .clicked()
             {
                 sink.send("dynreset", &[("op", "dynreset"), ("ch", &chs)]);
@@ -442,9 +454,70 @@ impl Mixer {
             });
         });
         ui.add_space(8.0);
+        ui.columns(2, |cols| {
+            card(&mut cols[0], "Ducker", |ui| {
+                self.switch(ui, sink, now, &format!("duck{ch}"), d.dk, &[("op", "duck"), ("ch", &chs)]);
+                // the key strip: every strip by number and name
+                let hk = format!("dyn{ch}/duck_key");
+                let key = self.held(&hk, d.k.first().copied().unwrap_or(1.0), now).round().clamp(1.0, 6.0) as usize;
+                let name = |i: usize| {
+                    let c = &s.ch[i - 1];
+                    let n = if c.name.is_empty() { format!("Strip {}", c.id) } else { format!("{} {}", c.id, c.name) };
+                    if i == ch + 1 { format!("{n} (itself: no ducking)") } else { n }
+                };
+                egui::ComboBox::from_id_salt(("duckkey", ch)).selected_text(format!("Ducked by {}", name(key))).show_ui(
+                    ui,
+                    |ui| {
+                        for i in 1..=s.ch.len().min(6) {
+                            if ui.selectable_label(i == key, name(i)).clicked() && i != key {
+                                self.hold(&hk, i as f64, now);
+                                sink.send(
+                                    &hk,
+                                    &[("op", "dynset"), ("ch", &chs), ("key", "duck_key"), ("v", &i.to_string())],
+                                );
+                            }
+                        }
+                    },
+                );
+                self.fields(ui, sink, now, ch, &DUCK, d.k.get(1..).unwrap_or(&[]));
+                let down = if d.dk { d.kgr } else { 0.0 };
+                gr(
+                    ui,
+                    "Ducked",
+                    down,
+                    if !d.dk {
+                        "off".into()
+                    } else if down > -0.1 {
+                        "not now".into()
+                    } else {
+                        format!("{down:.1} dB")
+                    },
+                );
+                note(ui, "Turns this strip down while the strip it is ducked by sounds: music under your voice, on every bus. A muted key strip ducks nothing.");
+            });
+            card(&mut cols[1], "Clip guard", |ui| {
+                self.switch(ui, sink, now, &format!("cg{ch}"), d.cg, &[("op", "clipguard"), ("ch", &chs)]);
+                self.fields(ui, sink, now, ch, &GUARD, &d.cgs);
+                let held = if d.cg { d.cggr } else { 0.0 };
+                gr(
+                    ui,
+                    "Held",
+                    -held,
+                    if !d.cg {
+                        "off".into()
+                    } else if held < 0.1 {
+                        "clear".into()
+                    } else {
+                        format!("−{held:.1} dB")
+                    },
+                );
+                note(ui, "A ceiling at the very end of the strip, after its fader: nothing it sends goes above it, so nothing clips.");
+            });
+        });
+        ui.add_space(8.0);
         note(
             ui,
-            "In this order, all before the EQ: hum remover, noise suppressor, gate, compressor. Off, each leaves the strip unchanged.",
+            "In this order, all before the EQ: hum remover, noise suppressor, gate, compressor. After the fader: ducker, then clip guard. Off, each leaves the strip unchanged.",
         );
         close
     }
