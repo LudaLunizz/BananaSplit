@@ -272,12 +272,11 @@ impl AppBuses {
             match cables::pactl(&["move-source-output", &id.to_string(), node]) {
                 Ok(_) => notes.push(format!("{} is back on {}{name}", key(s), BUS_IDS[b])),
                 Err(e) => {
-                    let now = Instant::now();
-                    let first = *self.failed.entry(id).or_insert(now);
-                    if first == now {
+                    let (first, again) = failed_move(&mut self.failed, id, Instant::now());
+                    if first {
                         notes.push(format!("could not put {} back on {}{name}: {e}", key(s), BUS_IDS[b]));
                     }
-                    if !gave_up(first, now) {
+                    if again {
                         retry.push(id); // not done: the next report tries again
                     }
                 }
@@ -300,6 +299,14 @@ fn gave_up(first: Instant, now: Instant) -> bool {
     now.duration_since(first) >= RETRY_FOR
 }
 
+/// A move of stream `id` failed at `now`: (the first failure, to be told;
+/// try it again on the next report). `failed` keeps when each first failed.
+/// Shared by the app buses and the app strips (`apphome`).
+pub fn failed_move(failed: &mut HashMap<u32, Instant>, id: u32, now: Instant) -> (bool, bool) {
+    let first = *failed.entry(id).or_insert(now);
+    (first == now, !gave_up(first, now))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -310,6 +317,10 @@ mod tests {
         assert!(!gave_up(t, t), "tried again at first");
         assert!(!gave_up(t, t + Duration::from_secs(29)));
         assert!(gave_up(t, t + RETRY_FOR), "then left alone");
+        let mut failed = HashMap::new();
+        assert_eq!(failed_move(&mut failed, 7, t), (true, true), "told once, tried again");
+        assert_eq!(failed_move(&mut failed, 7, t + Duration::from_secs(5)), (false, true));
+        assert_eq!(failed_move(&mut failed, 7, t + RETRY_FOR), (false, false), "given up");
     }
 
     fn st(id: u32, binary: &str, target: u32, pinned: &str) -> Stream {
