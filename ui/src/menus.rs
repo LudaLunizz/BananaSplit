@@ -184,8 +184,17 @@ impl Mixer {
         } else {
             format!("Off: no app can record {cid}")
         };
-        if item(ui, Some(c.cable.on), &c.cable.name, &sub, "", !d.cables.ok, d.cables.ok).clicked() {
-            send(&[("op", "cable"), ("ch", &chs), ("v", if c.cable.on { "0" } else { "1" })]);
+        // with none installed (macOS without BlackHole, Windows without a
+        // cable) the line explains them, as on the page; only an error that
+        // is all there is to say leaves it dead
+        if item(ui, Some(c.cable.on), &c.cable.name, &sub, "", !d.cables.ok, d.cables.ok || d.cables.none).clicked() {
+            if d.cables.ok {
+                send(&[("op", "cable"), ("ch", &chs), ("v", if c.cable.on { "0" } else { "1" })]);
+            } else {
+                self.ov.open = None;
+                self.open_dialog(crate::dialogs::Dialog::Cables, sink);
+                return;
+            }
         }
 
         // apps, moved into the cable
