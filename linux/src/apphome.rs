@@ -206,7 +206,9 @@ impl AppHomes {
         if let Some(e) = &self.unreadable {
             return Err(format!("{} not saved: it cannot be read ({e}); fix or delete it", self.path.display()));
         }
-        std::fs::write(&self.path, render(&self.homes))
+        // whole or not at all (a full disk or a kill mid-write left an
+        // empty file: every app's place lost), as every other file is saved
+        crate::desktop::write_atomic(&self.path, render(&self.homes).as_bytes())
             .map_err(|e| format!("cannot save {}: {e}", self.path.display()))?;
         self.stamp = mtime(&self.path);
         Ok(())
@@ -413,6 +415,22 @@ mod tests {
         assert!(p.learn.is_empty() && p.forget.is_empty());
         // already there: nothing to do
         assert!(plan(&h, &[strawberry(5, 55)], sink, &cables(), ours, &HashSet::new()).moves.is_empty());
+    }
+
+    /// A save that cannot be done leaves the file as it was (it was emptied).
+    #[test]
+    fn a_failed_save_keeps_the_old_file() {
+        let d = std::env::temp_dir().join(format!("bs-apphome-atomic-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let file = d.join(FILE);
+        std::fs::write(&file, "2 Discord\n5 strawberry\n").unwrap();
+        let mut a = AppHomes::load(&d.join("bananasplit.ini"));
+        // the temporary file's name is taken by a folder: the write fails
+        std::fs::create_dir_all(file.with_extension("bananasplit-tmp")).unwrap();
+        assert!(a.set("vlc", Some(3)).is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "2 Discord\n5 strawberry\n", "untouched");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
