@@ -386,15 +386,19 @@ fn window_visible() -> bool {
         .unwrap_or(false)
 }
 
+/// Is there a window of our own to show? GTK may load and still have no
+/// display (a service started before the session's display variables): no
+/// window was made then, and the mixer's page opens in the browser instead.
+fn own_window(ui: bool, window: Ptr) -> bool {
+    ui && !window.is_null()
+}
+
 fn show_window(token: Option<&str>) {
     let Some((libs, win)) = with(|a| (a.libs, a.window)) else { return };
-    let Some((gtk, _, _)) = &libs.ui else {
+    let (Some((gtk, _, _)), true) = (&libs.ui, own_window(libs.ui.is_some(), win)) else {
         say(FromWindow::Open);
         return;
     };
-    if win.is_null() {
-        return;
-    }
     // SAFETY: valid window; `t` outlives the call.
     unsafe {
         if let Some(t) = token.filter(|t| !t.is_empty() && *t != "-") {
@@ -428,13 +432,12 @@ fn hide_window() {
 /// already in front.
 fn toggle_window() {
     let Some((libs, win)) = with(|a| (a.libs, a.window)) else { return };
-    let Some((gtk, _, _)) = &libs.ui else {
+    let (Some((gtk, _, _)), true) = (&libs.ui, own_window(libs.ui.is_some(), win)) else {
         say(FromWindow::Open);
         return;
     };
     // SAFETY: valid window.
-    let front =
-        !win.is_null() && unsafe { (gtk.gtk_widget_get_visible)(win) != 0 && (gtk.gtk_window_is_active)(win) != 0 };
+    let front = unsafe { (gtk.gtk_widget_get_visible)(win) != 0 && (gtk.gtk_window_is_active)(win) != 0 };
     if front { hide_window() } else { show_window(None) }
 }
 
@@ -670,7 +673,8 @@ unsafe extern "C" fn method_call(
     inv: Ptr,
     _data: Ptr,
 ) {
-    let Some((libs, has_window, recording, rev)) = with(|a| (a.libs, a.libs.ui.is_some(), a.recording, a.menu_rev))
+    let Some((libs, has_window, recording, rev)) =
+        with(|a| (a.libs, own_window(a.libs.ui.is_some(), a.window), a.recording, a.menu_rev))
     else {
         return;
     };
@@ -1277,7 +1281,7 @@ unsafe extern "C" fn on_load_failed(_v: Ptr, _ev: c_int, _uri: *const c_char, _e
 unsafe extern "C" fn hidden_check(_d: Ptr) -> c_int {
     if !tray_available() {
         let Some((libs, win)) = with(|a| (a.libs, a.window)) else { return 0 };
-        if let Some((gtk, _, _)) = &libs.ui {
+        if let (Some((gtk, _, _)), true) = (&libs.ui, own_window(libs.ui.is_some(), win)) {
             // SAFETY: valid window.
             unsafe {
                 (gtk.gtk_window_iconify)(win);
@@ -1619,6 +1623,17 @@ mod tests {
         std::fs::write(out.join("status"), "connected\n").unwrap();
         assert!(drives_screen(&node));
         std::fs::remove_dir_all(&node).unwrap();
+    }
+
+    /// GTK loaded but no display: no window was made, so Show opens the
+    /// page in the browser instead of doing nothing.
+    #[test]
+    fn no_window_without_a_display() {
+        let mut x = 0u8;
+        let some: Ptr = (&raw mut x).cast();
+        assert!(own_window(true, some));
+        assert!(!own_window(true, std::ptr::null_mut()), "GTK there, but no display");
+        assert!(!own_window(false, some));
     }
 
     #[test]
