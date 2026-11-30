@@ -259,8 +259,15 @@ fn redirected_to_http(headers: &str) -> bool {
 /// `dest` with ".part" added, byte for byte (`display()` would change a
 /// folder name that is not UTF-8, and the download would go nowhere).
 fn part_path(dest: &Path) -> PathBuf {
-    let mut p = dest.as_os_str().to_owned();
-    p.push(".part");
+    with_suffix(dest, ".part")
+}
+
+/// `path` with `suffix` added to its name, without going through text: a
+/// folder whose name is not valid Unicode stays the same folder (through
+/// `display()` it became another, and the update could never be put in).
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut p = path.as_os_str().to_owned();
+    p.push(suffix);
     PathBuf::from(p)
 }
 
@@ -829,9 +836,9 @@ fn replace_one(
         #[cfg(windows)]
         {
             // A running program cannot be overwritten, but it can be renamed.
-            let mut old = PathBuf::from(format!("{}.old", target.display()));
+            let mut old = with_suffix(target, ".old");
             if old.exists() && std::fs::remove_file(&old).is_err() {
-                old = PathBuf::from(format!("{}.old-{}", target.display(), std::process::id()));
+                old = with_suffix(target, &format!(".old-{}", std::process::id()));
             }
             if let Err(e) = retry(|| std::fs::rename(target, &old)) {
                 let _ = std::fs::remove_file(&stage);
@@ -1784,6 +1791,16 @@ mod tests {
         let live = |p: &str| p == "77";
         // Windows
         assert!(stale(true, "bananasplit.exe", "bananasplit.exe.old", 5, &dead));
+        // the old program is put next to it in the very same folder, also one
+        // whose name is not valid Unicode
+        #[cfg(windows)]
+        {
+            use std::os::windows::ffi::{OsStrExt, OsStringExt};
+            let dir = PathBuf::from(std::ffi::OsString::from_wide(&[0xD800, u16::from(b'x')]));
+            let old = with_suffix(&dir.join("bananasplit.exe"), ".old");
+            assert_eq!(old.parent(), Some(dir.as_path()), "the same folder");
+            assert!(old.as_os_str().encode_wide().eq(dir.join("bananasplit.exe.old").as_os_str().encode_wide()));
+        }
         assert!(stale(true, "bananasplit.exe", "bananasplit.exe.old-123", 5, &dead));
         assert!(stale(true, "bananasplit.exe", "bananasplit.update-123.exe", 5, &dead));
         assert!(!stale(true, "bananasplit.exe", "bananasplit.update-5.exe", 5, &dead), "this process's own");
