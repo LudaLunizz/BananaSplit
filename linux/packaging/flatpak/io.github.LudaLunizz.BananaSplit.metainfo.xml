@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.22" date="2026-11-30">
+      <description>
+        <p>Twenty more fixes from a code review: the noise suppressor after mono, EQ fades at small periods, MIDI bindings and the token, page faders and API fades, the Windows and macOS window, and pactl parsing and non-UTF-8 paths on Linux. No new feature.</p>
+      </description>
+    </release>
     <release version="2.9.21" date="2026-11-30">
       <description>
         <p>Twenty fixes from a code review: the gate, the player, scenes and fades, the update window, the MIDI file, non-UTF-8 config paths and more. No new feature.</p>
