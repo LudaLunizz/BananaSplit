@@ -168,6 +168,11 @@ impl LimitRt {
                 hold_left -= 1;
             } else {
                 env = (env * rel).max(x);
+                // Flush: the decay would stall in the subnormal range and every
+                // sample would then run slow denormal maths.
+                if env < 1e-20 {
+                    env = 0.0;
+                }
             }
             if env > c {
                 let g = c / env;
@@ -223,6 +228,21 @@ mod tests {
             self.0 ^= self.0 << 5;
             (self.0 as f32 / u32::MAX as f32) * 2.0 - 1.0
         }
+    }
+
+    #[test]
+    fn the_detector_settles_to_zero_after_a_peak() {
+        let (p, mut rt) = rig(-6.0);
+        let mut l = vec![0.0f32; 256];
+        let mut r = vec![0.0f32; 256];
+        l[0] = 1.0;
+        rt.process(&p, &mut l, &mut r);
+        for _ in 0..(20 * 48_000 / 256) {
+            let mut l = vec![0.0f32; 256];
+            let mut r = vec![0.0f32; 256];
+            rt.process(&p, &mut l, &mut r);
+        }
+        assert_eq!(rt.env, 0.0, "stuck in the subnormals");
     }
 
     #[test]

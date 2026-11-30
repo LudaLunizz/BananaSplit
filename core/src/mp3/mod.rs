@@ -360,7 +360,14 @@ pub struct Reader {
     buf_at: u64,
     buf_len: usize,
     eof: bool,
+    /// VBR files: the byte offset of every [`INDEX_EVERY`]th frame, found by
+    /// walking the headers once on the first seek (the Xing table of contents
+    /// is only good to 1 % of the file).
+    frame_index: Option<Vec<u64>>,
 }
+
+/// Frames between two entries of the VBR frame index.
+const INDEX_EVERY: u64 = 64;
 
 const READ_CHUNK: usize = 64 * 1024;
 
@@ -390,6 +397,7 @@ impl Reader {
             buf_at: 0,
             buf_len: 0,
             eof: false,
+            frame_index: None,
         };
         r.seek(0)?;
         Ok(r)
@@ -447,6 +455,22 @@ impl Reader {
         Ok(None)
     }
 
+    /// The file offset of frames 0, 64, 128 ... of a VBR file, from walking
+    /// its headers. Ends early (and the seek then falls back to estimating)
+    /// where the frames stop following each other.
+    fn index_frames(&mut self) -> Result<Vec<u64>, String> {
+        let mut ix = Vec::new();
+        let (mut p, mut n) = (self.info.audio_start, 0u64);
+        while let Some(h) = self.header_at(p)? {
+            if n % INDEX_EVERY == 0 {
+                ix.push(p);
+            }
+            p += h.frame_len as u64;
+            n += 1;
+        }
+        Ok(ix)
+    }
+
     /// Continue at sample `sample` (0 = the first real one).
     ///
     /// A sample past the end goes to the end. Frames before the sample are
@@ -460,10 +484,11 @@ impl Reader {
         let k = target / spf;
         // frames decoded first and thrown away: the bit reservoir (up to 511
         // bytes of earlier frames) and the filters' memory must be there
-        let main = (self.info.cbr_offset(1).max(1)).saturating_sub(36).max(16);
+        // (VBR: the frames may be as small as the smallest: 16 bytes of main data)
+        let main = if self.info.cbr { (self.info.cbr_offset(1).max(1)).saturating_sub(36).max(16) } else { 16 };
         let preroll = 2 + 511u64.div_ceil(main);
         let start = k.saturating_sub(preroll);
-        let pos = if self.info.cbr {
+        let (start, pos) = if self.info.cbr {
             let est = self.info.audio_start + self.info.cbr_offset(start);
             // exact for encoders that pad like the standard; else the frame
             // that starts within a byte of it
@@ -475,23 +500,31 @@ impl Reader {
                     break;
                 }
             }
-            match found {
+            let p = match found {
                 Some(p) => p,
                 None => self.sync_from(est)?.unwrap_or(self.info.audio_end),
-            }
-        } else {
-            // VBR: from the table of contents, else in proportion
-            let frames = self.info.frames.max(1);
-            let bytes = self.info.audio_end.saturating_sub(self.info.audio_start);
-            let est = match &self.info.toc {
-                Some(toc) if start > 0 => {
-                    let pct = ((start * 100) / frames).min(99) as usize;
-                    bytes * u64::from(toc[pct]) / 256
-                }
-                _ => bytes * start / frames,
             };
-            let at = self.info.audio_start + est;
-            if start == 0 { self.info.audio_start } else { self.sync_from(at)?.unwrap_or(self.info.audio_end) }
+            (start, p)
+        } else if start == 0 {
+            (0, self.info.audio_start)
+        } else {
+            if self.frame_index.is_none() {
+                self.frame_index = Some(self.index_frames()?);
+            }
+            let hit = self.frame_index.as_ref().and_then(|ix| ix.get((start / INDEX_EVERY) as usize)).copied();
+            if let Some(p) = hit {
+                // exactly frame `start / 64 * 64`, from the walked headers
+                (start / INDEX_EVERY * INDEX_EVERY, p)
+            } else {
+                // a broken stretch: from the table of contents, else in proportion
+                let frames = self.info.frames.max(1);
+                let bytes = self.info.audio_end.saturating_sub(self.info.audio_start);
+                let est = match &self.info.toc {
+                    Some(toc) => bytes * u64::from(toc[((start * 100) / frames).min(99) as usize]) / 256,
+                    None => bytes * start / frames,
+                };
+                (start, self.sync_from(self.info.audio_start + est)?.unwrap_or(self.info.audio_end))
+            }
         };
         self.dec.reset();
         self.pcm.clear();
@@ -755,6 +788,49 @@ mod tests {
             }
         }
         let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// A seek in a VBR file (frames of very different sizes, no table of
+    /// contents to lean on) lands on exactly the sample a straight read gives.
+    #[test]
+    fn seeking_in_vbr_is_sample_exact() {
+        let d = tmpdir("seek-vbr");
+        let drop_info = |b: Vec<u8>| {
+            let skip = Header::parse(&b).unwrap().frame_len;
+            b[skip..].to_vec()
+        };
+        let lo = drop_info(encode(48000, 128, &signal(48000, 2 * 48_000)));
+        let hi = drop_info(encode(48000, 320, &signal(48000, 2 * 48_000)));
+        let p = d.join("vbr.mp3");
+        std::fs::write(&p, [lo, hi].concat()).unwrap();
+        let (info, all) = read_all(&p);
+        assert!(info.vbr);
+        let n = all.len() / 2;
+        let mut r = Reader::open(&p, &info).unwrap();
+        for pos in [0usize, 1, 5000, 48_000, 70_001, 90_000, 96_000, 100_000, n - 3000, n - 1] {
+            r.seek(pos as u64).unwrap();
+            let mut got = Vec::new();
+            while got.len() < 2 * 3000 && r.read(3000 - got.len() / 2, &mut got).unwrap() > 0 {}
+            let want = &all[2 * pos..(2 * (pos + 3000)).min(all.len())];
+            assert_eq!(got.len(), want.len(), "at {pos}");
+            assert!(got == want, "samples differ after a seek to {pos}");
+        }
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// A bitrate whose frame is too short for the Info frame is refused, not a panic.
+    #[test]
+    fn a_bitrate_too_low_for_the_info_frame_is_refused() {
+        assert!(enc::Encoder::new(48000, 32).is_err());
+        assert!(enc::Encoder::new(44100, 56).is_err());
+        assert!(enc::Encoder::new(48000, 64).is_ok());
+        for rate in [32000, 44100, 48000] {
+            for kbps in [32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320] {
+                if let Ok(e) = enc::Encoder::new(rate, kbps) {
+                    assert!(e.info_frame().len() >= 192, "{rate} {kbps}");
+                }
+            }
+        }
     }
 
     #[test]

@@ -1058,7 +1058,7 @@ fn draw_meter(p: &egui::Painter, r: Rect, lvl: [f64; 2], silenced: bool) {
     }
 }
 
-fn trim_khz(sr: u32) -> String {
+pub(crate) fn trim_khz(sr: u32) -> String {
     let k = f64::from(sr) / 1000.0;
     if k.fract() == 0.0 { format!("{k:.0}") } else { format!("{k:.1}") }
 }

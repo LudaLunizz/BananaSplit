@@ -1917,7 +1917,7 @@ function buildStrip(ch) {
   u.name = el("button", "name", id);
   u.name.title = "Double-click to rename";
   u.name.addEventListener("dblclick", () => startRename(u));
-  u.name.addEventListener("keydown", (e) => { if (e.key === "F2" || e.key === "Enter") { e.preventDefault(); startRename(u); } });
+  u.name.addEventListener("keydown", (e) => { if (e.key === "F2" || e.key === "Enter") { e.preventDefault(); e.stopPropagation(); startRename(u); } });
   nm.append(u.name);
   u.led = el("i", "led");
   sh.append(nm, u.led);
@@ -3405,6 +3405,8 @@ document.addEventListener("keydown", (e) => {
   if (t && (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA")) return;
   const u = ui[selected];
   const k = e.key;
+  // a held key must not flip a switch 30 times a second (only the strip keys repeat)
+  if (e.repeat && k !== "[" && k !== "]") return;
   if (k === " " && !(t && t.tagName === "BUTTON")) { playToggle(); }
   else if (k === "m" || k === "M") u.mute.click();
   else if ((k === "s" || k === "S") && u.solo) u.solo.click();

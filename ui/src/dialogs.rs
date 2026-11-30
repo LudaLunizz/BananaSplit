@@ -123,8 +123,10 @@ pub struct DialogState {
     pub midi_mode: String,
     /// The listen dialog's choice.
     pub listen_pick: Option<String>,
-    /// The first-start questions were asked (or put off) this time.
-    pub asked: bool,
+    /// The cables' welcome was asked (or put off) this time.
+    pub asked_welcome: bool,
+    /// "Which output do you listen on?" was asked (or put off) this time.
+    pub asked_listen: bool,
     /// The updater's revision the update notes were asked for.
     pub upd_rev: Option<u64>,
 }
@@ -151,13 +153,15 @@ impl Mixer {
     /// The questions of a first start: which output you listen on, and
     /// (Windows, macOS) the virtual cables' welcome.
     pub(crate) fn first_start(&mut self, s: &State, sink: &dyn Sink) {
-        if self.dlg.asked || self.dialog.is_some() || self.editor.is_some() {
+        if self.dialog.is_some() || self.editor.is_some() {
             return;
         }
-        self.dlg.asked = true;
-        if s.app.welcome && s.app.platform != "linux" {
+        // one question at a time, the welcome first; each is asked once
+        if s.app.welcome && s.app.platform != "linux" && !self.dlg.asked_welcome {
+            self.dlg.asked_welcome = true;
             self.open_dialog(Dialog::Cables, sink);
-        } else if s.app.listen.is_none() {
+        } else if s.app.listen.is_none() && !self.dlg.asked_listen {
+            self.dlg.asked_listen = true;
             self.open_dialog(Dialog::Listen, sink);
         }
     }
@@ -189,6 +193,7 @@ impl Mixer {
                 sink.act(&[("op", "cables"), ("a", "seen")]);
             }
             self.dialog = None;
+            self.dlg.listen_pick = None;
         }
     }
 
@@ -251,7 +256,14 @@ impl Mixer {
         ui.label(RichText::new("Incoming streams").color(col::TEXT));
         ui.label(dim("Added to a strip's input, before its EQ and fader."));
         for x in &v.seen {
-            ui.label(dim(&format!("“{}” from {} · {} kHz · {} ch · {}", x.name, x.from, x.sr / 1000, x.ch, x.format)));
+            ui.label(dim(&format!(
+                "“{}” from {} · {} kHz · {} ch · {}",
+                x.name,
+                x.from,
+                crate::view::trim_khz(x.sr),
+                x.ch,
+                x.format
+            )));
         }
         egui::Grid::new(id("vbanin")).striped(true).spacing([10.0, 4.0]).show(ui, |ui| {
             for h in ["On", "Stream name", "From IP (or any)", "Into strip", "Reserve ms", "Status"] {
@@ -820,6 +832,30 @@ fn state_text(state: &str, text: &str) -> RichText {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct Quiet;
+    impl Sink for Quiet {
+        fn send(&self, _: &str, _: &[(&str, &str)]) {}
+    }
+
+    #[test]
+    fn the_welcome_and_the_listen_question_are_both_asked() {
+        let mut m = Mixer::default();
+        let mut s = State::default();
+        s.app.platform = "windows".into();
+        s.app.welcome = true;
+        s.app.listen = None;
+        m.first_start(&s, &Quiet);
+        assert_eq!(m.dialog, Some(Dialog::Cables));
+        m.first_start(&s, &Quiet);
+        assert_eq!(m.dialog, Some(Dialog::Cables), "not over an open dialog");
+        m.dialog = None;
+        m.first_start(&s, &Quiet);
+        assert_eq!(m.dialog, Some(Dialog::Listen), "after the welcome, the listen question");
+        m.dialog = None;
+        m.first_start(&s, &Quiet);
+        assert_eq!(m.dialog, None, "each only once");
+    }
 
     #[test]
     fn modes_fit_the_control_and_the_target() {

@@ -164,6 +164,15 @@ async function until(pred, what, ms = 4000) {
   await until((s) => s.ch[4].mono, "key O makes it mono");
   await page.keyboard.press("o");
   await until((s) => !s.ch[4].mono, "key O again: stereo");
+  // a held key repeats: only the first press counts
+  await page.keyboard.down("o");
+  await until((s) => s.ch[4].mono, "a held O makes it mono once");
+  for (let i = 0; i < 5; i++) await page.keyboard.down("o");
+  await page.keyboard.up("o");
+  await sleep(300);
+  check((await state()).ch[4].mono, "the repeats of a held O do not flip it back and forth");
+  await page.keyboard.press("o");
+  await until((s) => !s.ch[4].mono, "key O again: stereo (after the hold)");
   await page.keyboard.press("]");
   check(await strip(5).evaluate((e) => e.classList.contains("sel")), "key ] selects the next strip");
 

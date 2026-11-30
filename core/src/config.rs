@@ -97,7 +97,7 @@
 //! `[recorder]` or `[vban]` section or EQ keys (written by an older BananaSplit)
 //! loads with their defaults.
 
-use crate::dynamics::{COMP, DENOISE, DUCK, DynSettings, GATE, GUARD, parse_hum};
+use crate::dynamics::{COMP, DENOISE, DUCK, DynSettings, GATE, GUARD, K_KEY, parse_hum};
 use crate::engine::{BUS_IDS, NUM_BUSES, NUM_STRIPS, Shared, bus_index, clamp_db, clamp_pan, clamp_trim};
 use crate::eq::{BANDS, Band, DEFAULT_BANDS, EqSettings};
 use crate::error::{IoError, into_string};
@@ -634,7 +634,8 @@ fn dynamics_key(d: &mut DynSettings, k: &str, v: &str) -> Option<Result<(), Stri
         _ => {}
     }
     if let Some(i) = DUCK.iter().position(|s| s.key == k) {
-        return Some(DUCK[i].parse(v).map(|x| d.duck[i] = x));
+        // the key is a strip number: whole, as the engine reads it
+        return Some(DUCK[i].parse(v).map(|x| d.duck[i] = if i == K_KEY { x.round() } else { x }));
     }
     if let Some(i) = GUARD.iter().position(|s| s.key == k) {
         return Some(GUARD[i].parse(v).map(|x| d.guard[i] = x));
@@ -1681,6 +1682,7 @@ mod tests {
         assert_eq!(back.strips[1].dynamics, c.strips[1].dynamics);
         assert_eq!(back.strips[0].dynamics, c.strips[0].dynamics);
         assert!(Config::parse("[strip1]\nduck_key = 7\n").unwrap_err().msg.contains("out of range"));
+        assert_eq!(Config::parse("[strip1]\nduck_key = 2.6\n").unwrap().strips[0].dynamics.duck[K_KEY], 3.0);
         assert!(Config::parse("[strip1]\nclipguard_ceiling = 1\n").unwrap_err().msg.contains("out of range"));
     }
 

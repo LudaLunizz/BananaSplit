@@ -787,10 +787,15 @@ impl Encoder {
     ///
     /// # Errors
     /// `rate` is not 32000, 44100 or 48000, or `kbps` is not an MPEG-1
-    /// Layer III bitrate.
+    /// Layer III bitrate, or a frame at that rate and bitrate is under 192
+    /// bytes (too short for the Info frame).
     pub fn new(rate: u32, kbps: u32) -> Result<Encoder, String> {
         let ri = rate_index(rate).ok_or_else(|| format!("MP3 does not support {rate} Hz (32, 44.1 or 48 kHz)"))?;
         let bitrate_index = bitrate_index(kbps).ok_or_else(|| format!("{kbps} kbit/s is not an MP3 bitrate"))?;
+        // the Info frame (side info, Xing fields, LAME tag) needs 192 bytes
+        if 144_000 * u64::from(kbps) / u64::from(rate) < 192 {
+            return Err(format!("{kbps} kbit/s is too low for MP3 at {rate} Hz (its Info frame would not fit)"));
+        }
         consts();
         let fc = lowpass_hz(kbps).min(f64::from(rate) / 2.0 - 500.0);
         let taper = |f: f64| -> f32 {
