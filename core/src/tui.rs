@@ -74,6 +74,12 @@ pub fn decode(buf: &mut Vec<u8>) -> Vec<Key> {
                 if j >= buf.len() {
                     break;
                 }
+                if !(0x40..=0x7e).contains(&buf[j]) {
+                    // no final byte (a control code such as Ctrl-C, or a byte
+                    // above ASCII): not a sequence, the keys after ESC [ stand
+                    i += 2;
+                    continue;
+                }
                 match buf[j] {
                     b'A' => keys.push(Key::Up),
                     b'B' => keys.push(Key::Down),
@@ -92,6 +98,17 @@ pub fn decode(buf: &mut Vec<u8>) -> Vec<Key> {
     }
     buf.drain(..i.min(buf.len()));
     keys
+}
+
+/// How long a lone ESC waits for the rest of an escape sequence: a terminal
+/// sends a whole sequence at once, so an ESC still alone after this was the
+/// Esc key (left waiting, it would swallow the next keys as a sequence).
+pub const ESC_WAIT: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// Is what is left after [`decode`] the start of an escape sequence (that
+/// [`ESC_WAIT`] later is dropped by the caller)?
+pub fn waits_for_escape(buf: &[u8]) -> bool {
+    buf.first() == Some(&0x1b)
 }
 
 /// What the main loop is asked to do after a key press.
@@ -1268,6 +1285,16 @@ mod tests {
         };
         let v = View { status: "日本語".repeat(40), ..View::default() };
         fits(&v.render(&sh, &cfg, &info, &[]), 80);
+    }
+
+    #[test]
+    fn a_control_code_after_esc_bracket_is_a_key() {
+        let mut b = b"\x1b[\x03".to_vec();
+        assert_eq!(decode(&mut b), [Key::Char(3)], "Ctrl-C after Esc [ still quits");
+        let mut b = b"\x1b[,\x04".to_vec();
+        assert_eq!(decode(&mut b), [Key::Char(b','), Key::Char(4)]);
+        let mut b = b"\x1b".to_vec();
+        assert!(decode(&mut b).is_empty() && waits_for_escape(&b), "a lone ESC waits for the rest");
     }
 
     #[test]
