@@ -34,6 +34,22 @@ pub const MIDI_MODES: [(&str, &str); 7] = [
     ("trigger", "Button: press loads"),
 ];
 
+/// The mode a caught control starts with: the server's suggestion (an
+/// endless encoder is relative) when it fits, else the first that does.
+fn pick_mode(modes: &[&str], suggested: Option<&str>) -> String {
+    suggested.filter(|m| modes.contains(m)).or(modes.first().copied()).unwrap_or("").to_string()
+}
+
+/// A binding's pickup and LED/motor after one of them (`field`) is clicked:
+/// the server fills a field left out with its default, so both are sent.
+fn flags_after_click(takeover: bool, feedback: bool, field: &str) -> (&'static str, &'static str) {
+    let b01 = |on: bool| if on { "1" } else { "0" };
+    match field {
+        "takeover" => (b01(!takeover), b01(feedback)),
+        _ => (b01(takeover), b01(!feedback)),
+    }
+}
+
 /// The modes a control `src` may have for `target` (the server checks again).
 pub fn midi_modes(src: &str, target: &str, is_number: bool) -> Vec<&'static str> {
     let k = src.split(':').next().unwrap_or("");
@@ -121,6 +137,9 @@ pub struct DialogState {
     pub midi_target: String,
     /// MIDI: the mode picked.
     pub midi_mode: String,
+    /// MIDI: the control and target `midi_mode` was picked for (a new
+    /// control or target starts from its own suggestion again).
+    pub midi_mode_for: String,
     /// The listen dialog's choice.
     pub listen_pick: Option<String>,
     /// The cables' welcome was asked (or put off) this time.
@@ -470,13 +489,10 @@ impl Mixer {
                         );
                         let is_num = targets.iter().find(|t| t.0 == self.dlg.midi_target).is_some_and(|t| t.2);
                         let modes = midi_modes(src, &self.dlg.midi_target, is_num);
-                        if !modes.contains(&self.dlg.midi_mode.as_str()) {
-                            let want = mode.clone().unwrap_or_default();
-                            self.dlg.midi_mode = if modes.contains(&want.as_str()) {
-                                want
-                            } else {
-                                modes.first().unwrap_or(&"").to_string()
-                            };
+                        let key = format!("{src}\n{}", self.dlg.midi_target);
+                        if self.dlg.midi_mode_for != key || !modes.contains(&self.dlg.midi_mode.as_str()) {
+                            self.dlg.midi_mode = pick_mode(&modes, mode.as_deref());
+                            self.dlg.midi_mode_for = key;
                         }
                         let mlabel = MIDI_MODES.iter().find(|(k, _)| *k == self.dlg.midi_mode).map_or("—", |(_, l)| l);
                         egui::ComboBox::from_id_salt("midimode").width(190.0).selected_text(mlabel).show_ui(ui, |ui| {
@@ -517,6 +533,7 @@ impl Mixer {
                 ui.label(MIDI_MODES.iter().find(|(k, _)| *k == b.mode).map_or(b.mode.as_str(), |(_, l)| l));
                 let flag = |ui: &mut Ui, on: bool, field: &str| {
                     if ui.add(egui::Button::new(if on { "On" } else { "Off" }).selected(on)).clicked() {
+                        let (t, f) = flags_after_click(b.takeover, b.feedback, field);
                         sink.send(
                             &format!("midibind{}{field}", b.src),
                             &[
@@ -524,7 +541,8 @@ impl Mixer {
                                 ("src", &b.src),
                                 ("target", &b.target),
                                 ("mode", &b.mode),
-                                (field, if on { "0" } else { "1" }),
+                                ("takeover", t),
+                                ("feedback", f),
                             ],
                         );
                     }
@@ -855,6 +873,21 @@ mod tests {
         m.dialog = None;
         m.first_start(&s, &Quiet);
         assert_eq!(m.dialog, None, "each only once");
+    }
+
+    #[test]
+    fn a_click_on_one_flag_keeps_the_other() {
+        assert_eq!(flags_after_click(true, false, "takeover"), ("0", "0"), "LED/motor stays off");
+        assert_eq!(flags_after_click(false, true, "feedback"), ("0", "0"), "pickup stays off");
+        assert_eq!(flags_after_click(true, true, "feedback"), ("1", "0"));
+    }
+
+    #[test]
+    fn a_new_control_starts_from_its_own_suggestion() {
+        let modes = midi_modes("cc:1:7", "/strips/1/gain_db", true);
+        assert_eq!(pick_mode(&modes, Some("rel64")), "rel64", "an encoder is relative");
+        assert_eq!(pick_mode(&modes, None), "abs");
+        assert_eq!(pick_mode(&["toggle", "momentary"], Some("rel2")), "toggle", "a suggestion that does not fit");
     }
 
     #[test]
