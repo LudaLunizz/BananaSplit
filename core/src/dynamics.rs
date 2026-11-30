@@ -1,5 +1,7 @@
 //! Noise gate and compressor on every input strip (and the settings of the
-//! hum remover and noise suppressor that run before them, see [`crate::cleanup`]).
+//! hum remover and noise suppressor that run before them, see [`crate::cleanup`],
+//! and of the ducker and clip guard that run after the fader, see
+//! [`DuckRt`] and [`crate::limiter`]).
 //!
 //! Both work on one gain per strip, the same for left and right (stereo
 //! linked), worked out from the louder side after mono and the input gain.
@@ -106,6 +108,45 @@ pub const D_AMOUNT: usize = 0;
 /// The noise suppressor's settings (see [`crate::cleanup`]).
 pub const DENOISE: [Spec; DENOISE_N] = [spec("denoise_amount", "Amount", "%", 0.0, 100.0, 100.0)];
 
+/// Number of ducker settings, the length of [`DUCK`].
+pub const DUCK_N: usize = 6;
+/// Index of the ducker's key strip (1 to 6): the strip whose sound turns this one down.
+pub const K_KEY: usize = 0;
+/// Index of the ducker threshold (dB): the key strip's level that starts the ducking.
+pub const K_THRESHOLD: usize = 1;
+/// Index of the ducker depth (dB): how far the strip is turned down.
+pub const K_DEPTH: usize = 2;
+/// Index of the ducker attack time (ms): how fast it goes down.
+pub const K_ATTACK: usize = 3;
+/// Index of the ducker hold time (ms): how long it stays down after the key goes quiet.
+pub const K_HOLD: usize = 4;
+/// Index of the ducker release time (ms): how fast it comes back.
+pub const K_RELEASE: usize = 5;
+
+/// The ducker's settings, in this order everywhere.
+pub const DUCK: [Spec; DUCK_N] = [
+    spec("duck_key", "Key strip", "", 1.0, 6.0, 1.0),
+    spec("duck_threshold", "Threshold", "dB", -80.0, 0.0, -40.0),
+    spec("duck_depth", "Depth", "dB", -60.0, 0.0, -15.0),
+    spec("duck_attack", "Attack", "ms", 1.0, 1000.0, 30.0),
+    spec("duck_hold", "Hold", "ms", 0.0, 3000.0, 300.0),
+    spec("duck_release", "Release", "ms", 10.0, 5000.0, 800.0),
+];
+
+/// Number of clip guard settings, the length of [`GUARD`].
+pub const GUARD_N: usize = 1;
+/// Index of the clip guard's ceiling (dBFS).
+pub const CG_CEILING: usize = 0;
+
+/// The clip guard's settings: nothing leaves the strip above the ceiling.
+pub const GUARD: [Spec; GUARD_N] = [spec("clipguard_ceiling", "Ceiling", "dB", -24.0, 0.0, -1.0)];
+
+/// The ducker's key strip (index 0..5) from its setting (1 to 6, rounded and clamped).
+#[inline]
+pub fn duck_key_index(v: f32) -> usize {
+    (DUCK[K_KEY].clamp(v).round() as usize).clamp(1, 6) - 1
+}
+
 /// Mains frequencies the hum remover takes (0 = off).
 pub const HUM_CHOICES: [u16; 3] = [0, 50, 60];
 
@@ -171,6 +212,14 @@ pub struct DynSettings {
     pub denoise_on: bool,
     /// The noise suppressor's settings in the order of [`DENOISE`].
     pub denoise: [f32; DENOISE_N],
+    /// Whether the ducker is on.
+    pub duck_on: bool,
+    /// The ducker's settings in the order of [`DUCK`].
+    pub duck: [f32; DUCK_N],
+    /// Whether the clip guard is on.
+    pub guard_on: bool,
+    /// The clip guard's settings in the order of [`GUARD`].
+    pub guard: [f32; GUARD_N],
 }
 
 impl Default for DynSettings {
@@ -183,6 +232,10 @@ impl Default for DynSettings {
             hum: 0,
             denoise_on: false,
             denoise: DENOISE.map(|s| s.def),
+            duck_on: false,
+            duck: DUCK.map(|s| s.def),
+            guard_on: false,
+            guard: GUARD.map(|s| s.def),
         }
     }
 }
@@ -211,6 +264,18 @@ pub struct DynParams {
     pub denoise: [AtomicF32; DENOISE_N],
     /// How much the noise suppressor turned the strip down in the last cycle, dB (0 = nothing, or off).
     pub denoise_gr: AtomicF32,
+    /// Whether the ducker is on.
+    pub duck_on: AtomicBool,
+    /// The ducker's settings in the order of [`DUCK`].
+    pub duck: [AtomicF32; DUCK_N],
+    /// How far the ducker turned the strip down in the last cycle at its deepest, dB (0 = not at all).
+    pub duck_gr: AtomicF32,
+    /// Whether the clip guard is on.
+    pub guard_on: AtomicBool,
+    /// The clip guard's settings in the order of [`GUARD`].
+    pub guard: [AtomicF32; GUARD_N],
+    /// How far the clip guard turned the strip down lately, dB (≥ 0, falls back slowly like the bus limiter's).
+    pub guard_gr: AtomicF32,
 }
 
 impl Default for DynParams {
@@ -226,6 +291,12 @@ impl Default for DynParams {
             denoise_on: AtomicBool::new(false),
             denoise: DENOISE.map(|s| AtomicF32::new(s.def)),
             denoise_gr: AtomicF32::new(0.0),
+            duck_on: AtomicBool::new(false),
+            duck: DUCK.map(|s| AtomicF32::new(s.def)),
+            duck_gr: AtomicF32::new(0.0),
+            guard_on: AtomicBool::new(false),
+            guard: GUARD.map(|s| AtomicF32::new(s.def)),
+            guard_gr: AtomicF32::new(0.0),
         }
     }
 }
@@ -241,6 +312,10 @@ impl DynParams {
             hum: self.hum.load(Relaxed),
             denoise_on: self.denoise_on.load(Relaxed),
             denoise: std::array::from_fn(|i| self.denoise[i].load()),
+            duck_on: self.duck_on.load(Relaxed),
+            duck: std::array::from_fn(|i| self.duck[i].load()),
+            guard_on: self.guard_on.load(Relaxed),
+            guard: std::array::from_fn(|i| self.guard[i].load()),
         }
     }
 
@@ -257,10 +332,18 @@ impl DynParams {
         for (i, a) in self.denoise.iter().enumerate() {
             a.store(DENOISE[i].clamp(s.denoise[i]));
         }
+        for (i, a) in self.duck.iter().enumerate() {
+            a.store(DUCK[i].clamp(s.duck[i]));
+        }
+        for (i, a) in self.guard.iter().enumerate() {
+            a.store(GUARD[i].clamp(s.guard[i]));
+        }
         self.hum.store(if HUM_CHOICES.contains(&s.hum) { s.hum } else { 0 }, Relaxed);
         self.gate_on.store(s.gate_on, Relaxed);
         self.comp_on.store(s.comp_on, Relaxed);
         self.denoise_on.store(s.denoise_on, Relaxed);
+        self.duck_on.store(s.duck_on, Relaxed);
+        self.guard_on.store(s.guard_on, Relaxed);
     }
 
     /// Every setting back to its default; the on/off switches stay.
@@ -272,6 +355,12 @@ impl DynParams {
             a.store(s.def);
         }
         for (a, s) in self.denoise.iter().zip(&DENOISE) {
+            a.store(s.def);
+        }
+        for (a, s) in self.duck.iter().zip(&DUCK) {
+            a.store(s.def);
+        }
+        for (a, s) in self.guard.iter().zip(&GUARD) {
             a.store(s.def);
         }
     }
@@ -538,6 +627,153 @@ impl DynRt {
     }
 }
 
+/// How far below its threshold the ducker's key counts as quiet again.
+pub const DUCK_HYSTERESIS_DB: f32 = 3.0;
+
+/// The audio thread's half of one strip's ducker.
+///
+/// It turns its strip down while another strip (the key, usually the
+/// microphone) is above a threshold: music under the voice. The key's level
+/// is read after that strip's fader and mute, in the same cycle, so a muted
+/// microphone never ducks anything and the ducker adds no latency.
+///
+/// * **Smooth.** The gain moves in dB: down to the depth over the attack
+///   time, and after the key has been quiet for the hold time back up over
+///   the release time. Speech pauses shorter than the hold leave it down.
+/// * **Transparent when off.** Off and settled, the signal passes bit for
+///   bit and nothing is computed; switched off while down, it comes back
+///   over the release time (never in one step).
+/// * **Real-time safe**: no allocation, locks or syscalls.
+#[derive(Debug, Clone)]
+pub struct DuckRt {
+    sr: f32,
+    /// Gain change now, dB (≤ 0).
+    db: f32,
+    /// Key level detector, linear.
+    env: f32,
+    /// Whether the key counts as sounding.
+    keyed: bool,
+    /// Samples of hold left.
+    hold_left: u32,
+}
+
+impl DuckRt {
+    /// A ducker at sample rate `sample_rate` (Hz), not ducking.
+    pub fn new(sample_rate: u32) -> DuckRt {
+        DuckRt { sr: sample_rate.max(8000) as f32, db: 0.0, env: 0.0, keyed: false, hold_left: 0 }
+    }
+
+    /// Set the sample rate in Hz (below 8000 Hz counts as 8000).
+    pub fn set_sample_rate(&mut self, sample_rate: u32) {
+        self.sr = sample_rate.max(8000) as f32;
+    }
+
+    /// True while the ducker turns (or is gliding back from turning) its strip down.
+    pub fn active(&self) -> bool {
+        self.db != 0.0
+    }
+
+    /// Back to not ducking with no glide (the strip was silent).
+    pub fn reset(&mut self, p: &DynParams) {
+        self.db = 0.0;
+        self.env = 0.0;
+        self.keyed = false;
+        self.hold_left = 0;
+        p.duck_gr.store(0.0);
+    }
+
+    /// Duck one cycle of a stereo strip in place. `key` is the key strip's
+    /// signal of this cycle (`None`: the key is silent, muted, or the strip
+    /// itself), left and right, as long as `l`/`r` or longer.
+    pub fn process(&mut self, p: &DynParams, key: Option<(&[f32], &[f32])>, l: &mut [f32], r: &mut [f32]) {
+        let n = l.len().min(r.len());
+        let mut g = [1.0f32; 256];
+        let mut i0 = 0;
+        loop {
+            let len = 256.min(n - i0);
+            let k = key.map(|(kl, kr)| (kl.get(i0..).unwrap_or(&[]), kr.get(i0..).unwrap_or(&[])));
+            if self.gains(p, k, &mut g[..len]) {
+                for i in 0..len {
+                    l[i0 + i] *= g[i];
+                    r[i0 + i] *= g[i];
+                }
+            }
+            i0 += len;
+            if i0 >= n {
+                break;
+            }
+        }
+    }
+
+    /// Work out the strip's gain for each sample of `g` (linear, 1 = not
+    /// ducked) from the key's signal, without touching the strip. Returns
+    /// false when nothing is ducked this cycle (then `g` holds only 1.0 or
+    /// was not touched, and the strip passes bit for bit). The engine uses this so every
+    /// ducker reads its key before any strip is ducked.
+    pub fn gains(&mut self, p: &DynParams, key: Option<(&[f32], &[f32])>, g: &mut [f32]) -> bool {
+        let n = g.len();
+        let on = p.duck_on.load(Relaxed);
+        if !on && self.db == 0.0 {
+            self.env = 0.0;
+            self.keyed = false;
+            self.hold_left = 0;
+            p.duck_gr.store(0.0);
+            return false;
+        }
+        let ks: [f32; DUCK_N] = std::array::from_fn(|i| DUCK[i].clamp(p.duck[i].load()));
+        let sr = self.sr;
+        let open_at = db_to_gain(ks[K_THRESHOLD]);
+        let close_at = db_to_gain(ks[K_THRESHOLD] - DUCK_HYSTERESIS_DB);
+        let depth = ks[K_DEPTH];
+        let att = coef(ks[K_ATTACK] / 1000.0, sr);
+        let rel = coef(ks[K_RELEASE] / 1000.0, sr);
+        let hold = (ks[K_HOLD] / 1000.0 * sr) as u32;
+        let detect = coef(GATE_DETECT_S, sr);
+        let key = key.filter(|(kl, kr)| kl.len() >= n && kr.len() >= n);
+        let (mut last_db, mut last_g) = (0.0f32, 1.0f32);
+        let mut deepest = 0.0f32;
+        for i in 0..n {
+            let x = match key {
+                Some((kl, kr)) if on => finite_or(kl[i].abs().max(kr[i].abs()), 0.0).min(f32::MAX),
+                _ => 0.0,
+            };
+            self.env = x.max(self.env * detect);
+            if on && self.env >= open_at {
+                self.keyed = true;
+                self.hold_left = hold;
+            } else if self.keyed && (!on || self.env < close_at) {
+                if on && self.hold_left > 0 {
+                    self.hold_left -= 1;
+                } else {
+                    self.keyed = false;
+                }
+            } else if self.keyed {
+                self.hold_left = hold;
+            }
+            let want = if self.keyed { depth } else { 0.0 };
+            if self.db != want {
+                let a = if want < self.db { att } else { rel };
+                self.db = want + (self.db - want) * a;
+                if (self.db - want).abs() < 1e-4 {
+                    self.db = want;
+                }
+            }
+            deepest = deepest.min(self.db);
+            if self.db != last_db {
+                (last_db, last_g) = (self.db, db_to_gain(self.db));
+            }
+            g[i] = last_g;
+        }
+        self.db = finite_or(self.db, 0.0).clamp(-120.0, 0.0);
+        self.env = finite_or(self.env, 0.0).min(f32::MAX);
+        if self.env < 1e-20 {
+            self.env = 0.0;
+        }
+        p.duck_gr.store(deepest.max(-120.0));
+        deepest != 0.0
+    }
+}
+
 // =========================================================================
 #[cfg(test)]
 mod tests {
@@ -780,19 +1016,133 @@ mod tests {
         }
     }
 
+    fn duck_rig() -> (DynParams, DuckRt) {
+        let p = DynParams::default();
+        p.duck_on.store(true, Relaxed);
+        p.duck[K_THRESHOLD].store(-40.0);
+        p.duck[K_DEPTH].store(-20.0);
+        p.duck[K_ATTACK].store(10.0);
+        p.duck[K_HOLD].store(100.0);
+        p.duck[K_RELEASE].store(50.0);
+        (p, DuckRt::new(SR))
+    }
+
+    /// Run the ducker on a steady 0.5 strip with a steady key level; returns the strip's last sample.
+    fn duck_run(d: &mut DuckRt, p: &DynParams, key: f32, frames: usize) -> Vec<f32> {
+        let mut out = Vec::with_capacity(frames);
+        let mut done = 0;
+        while done < frames {
+            let len = 128.min(frames - done);
+            let k = vec![key; len];
+            let mut l = vec![0.5f32; len];
+            let mut r = vec![-0.5f32; len];
+            d.process(p, Some((&k, &k)), &mut l, &mut r);
+            assert_eq!(l.iter().map(|x| -x).collect::<Vec<_>>(), r);
+            out.extend_from_slice(&l);
+            done += len;
+        }
+        out
+    }
+
+    #[test]
+    fn ducker_goes_down_while_the_key_speaks_and_comes_back_after_the_hold() {
+        let (p, mut d) = duck_rig();
+        // key quiet (-50 dB): nothing happens, bit for bit
+        let out = duck_run(&mut d, &p, db_to_gain(-50.0), 4800);
+        assert!(out.iter().all(|&x| x == 0.5));
+        assert!(!d.active());
+        // key speaks (-20 dB): down by 20 dB within a few attack times
+        let out = duck_run(&mut d, &p, db_to_gain(-20.0), 9600);
+        assert!(approx(to_db(*out.last().unwrap()), to_db(0.5) - 20.0, 0.05), "{}", to_db(*out.last().unwrap()));
+        assert!(to_db(out[0]) > to_db(0.5) - 1.0, "no step down: {}", to_db(out[0]));
+        assert!(approx(p.duck_gr.load(), -20.0, 0.05));
+        for w in out.windows(2) {
+            assert!((w[1] - w[0]).abs() < 0.01, "smooth: {} {}", w[0], w[1]);
+        }
+        // key quiet again: still down through the hold (100 ms) ...
+        let out = duck_run(&mut d, &p, db_to_gain(-60.0), 2400);
+        assert!(approx(to_db(*out.last().unwrap()), to_db(0.5) - 20.0, 0.05), "held down");
+        // ... then back up over the release
+        let out = duck_run(&mut d, &p, db_to_gain(-60.0), 48_000);
+        assert_eq!(*out.last().unwrap(), 0.5);
+        assert!(!d.active());
+        // just under the threshold but above the hysteresis keeps it down
+        duck_run(&mut d, &p, db_to_gain(-20.0), 9600);
+        let out = duck_run(&mut d, &p, db_to_gain(-42.0), 48_000);
+        assert!(approx(to_db(*out.last().unwrap()), to_db(0.5) - 20.0, 0.05));
+    }
+
+    #[test]
+    fn ducker_off_or_without_a_key_is_bit_exact_and_switching_off_glides_back() {
+        let (p, mut d) = duck_rig();
+        p.duck_on.store(false, Relaxed);
+        let out = duck_run(&mut d, &p, 1.0, 4800);
+        assert!(out.iter().all(|&x| x == 0.5), "off");
+        p.duck_on.store(true, Relaxed);
+        let mut l = vec![0.5f32; 256];
+        let mut r = l.clone();
+        d.process(&p, None, &mut l, &mut r);
+        assert!(l.iter().all(|&x| x == 0.5), "no key");
+        duck_run(&mut d, &p, 1.0, 9600);
+        assert!(d.active());
+        p.duck_on.store(false, Relaxed);
+        let out = duck_run(&mut d, &p, 1.0, 256);
+        for w in out.windows(2) {
+            assert!((w[1] - w[0]).abs() < 0.01, "no step up: {} {}", w[0], w[1]);
+        }
+        let out = duck_run(&mut d, &p, 1.0, 48_000);
+        assert_eq!(*out.last().unwrap(), 0.5);
+        assert!(!d.active());
+    }
+
+    #[test]
+    fn ducker_stays_finite_on_bad_input() {
+        let (p, mut d) = duck_rig();
+        p.duck[K_ATTACK].store(f32::NAN);
+        p.duck[K_DEPTH].store(f32::INFINITY);
+        let k = [f32::NAN, f32::INFINITY, f32::MAX, 0.0];
+        let mut l = vec![0.5f32; 4];
+        let mut r = l.clone();
+        d.process(&p, Some((&k, &k)), &mut l, &mut r);
+        assert!(l.iter().chain(&r).all(|x| x.is_finite()));
+        assert!(p.duck_gr.load().is_finite());
+        // a short key is ignored, not read past its end
+        let short = [1.0f32; 2];
+        let mut l = vec![0.5f32; 4];
+        let mut r = l.clone();
+        d.process(&p, Some((&short, &short)), &mut l, &mut r);
+        assert!(l.iter().all(|x| x.is_finite()));
+    }
+
+    #[test]
+    fn duck_key_index_rounds_and_clamps() {
+        assert_eq!(duck_key_index(1.0), 0);
+        assert_eq!(duck_key_index(3.4), 2);
+        assert_eq!(duck_key_index(6.0), 5);
+        assert_eq!(duck_key_index(99.0), 5);
+        assert_eq!(duck_key_index(f32::NAN), 0);
+    }
+
     #[test]
     fn settings_round_trip_and_clamp() {
         let p = DynParams::default();
-        let mut s = DynSettings { gate_on: true, ..DynSettings::default() };
+        let mut s = DynSettings { gate_on: true, duck_on: true, guard_on: true, ..DynSettings::default() };
         s.gate[G_THRESHOLD] = -42.04;
         s.comp[C_RATIO] = 100.0;
+        s.duck[K_DEPTH] = -70.0;
+        s.guard[CG_CEILING] = 3.0;
         p.apply(&s);
         let back = p.settings();
-        assert!(back.gate_on && !back.comp_on);
+        assert!(back.gate_on && !back.comp_on && back.duck_on && back.guard_on);
         assert_eq!(back.gate[G_THRESHOLD], -42.0);
         assert_eq!(back.comp[C_RATIO], 20.0);
+        assert_eq!(back.duck[K_DEPTH], -60.0);
+        assert_eq!(back.guard[CG_CEILING], 0.0);
         p.reset_settings();
-        assert_eq!(p.settings(), DynSettings { gate_on: true, ..DynSettings::default() });
+        assert_eq!(
+            p.settings(),
+            DynSettings { gate_on: true, duck_on: true, guard_on: true, ..DynSettings::default() }
+        );
         assert_eq!(GATE[G_HOLD].parse(" 250 "), Ok(250.0));
         assert!(GATE[G_HOLD].parse("-1").unwrap_err().contains("out of range"));
         assert!(COMP[C_RATIO].parse("x").unwrap_err().contains("number"));

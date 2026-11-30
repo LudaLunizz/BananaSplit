@@ -243,18 +243,28 @@ pub fn apply(hub: &Hub, cmd: Cmd) -> Result<String, ApiError> {
             sh.strips[strip].dynamics.denoise_on.store(on, SeqCst);
             Ok(format!("Noise suppressor {}", if on { "on" } else { "off" }))
         }
+        Cmd::Duck { strip, on } => {
+            sh.strips[strip].dynamics.duck_on.store(on, SeqCst);
+            Ok(format!("Ducker {}", if on { "on" } else { "off" }))
+        }
+        Cmd::ClipGuard { strip, on } => {
+            sh.strips[strip].dynamics.guard_on.store(on, SeqCst);
+            Ok(format!("Clip guard {}", if on { "on" } else { "off" }))
+        }
         Cmd::DynSet { strip, setting, value } => {
             let d = &sh.strips[strip].dynamics;
             match setting {
                 DynSetting::Gate(i) => d.gate[i].store(value),
                 DynSetting::Comp(i) => d.comp[i].store(value),
                 DynSetting::Denoise(i) => d.denoise[i].store(value),
+                DynSetting::Duck(i) => d.duck[i].store(value),
+                DynSetting::Guard(i) => d.guard[i].store(value),
             }
             ok()
         }
         Cmd::DynReset { strip } => {
             sh.strips[strip].dynamics.reset_settings();
-            Ok("Gate, compressor and noise suppressor settings reset".into())
+            Ok("Gate, compressor, noise suppressor, ducker and clip guard settings reset".into())
         }
         Cmd::Vban { on } => {
             hub.vban.update(|c| {

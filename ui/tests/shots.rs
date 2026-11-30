@@ -66,6 +66,12 @@ fn busy() -> State {
         d.comp = true;
         d.cgr = -4.2;
         d.hum = 50;
+        d.dk = true;
+        d.k = vec![2.0, -40.0, -15.0, 30.0, 300.0, 800.0];
+        d.kgr = -12.5;
+        d.cg = true;
+        d.cgs = vec![-1.0];
+        d.cggr = 3.5;
     }
     let bus_names = ["Speakers", "Headphones", "Monitor", "Discord Mic", "Stream"];
     for b in 0..5 {

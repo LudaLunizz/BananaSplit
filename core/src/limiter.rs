@@ -1,4 +1,6 @@
-//! Brickwall limiter on every bus (like Voicemeeter's LIMIT, but on the buses).
+//! Brickwall limiter on every bus (like Voicemeeter's LIMIT, but on the buses),
+//! and the same limiter as the clip guard at the end of every input strip
+//! (after its fader and ducker, before its routes: [`LimitRt::process_to`]).
 //!
 //! It is the last stage of a bus: after its EQ, input gain, fader and
 //! balance, before its meter, its sends to other buses, its device or cable,
@@ -128,16 +130,25 @@ impl LimitRt {
     /// Limit one cycle of a stereo bus in place. The samples must be finite
     /// (the engine sanitizes them first).
     pub fn process(&mut self, p: &LimitParams, l: &mut [f32], r: &mut [f32]) {
+        let shown = self.process_to(p.ceiling(), l, r);
+        p.gr.store(shown);
+    }
+
+    /// Limit one cycle to `target` (a linear ceiling, `None` = off) and
+    /// return the gain reduction to show, dB (≥ 0). Same behaviour as
+    /// [`LimitRt::process`]: switching off or raising the ceiling glides over
+    /// one cycle, lowering it acts at once. The samples must be finite.
+    pub fn process_to(&mut self, target: Option<f32>, l: &mut [f32], r: &mut [f32]) -> f32 {
         let n = l.len().min(r.len());
-        let target = p.ceiling();
+        let target = target
+            .map(|c| if c.is_finite() { c.clamp(db_to_gain(LIMIT_MIN_DB), db_to_gain(LIMIT_OFF_DB)) } else { 1.0 });
         let fall = SHOW_FALL_DB_PER_S * n as f32 / self.sr;
         if self.ceil.is_none() && target.is_none() {
             // off and settled: untouched
             self.env = 0.0;
             self.hold_left = 0;
             self.show = (self.show - fall).max(0.0);
-            p.gr.store(self.show);
-            return;
+            return self.show;
         }
         let top = db_to_gain(LIMIT_OFF_DB);
         let to = target.unwrap_or(top);
@@ -175,7 +186,21 @@ impl LimitRt {
         }
         let gr = if g_min < 1.0 { -20.0 * g_min.log10() } else { 0.0 };
         self.show = gr.max(self.show - fall).max(0.0);
-        p.gr.store(self.show);
+        self.show
+    }
+
+    /// Forget any held peak and the shown reduction, and count as off (the
+    /// channel was silent; on again, the ceiling holds from the first sample).
+    pub fn forget(&mut self) {
+        self.env = 0.0;
+        self.hold_left = 0;
+        self.ceil = None;
+        self.show = 0.0;
+    }
+
+    /// True while the limiter is on or still gliding off.
+    pub fn engaged(&self) -> bool {
+        self.ceil.is_some()
     }
 }
 

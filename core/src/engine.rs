@@ -3,10 +3,10 @@
 //! Signal flow (identical topology to Voicemeeter Banana, but 6 input strips):
 //!
 //! ```text
-//!  strip input (L,R) + VBAN in ─► sanitize ─► [mono] ─► hum ─► denoise ─► gate ─► comp ─► EQ ─► gain × fader × pan, mute/solo ─► meter ─┬─► route V1 ─┐
-//!                                                                                                                                      ├─► route V2  │
-//!                                                                                                                                      ├─► ...       ├─► bus sum ─►
-//!                                                                                                                                      └─► route B2 ─┘
+//!  strip input (L,R) + VBAN in ─► sanitize ─► [mono] ─► hum ─► denoise ─► gate ─► comp ─► EQ ─► gain × fader × pan, mute/solo ─► ducker ─► clip guard ─► meter ─┬─► route V1 ─┐
+//!                                                                                                                                                             ├─► route V2  │
+//!                                                                                                                                                             ├─► ...       ├─► bus sum ─►
+//!                                                                                                                                                             └─► route B2 ─┘
 //!  (+ player, on the buses it is routed to)
 //!  (+ other buses routed here) ─► [mono] ─► EQ ─► gain × fader × balance, mute ─► limiter ─► meter ─┬─► out
 //!                                                                                                  └─► other buses (sends)
@@ -49,6 +49,14 @@
 //! * **Gate and compressor.** Every strip has both, before its EQ
 //!   ([`crate::dynamics`]); their detectors read the level after the input
 //!   gain. Off (the default), they leave the signal bit for bit unchanged.
+//! * **Ducker and clip guard.** Every strip has both, after its fader
+//!   ([`crate::dynamics::DuckRt`], [`crate::limiter`]). The ducker turns the
+//!   strip down while its key strip (usually the microphone) sounds; it reads
+//!   the key after that strip's fader and mute, in the same cycle, and every
+//!   ducker reads its key before any strip is ducked, so the order of the
+//!   strips never matters and nothing is late. The clip guard holds the strip
+//!   under its ceiling before it reaches any bus. Off (the default), both
+//!   leave the signal bit for bit unchanged.
 //! * **Hum remover and noise suppressor.** Every strip has both, first in
 //!   line ([`crate::cleanup`]). Off (the default), bit for bit unchanged.
 //!   The noise suppressor works in 10 ms frames with a one-frame overlap: a
@@ -70,7 +78,7 @@
 //!   the channel is muted.
 
 use crate::cleanup::CleanRt;
-use crate::dynamics::{DynParams, DynRt};
+use crate::dynamics::{CG_CEILING, DuckRt, DynParams, DynRt, GUARD, K_KEY, duck_key_index};
 use crate::eq::{EqParams, EqRt};
 use crate::limiter::{LimitParams, LimitRt};
 use crate::player::{PlayRt, PlayTap};
@@ -575,6 +583,11 @@ pub struct Engine {
     /// Hum remover and noise suppressor, before the dynamics.
     clean: [CleanRt; NUM_STRIPS],
     limiters: [LimitRt; NUM_BUSES],
+    /// Per strip: the ducker and the clip guard (after the fader).
+    ducks: [DuckRt; NUM_STRIPS],
+    guards: [LimitRt; NUM_STRIPS],
+    /// Per strip, this cycle's ducker gains: `[strip][MAX_FRAMES]`.
+    duck_gain: Box<[f32]>,
     /// The rate the EQs are tuned for.
     rate: u32,
     /// The rate last told to the taps (0 = none yet).
@@ -601,6 +614,9 @@ impl Engine {
             dynamics: array::from_fn(|_| DynRt::new(48_000)),
             clean: array::from_fn(|_| CleanRt::new(48_000)),
             limiters: array::from_fn(|_| LimitRt::new(48_000)),
+            ducks: array::from_fn(|_| DuckRt::new(48_000)),
+            guards: array::from_fn(|_| LimitRt::new(48_000)),
+            duck_gain: vec![1.0; NUM_STRIPS * MAX_FRAMES].into_boxed_slice(),
             rate: 48_000,
             tap_rate: 0,
             rec: None,
@@ -628,6 +644,12 @@ impl Engine {
         }
         for l in &mut self.limiters {
             l.set_sample_rate(sample_rate);
+        }
+        for d in &mut self.ducks {
+            d.set_sample_rate(sample_rate);
+        }
+        for g in &mut self.guards {
+            g.set_sample_rate(sample_rate);
         }
     }
 
@@ -755,8 +777,9 @@ impl Engine {
         // Bit s set = strip s's scratch holds this cycle's post-fader signal
         // (a fully silent strip is skipped and its scratch still holds raw input).
         let mut live: u8 = 0;
+        let mut route_targets = [[0.0f32; NUM_BUSES]; NUM_STRIPS];
 
-        // ---- strips -> buses ---------------------------------------------
+        // ---- strips, up to and including the fader --------------------------
         for s in 0..NUM_STRIPS {
             let p = &shared.strips[s];
             let silenced = p.mute.load(Relaxed) || (any_solo && !p.solo.load(Relaxed));
@@ -765,6 +788,7 @@ impl Engine {
             let trim = db_to_gain(clamp_trim(trim_db));
             let routes = p.routes.load(Relaxed);
             let route_target: [f32; NUM_BUSES] = array::from_fn(|b| if routes & (1 << b) != 0 { 1.0 } else { 0.0 });
+            route_targets[s] = route_target;
             let g0 = self.strip_gain[s];
             self.strip_gain[s] = target;
             let mono = p.mono.load(Relaxed);
@@ -781,6 +805,9 @@ impl Engine {
                 self.route_gain[s] = route_target;
                 self.eq[s].reset(&p.eq);
                 self.dynamics[s].reset(&p.dynamics);
+                self.ducks[s].reset(&p.dynamics);
+                self.guards[s].forget();
+                p.dynamics.guard_gr.store(0.0);
                 self.clean[s].listen(&p.dynamics, &l[..n], &r[..n], mono);
                 continue;
             }
@@ -808,18 +835,69 @@ impl Engine {
             self.clean[s].process(&p.dynamics, l, r, mono);
             self.dynamics[s].process(&p.dynamics, l, r, trim);
             self.eq[s].process(&p.eq, l, r);
+            for i in 0..n {
+                l[i] *= ramp(g0[0], target[0], i, n);
+                r[i] *= ramp(g0[1], target[1], i, n);
+            }
+        }
+
+        // ---- duckers: every one reads its key before any strip is ducked ----
+        let mut ducked: u8 = 0;
+        for s in 0..NUM_STRIPS {
+            if live & (1 << s) == 0 {
+                continue;
+            }
+            let d = &shared.strips[s].dynamics;
+            let k = duck_key_index(d.duck[K_KEY].load());
+            let kb = k * 2 * MAX_FRAMES;
+            let key = (k != s && live & (1 << k) != 0)
+                .then(|| (&self.scratch[kb..kb + n], &self.scratch[kb + MAX_FRAMES..kb + MAX_FRAMES + n]));
+            let g = &mut self.duck_gain[s * MAX_FRAMES..s * MAX_FRAMES + n];
+            if self.ducks[s].gains(d, key, g) {
+                ducked |= 1 << s;
+            }
+        }
+
+        // ---- strips: ducker, clip guard, meter, then the buses ---------------
+        for s in 0..NUM_STRIPS {
+            if live & (1 << s) == 0 {
+                continue;
+            }
+            let p = &shared.strips[s];
+            let base = s * 2 * MAX_FRAMES;
+            let (l, r) = self.scratch[base..base + 2 * MAX_FRAMES].split_at_mut(MAX_FRAMES);
+            let (l, r) = (&mut l[..n], &mut r[..n]);
+            if ducked & (1 << s) != 0 {
+                let g = &self.duck_gain[s * MAX_FRAMES..s * MAX_FRAMES + n];
+                for i in 0..n {
+                    l[i] *= g[i];
+                    r[i] *= g[i];
+                }
+            }
+            let ceiling = p
+                .dynamics
+                .guard_on
+                .load(Relaxed)
+                .then(|| db_to_gain(GUARD[CG_CEILING].clamp(p.dynamics.guard[CG_CEILING].load())));
+            if ceiling.is_some() || self.guards[s].engaged() {
+                // (the limiter needs finite samples; a strip EQ can push one past f32::MAX)
+                for i in 0..n {
+                    l[i] = sanitize(l[i]);
+                    r[i] = sanitize(r[i]);
+                }
+            }
+            let shown = self.guards[s].process_to(ceiling, l, r);
+            p.dynamics.guard_gr.store(shown);
             let mut pk_l = 0.0f32;
             let mut pk_r = 0.0f32;
             for i in 0..n {
-                let (a, b) = (l[i] * ramp(g0[0], target[0], i, n), r[i] * ramp(g0[1], target[1], i, n));
-                l[i] = a;
-                r[i] = b;
-                pk_l = pk_l.max(a.abs());
-                pk_r = pk_r.max(b.abs());
+                pk_l = pk_l.max(l[i].abs());
+                pk_r = pk_r.max(r[i].abs());
             }
             p.peak[0].push(pk_l);
             p.peak[1].push(pk_r);
 
+            let route_target = route_targets[s];
             for (b, bus) in out.iter_mut().enumerate() {
                 let r0 = self.route_gain[s][b];
                 let r1 = route_target[b];
@@ -1663,6 +1741,118 @@ mod tests {
         sh.strips[0].mute.store(false, Relaxed);
         rig.run(N, |s, _, _| if s == 0 { 0.001 } else { 0.0 });
         assert!(rig.bus(0, 0).iter().all(|&v| v.abs() < 0.001 * 0.001), "{}", rig.bus(0, 0)[N - 1]);
+    }
+
+    #[test]
+    fn the_mic_ducks_the_music_on_every_bus_and_a_muted_mic_does_not() {
+        use crate::dynamics::{K_ATTACK, K_DEPTH, K_KEY, K_RELEASE};
+        let (mut rig, sh) = Rig::new();
+        // strip 1 = mic (to B1), strip 2 = music (to B1 and B2), ducked by strip 1
+        sh.strips[0].routes.store(1 << 3, Relaxed);
+        sh.strips[1].routes.store(1 << 3 | 1 << 4, Relaxed);
+        let d = &sh.strips[1].dynamics;
+        d.duck_on.store(true, Relaxed);
+        d.duck[K_KEY].store(1.0);
+        d.duck[K_DEPTH].store(-20.0);
+        d.duck[K_ATTACK].store(5.0);
+        d.duck[K_RELEASE].store(20.0);
+        let music = 0.25;
+        let voice = 0.1; // -20 dBFS, over the -40 dB threshold
+        for _ in 0..200 {
+            rig.run(N, |s, _, _| if s == 1 { music } else { 0.0 });
+        }
+        assert!(rig.bus(4, 0).iter().all(|&v| v == music), "no voice: untouched");
+        for _ in 0..400 {
+            rig.run(N, |s, _, _| match s {
+                0 => voice,
+                1 => music,
+                _ => 0.0,
+            });
+        }
+        let ducked = music * db_to_gain(-20.0);
+        assert!(rig.bus(4, 0).iter().all(|&v| (v - ducked).abs() < ducked * 0.01), "B2 {}", rig.bus(4, 0)[0]);
+        assert!(rig.bus(3, 0).iter().all(|&v| (v - (ducked + voice)).abs() < 1e-3), "B1 {}", rig.bus(3, 0)[0]);
+        assert!((d.duck_gr.load() + 20.0).abs() < 0.05);
+        // the strip's own meter shows what it sends (ducked)
+        let _ = sh.strips[1].peak[0].take();
+        rig.run(N, |s, _, _| if s < 2 { [voice, music][s] } else { 0.0 });
+        assert!((sh.strips[1].peak[0].take() - ducked).abs() < ducked * 0.01);
+        // the mic muted: the music comes back although the voice still comes in
+        sh.strips[0].mute.store(true, Relaxed);
+        for _ in 0..800 {
+            rig.run(N, |s, _, _| if s < 2 { [voice, music][s] } else { 0.0 });
+        }
+        assert!(rig.bus(4, 0).iter().all(|&v| v == music), "{}", rig.bus(4, 0)[0]);
+    }
+
+    #[test]
+    fn two_strips_ducking_each_other_do_not_depend_on_their_order() {
+        use crate::dynamics::{K_ATTACK, K_DEPTH, K_KEY};
+        // strip 1 keyed by strip 2 and strip 2 by strip 1, both loud: both
+        // must read the other's signal before ducking, so both end at -20 dB
+        let (mut rig, sh) = Rig::new();
+        for (s, key) in [(0usize, 2.0f32), (1, 1.0)] {
+            sh.strips[s].routes.store(1 << s, Relaxed);
+            let d = &sh.strips[s].dynamics;
+            d.duck_on.store(true, Relaxed);
+            d.duck[K_KEY].store(key);
+            d.duck[K_DEPTH].store(-20.0);
+            d.duck[K_ATTACK].store(5.0);
+        }
+        for _ in 0..400 {
+            rig.run(N, |s, _, _| if s < 2 { 0.5 } else { 0.0 });
+        }
+        let want = 0.5 * db_to_gain(-20.0);
+        for b in 0..2 {
+            assert!(rig.bus(b, 0).iter().all(|&v| (v - want).abs() < want * 0.01), "bus {b}: {}", rig.bus(b, 0)[0]);
+        }
+    }
+
+    #[test]
+    fn a_strip_never_ducks_itself_and_off_is_bit_exact() {
+        use crate::dynamics::K_KEY;
+        let (mut rig, sh) = Rig::new();
+        sh.strips[2].routes.store(1, Relaxed);
+        let d = &sh.strips[2].dynamics;
+        d.duck_on.store(true, Relaxed);
+        d.duck[K_KEY].store(3.0); // itself
+        d.guard_on.store(false, Relaxed);
+        for _ in 0..50 {
+            rig.run(N, |s, _, i| if s == 2 { ((i as f32) * 0.37).sin() * 0.8 } else { 0.0 });
+        }
+        for (i, &v) in rig.bus(0, 0).iter().enumerate() {
+            assert_eq!(v, ((i as f32) * 0.37).sin() * 0.8);
+        }
+    }
+
+    #[test]
+    fn the_clip_guard_holds_a_hot_strip_under_its_ceiling_on_every_bus() {
+        use crate::dynamics::CG_CEILING;
+        let (mut rig, sh) = Rig::new();
+        sh.strips[0].routes.store(0b11111, Relaxed);
+        sh.strips[0].gain_db.store(12.0); // fader at the top: 0.9 in becomes 3.6
+        let d = &sh.strips[0].dynamics;
+        d.guard_on.store(true, Relaxed);
+        d.guard[CG_CEILING].store(-1.0);
+        let c = db_to_gain(-1.0);
+        for k in 0..200 {
+            rig.run(N, |s, _, i| if s == 0 { ((i + k * N) as f32 * 0.05).sin() * 0.9 } else { 0.0 });
+            if k > 0 {
+                for b in 0..NUM_BUSES {
+                    let pk = rig.bus(b, 0).iter().fold(0.0f32, |m, v| m.max(v.abs()));
+                    assert!(pk <= c + 1e-6, "bus {b}: {pk} over {c}");
+                }
+            }
+        }
+        assert!(d.guard_gr.load() > 10.0, "{}", d.guard_gr.load());
+        assert!(sh.strips[0].peak[0].take() <= c + 1e-6);
+        // off again: the strip comes back to bit for bit after its glide
+        d.guard_on.store(false, Relaxed);
+        sh.strips[0].gain_db.store(0.0);
+        for _ in 0..200 {
+            rig.run(N, |s, _, _| if s == 0 { 0.3 } else { 0.0 });
+        }
+        assert!(rig.bus(0, 0).iter().all(|&v| v == 0.3), "{}", rig.bus(0, 0)[0]);
     }
 
     #[test]

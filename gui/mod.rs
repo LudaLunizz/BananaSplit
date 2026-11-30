@@ -1030,6 +1030,17 @@ pub fn state_json(sh: &Shared, f: &Frame) -> String {
             list(&mut o, &d.denoise);
             o.push_str("],\"dgr\":");
             jnum(&mut o, d.denoise_gr.load() as f64, 1);
+            // ducker: on/off, settings in DUCK order (the key is a strip
+            // number, 1 to 6), how far it turned the strip down (dB, ≤ 0);
+            // clip guard: on/off, settings in GUARD order, its reduction (dB, ≥ 0)
+            let _ = write!(o, ",\"dk\":{},\"k\":[", d.duck_on.load(Relaxed));
+            list(&mut o, &d.duck);
+            o.push_str("],\"kgr\":");
+            jnum(&mut o, d.duck_gr.load() as f64, 1);
+            let _ = write!(o, ",\"cg\":{},\"cgs\":[", d.guard_on.load(Relaxed));
+            list(&mut o, &d.guard);
+            o.push_str("],\"cggr\":");
+            jnum(&mut o, d.guard_gr.load() as f64, 1);
             o.push('}');
         }
         o.push('}');
@@ -2187,7 +2198,7 @@ mod tests {
             "{json}"
         );
         assert!(json.contains(r#""cables":8,"devRev":42,"#));
-        assert!(json.contains(r#"[1,"highshelf",10000,0.0,0.71]]},"dyn":{"gate":false,"g":[-50.0,-80.0,1.0,100.0,200.0],"comp":false,"c":[-18.0,3.0,6.0,10.0,150.0,0.0],"ggr":0.0,"cgr":0.0,"hum":0,"dn":false,"d":[100.0],"dgr":0.0}},{"id":"2""#), "{json}");
+        assert!(json.contains(r#"[1,"highshelf",10000,0.0,0.71]]},"dyn":{"gate":false,"g":[-50.0,-80.0,1.0,100.0,200.0],"comp":false,"c":[-18.0,3.0,6.0,10.0,150.0,0.0],"ggr":0.0,"cgr":0.0,"hum":0,"dn":false,"d":[100.0],"dgr":0.0,"dk":false,"k":[1.0,-40.0,-15.0,30.0,300.0,800.0],"kgr":0.0,"cg":false,"cgs":[-1.0],"cggr":0.0}},{"id":"2""#), "{json}");
         assert!(json.contains(r#"[1,"highshelf",10000,0.0,0.71]]}},{"id":"V2""#), "a bus has no dyn: {json}");
         assert!(json.contains(r#""id":"3","name":"Desktop","strip":true,"gain":0.0,"trim":0.0,"pan":0.00,"mute":false,"mono":false,"link":false,"solo":false,"routes":0,"m":[-60.0,-12.5],"mi":[-30.0,-31.5],"conn":"","dev":"Not connected","cable":false,"apps":[],"eq":{"on":true"#), "{json}");
         assert!(

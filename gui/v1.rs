@@ -14,7 +14,7 @@ use super::apply::apply;
 use super::cmd::{Cmd, DynSetting, SceneAct};
 use super::json::{self, Value};
 use super::{Hub, jnum, jstr, lock};
-use bananasplit::dynamics::{COMP, DENOISE, GATE, HUM_CHOICES, Spec};
+use bananasplit::dynamics::{COMP, DENOISE, DUCK, GATE, GUARD, HUM_CHOICES, K_KEY, Spec};
 use bananasplit::engine::{
     BUS_IDS, BusParams, MAX_GAIN_DB, MAX_TRIM_DB, MIN_GAIN_DB, MIN_TRIM_DB, NUM_BUSES, NUM_STRIPS, StripParams,
     bus_index, clamp_db, clamp_pan, clamp_trim,
@@ -112,7 +112,11 @@ pub enum Param {
     Hum,
     /// Noise suppressor on or off (strips only).
     Denoise,
-    /// A gate, compressor or noise suppressor setting (strips only).
+    /// Ducker on or off (strips only).
+    Duck,
+    /// Clip guard on or off (strips only).
+    ClipGuard,
+    /// A gate, compressor, noise suppressor, ducker or clip guard setting (strips only).
     Dyn(DynSetting),
     /// Buses only.
     Limit,
@@ -302,6 +306,8 @@ fn dyn_spec(s: DynSetting) -> &'static Spec {
         DynSetting::Gate(i) => &GATE[i],
         DynSetting::Comp(i) => &COMP[i],
         DynSetting::Denoise(i) => &DENOISE[i],
+        DynSetting::Duck(i) => &DUCK[i],
+        DynSetting::Guard(i) => &GUARD[i],
     }
 }
 
@@ -311,6 +317,8 @@ fn dyn_group(s: DynSetting) -> &'static str {
         DynSetting::Gate(_) => "gate",
         DynSetting::Comp(_) => "comp",
         DynSetting::Denoise(_) => "denoise",
+        DynSetting::Duck(_) => "duck",
+        DynSetting::Guard(_) => "clipguard",
     }
 }
 
@@ -369,6 +377,10 @@ impl Target {
             ["hum"] if strip => Param::Hum,
             ["denoise"] if strip => Param::Denoise,
             ["denoise", k] if strip => Param::Dyn(DynSetting::Denoise(dyn_of(&DENOISE, k).ok_or_else(bad)?)),
+            ["duck"] if strip => Param::Duck,
+            ["duck", k] if strip => Param::Dyn(DynSetting::Duck(dyn_of(&DUCK, k).ok_or_else(bad)?)),
+            ["clipguard"] if strip => Param::ClipGuard,
+            ["clipguard", k] if strip => Param::Dyn(DynSetting::Guard(dyn_of(&GUARD, k).ok_or_else(bad)?)),
             ["limit_db"] if !strip => Param::Limit,
             ["sends", b] => Param::Send(bus_index(b).ok_or_else(bad)?),
             _ => return Err(bad()),
@@ -448,6 +460,8 @@ impl Target {
             Param::Comp => "comp",
             Param::Hum => "hum",
             Param::Denoise => "denoise",
+            Param::Duck => "duck",
+            Param::ClipGuard => "clipguard",
             Param::Limit => "limit_db",
             Param::Band { band, f } => {
                 let _ = write!(o, "eq/{}/{}", band + 1, f.name());
@@ -487,6 +501,10 @@ impl Target {
                 ps.push(Param::Hum);
                 ps.push(Param::Denoise);
                 ps.extend((0..DENOISE.len()).map(|i| Param::Dyn(DynSetting::Denoise(i))));
+                ps.push(Param::Duck);
+                ps.extend((0..DUCK.len()).map(|i| Param::Dyn(DynSetting::Duck(i))));
+                ps.push(Param::ClipGuard);
+                ps.extend((0..GUARD.len()).map(|i| Param::Dyn(DynSetting::Guard(i))));
             } else {
                 ps.push(Param::Limit);
             }
@@ -527,8 +545,10 @@ impl Target {
                     BandField::Q => num(eq::MIN_Q, eq::MAX_Q, 0.01, ""),
                 },
                 Param::Dyn(s) => {
+                    // (the ducker's key is a strip number)
+                    let step = if s == DynSetting::Duck(K_KEY) { 1.0 } else { 0.1 };
                     let s = dyn_spec(s);
-                    num(s.min, s.max, 0.1, s.unit)
+                    num(s.min, s.max, step, s.unit)
                 }
                 Param::Hum => Kind::Choice(&HUM_NAMES),
                 _ => Kind::Flag,
@@ -606,6 +626,7 @@ impl Target {
             Param::Band { f: BandField::Freq, .. } => eq::round_freq(v.clamp(min, max)),
             Param::Band { f: BandField::Gain, .. } => eq::round_gain(v.clamp(min, max)),
             Param::Band { f: BandField::Q, .. } => eq::round_q(v.clamp(min, max)),
+            Param::Dyn(s) if s == DynSetting::Duck(K_KEY) => dyn_spec(s).clamp(v.round()),
             Param::Dyn(s) => dyn_spec(s).clamp(v),
             _ => round_to(v, step).clamp(min, max),
         }
@@ -752,10 +773,14 @@ impl Target {
                 HUM_CHOICES.iter().position(|&c| c == hz).unwrap_or(0) as f32
             }),
             Param::Denoise => flag(strip.is_some_and(|s| s.dynamics.denoise_on.load(SeqCst))),
+            Param::Duck => flag(strip.is_some_and(|s| s.dynamics.duck_on.load(SeqCst))),
+            Param::ClipGuard => flag(strip.is_some_and(|s| s.dynamics.guard_on.load(SeqCst))),
             Param::Dyn(d) => strip.map_or(dyn_spec(d).def, |s| match d {
                 DynSetting::Gate(i) => s.dynamics.gate[i].load(),
                 DynSetting::Comp(i) => s.dynamics.comp[i].load(),
                 DynSetting::Denoise(i) => s.dynamics.denoise[i].load(),
+                DynSetting::Duck(i) => s.dynamics.duck[i].load(),
+                DynSetting::Guard(i) => s.dynamics.guard[i].load(),
             }),
             Param::Limit => match c {
                 Chan::Bus(b) => b.limit.load(),
@@ -927,6 +952,8 @@ impl Target {
                 Param::Comp => Cmd::Comp { strip: ch, on },
                 Param::Hum => Cmd::Hum { strip: ch, hz: HUM_CHOICES[(v as usize).min(HUM_CHOICES.len() - 1)] },
                 Param::Denoise => Cmd::Denoise { strip: ch, on },
+                Param::Duck => Cmd::Duck { strip: ch, on },
+                Param::ClipGuard => Cmd::ClipGuard { strip: ch, on },
                 Param::Dyn(setting) => Cmd::DynSet { strip: ch, setting, value: v },
                 Param::Limit => Cmd::Limit { bus: ch - NUM_STRIPS, db: v },
                 Param::Send(bus) => Cmd::Route { ch, bus, on },
@@ -1299,11 +1326,15 @@ pub fn label(t: Target, names: &[String]) -> String {
         Param::Comp => "compressor".into(),
         Param::Hum => "hum remover".into(),
         Param::Denoise => "noise suppressor".into(),
+        Param::Duck => "ducker".into(),
+        Param::ClipGuard => "clip guard".into(),
         Param::Dyn(s) => {
             let which = match s {
                 DynSetting::Gate(_) => "gate",
                 DynSetting::Comp(_) => "compressor",
                 DynSetting::Denoise(_) => "noise suppressor",
+                DynSetting::Duck(_) => "ducker",
+                DynSetting::Guard(_) => "clip guard",
             };
             format!("{which} {}", dyn_spec(s).label.to_lowercase())
         }
@@ -1415,10 +1446,20 @@ mod tests {
             assert_eq!(Target::parse(&t.path()), Ok(t), "{}", t.path());
         }
         // 6 strips x (5 + solo + record, eq + gate, comp + 5 sends + 6 bands x 5 + 5 gate + 6 comp settings
-        //            + hum, denoise, denoise amount)
+        //            + hum, denoise, denoise amount + duck, 6 duck settings + clipguard, its ceiling)
         // + 5 buses x (5 + record, eq + limit + 4 sends + 6 bands x 5) + recorder
         // + VBAN (on, port, 8 in x 5, 8 out x 7) + player (playing, state, position, take + 5 sends)
-        assert_eq!(Target::all().len(), 6 * (15 + 30 + 11 + 3) + 5 * (12 + 30) + 1 + (2 + 40 + 56) + 9);
+        assert_eq!(Target::all().len(), 6 * (15 + 30 + 11 + 3 + 7 + 2) + 5 * (12 + 30) + 1 + (2 + 40 + 56) + 9);
+        assert_eq!(Target::parse("/strips/2/duck/key"), Ok(Target::Chan { ch: 1, p: Param::Dyn(DynSetting::Duck(0)) }));
+        assert_eq!(
+            Target::parse("/strips/2/duck/depth_db"),
+            Ok(Target::Chan { ch: 1, p: Param::Dyn(DynSetting::Duck(2)) })
+        );
+        assert_eq!(
+            Target::parse("/strips/1/clipguard/ceiling_db"),
+            Ok(Target::Chan { ch: 0, p: Param::Dyn(DynSetting::Guard(0)) })
+        );
+        assert!(Target::parse("/buses/B1/duck").is_err(), "strips only");
         let mut seen = std::collections::HashSet::new();
         assert!(Target::all().iter().all(|t| seen.insert(t.path())), "no path twice");
         assert_eq!(Target::parse("/buses/A1/mute"), Ok(Target::Chan { ch: 6, p: Param::Mute }));
