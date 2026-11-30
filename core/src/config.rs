@@ -452,13 +452,13 @@ pub fn parse_window_size(v: &str) -> Result<Option<(u32, u32)>, String> {
 }
 
 /// The device the user listens on: a client name (or "" = none), one line,
-/// at most 320 bytes.
+/// at most 320 characters (as `op=dev` takes it).
 ///
 /// # Errors
-/// A message when `v` is longer than 320 bytes or has a control character.
+/// A message when `v` is longer than 320 characters or has a control character.
 pub fn parse_listen(v: &str) -> Result<String, String> {
     let v = v.trim();
-    if v.len() > 320 || v.chars().any(char::is_control) {
+    if v.chars().count() > 320 || v.chars().any(char::is_control) {
         return Err("bad device name".into());
     }
     Ok(v.into())
