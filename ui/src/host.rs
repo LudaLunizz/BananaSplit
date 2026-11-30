@@ -257,8 +257,12 @@ impl eframe::App for HostedApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let (state, online, note) = {
-            let g = self.link.shared.lock().unwrap_or_else(|e| e.into_inner());
-            (g.state.clone(), g.online, g.note.clone())
+            let mut g = self.link.shared.lock().unwrap_or_else(|e| e.into_inner());
+            let (note, left) = g.note_at(std::time::Instant::now());
+            if let Some(d) = left {
+                ui.ctx().request_repaint_after(d);
+            }
+            (g.state.clone(), g.online, note)
         };
         self.mixer.show(ui, state.as_ref(), online, note.as_deref(), &self.link);
     }
