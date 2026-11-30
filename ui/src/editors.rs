@@ -548,7 +548,7 @@ impl Mixer {
         for (i, (key, label, unit, lo, hi)) in spec.iter().enumerate() {
             let hk = format!("dyn{ch}/{key}");
             let mut v = self.held(&hk, vals.get(i).copied().unwrap_or(*lo), now);
-            let log = *hi / lo.max(0.1) > 100.0;
+            let log = is_log(*lo, *hi);
             let r = ui.add(
                 egui::Slider::new(&mut v, *lo..=*hi)
                     .text(*label)
@@ -563,6 +563,13 @@ impl Mixer {
             }
         }
     }
+}
+
+/// A slider spread on a log scale: a wide range that starts above 0 (attack,
+/// release). One from 0 would start at 1e-6 in egui: 8 decades, the left half
+/// of Amount 0-100 % all rounding to 0 (the suppressor off).
+fn is_log(lo: f64, hi: f64) -> bool {
+    lo > 0.0 && hi / lo > 100.0
 }
 
 fn net_key(f: &[(&str, &str)]) -> String {
@@ -624,6 +631,18 @@ mod tests {
         assert!((band_db(&c, 100.0, 48000.0) + 3.01).abs() < 0.05);
         assert!(band_db(&c, 5000.0, 48000.0).abs() < 0.01);
         assert!(band_db(&c, 20.0, 48000.0) < -20.0);
+    }
+
+    #[test]
+    fn only_ranges_above_zero_are_logarithmic() {
+        for (key, _, _, lo, hi) in GATE.iter().chain(&COMP).chain(&DENOISE).chain(&DUCK).chain(&GUARD) {
+            if *lo <= 0.0 {
+                assert!(!is_log(*lo, *hi), "{key} starts at {lo}: linear");
+            }
+        }
+        assert!(!is_log(0.0, 100.0), "Amount %");
+        assert!(is_log(0.1, 50.0) == (50.0 / 0.1 > 100.0), "gate attack as before");
+        assert!(is_log(5.0, 4000.0), "a release");
     }
 
     #[test]
