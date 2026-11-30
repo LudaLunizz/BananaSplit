@@ -186,7 +186,7 @@ impl Mixer {
             });
         if close || m.should_close() {
             if d == Dialog::Cables && s.app.welcome {
-                sink.send("cables", &[("op", "cables"), ("a", "seen")]);
+                sink.act(&[("op", "cables"), ("a", "seen")]);
             }
             self.dialog = None;
         }
@@ -754,7 +754,7 @@ impl Mixer {
         }
         ui.add_space(8.0);
         ui.horizontal_wrapped(|ui| {
-            let act = |a: &str| sink.send("cables", &[("op", "cables"), ("a", a)]);
+            let act = |a: &str| sink.act(&[("op", "cables"), ("a", a)]);
             if mac {
                 if ui.button("BlackHole download page").clicked() {
                     act("page");

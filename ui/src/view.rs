@@ -21,6 +21,13 @@ pub trait Sink {
     /// replace this one if it has not gone yet.
     fn send(&self, key: &str, fields: &[(&str, &str)]);
 
+    /// Send `fields` as a command of its own: an action (a menu tick, a
+    /// button), never replaced by a later one (only the very same command
+    /// waiting twice goes once).
+    fn act(&self, fields: &[(&str, &str)]) {
+        self.send(&crate::net::form(fields), fields);
+    }
+
     /// `GET path` in the background (the channel menu's device list).
     fn fetch(&self, _path: &str) {}
 
@@ -892,7 +899,8 @@ impl Mixer {
                 let from = f64::from((pos.x - wave.min.x) / wave.width()) * t.secs;
                 cx.sink.send("play", &[("op", "play"), ("key", &t.key), ("from", &format!("{from:.2}"))]);
             }
-            let info = format!("{} · {} · {} kHz · {}", t.when, fmt_clock(t.secs), trim_khz(t.sr), t.fmt);
+            let when = t.when.as_deref().map_or(String::new(), |w| format!("{w} · "));
+            let info = format!("{when}{} · {} kHz · {}", fmt_clock(t.secs), trim_khz(t.sr), t.fmt);
             p.with_clip_rect(inner).text(
                 pos2(inner.min.x, inner.max.y),
                 Align2::LEFT_BOTTOM,
@@ -1104,5 +1112,24 @@ mod tests {
         assert_eq!(reach(&s, 0), 0b11000, "V1 reaches B1 and, through it, B2");
         assert_eq!(reach(&s, 3), 0b10000);
         assert_eq!(reach(&s, 4), 0);
+    }
+
+    /// Menu actions (ticking three devices quickly) each keep a key of their
+    /// own, so the sender's "only the last of one value" rule drops none.
+    #[test]
+    fn actions_have_keys_of_their_own() {
+        struct Keys(std::cell::RefCell<Vec<String>>);
+        impl Sink for Keys {
+            fn send(&self, key: &str, _: &[(&str, &str)]) {
+                self.0.borrow_mut().push(key.to_string());
+            }
+        }
+        let k = Keys(Default::default());
+        for c in ["A", "B", "C"] {
+            k.act(&[("op", "dev"), ("ch", "0"), ("client", c), ("v", "1")]);
+        }
+        let keys = k.0.into_inner();
+        assert_eq!(keys.len(), 3);
+        assert!(keys[0] != keys[1] && keys[1] != keys[2], "{keys:?}");
     }
 }

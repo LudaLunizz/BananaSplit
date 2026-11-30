@@ -163,6 +163,11 @@ pub struct AppBuses {
     rules: Vec<Rule>,
     /// The file's modification time when it was last read or written.
     stamp: Option<SystemTime>,
+    /// Why the file could not be read (not valid UTF-8, no permission):
+    /// while set, nothing is saved over it, so a hand edit is not lost.
+    unreadable: Option<String>,
+    /// `unreadable` was told to the user.
+    told: bool,
     done: HashSet<u32>,
     /// Streams whose move failed, and when it first did: tried again (a
     /// cable just made may not take streams yet), told once, given up on
@@ -174,26 +179,44 @@ fn mtime(path: &Path) -> Option<SystemTime> {
     std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 
+/// The file's list, and why it could not be read if it exists but cannot
+/// (a missing file is an empty list).
+fn read(path: &Path) -> (Vec<Rule>, Option<String>) {
+    match std::fs::read_to_string(path) {
+        Ok(t) => (parse(&t), None),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Default::default(), None),
+        Err(e) => (Default::default(), Some(e.to_string())),
+    }
+}
+
 impl AppBuses {
     /// The rules next to the config file `config`.
     pub fn load(config: &Path) -> AppBuses {
         let path = config.parent().map_or_else(|| PathBuf::from(FILE), |d| d.join(FILE));
-        let rules = std::fs::read_to_string(&path).map(|t| parse(&t)).unwrap_or_default();
+        let (rules, unreadable) = read(&path);
         let stamp = mtime(&path);
-        AppBuses { path, rules, stamp, done: HashSet::new(), failed: HashMap::new() }
+        AppBuses { path, rules, stamp, unreadable, told: false, done: HashSet::new(), failed: HashMap::new() }
     }
 
     /// Read the file again if someone edited it.
     fn reload(&mut self) {
         let now = mtime(&self.path);
         if now != self.stamp {
-            self.rules = std::fs::read_to_string(&self.path).map(|t| parse(&t)).unwrap_or_default();
+            let (rules, unreadable) = read(&self.path);
+            self.rules = rules;
+            if unreadable != self.unreadable {
+                self.told = false;
+            }
+            self.unreadable = unreadable;
             self.stamp = now;
             self.done.clear(); // apply the new list to the streams that record now
         }
     }
 
     fn save(&mut self) -> Result<(), String> {
+        if let Some(e) = &self.unreadable {
+            return Err(format!("{} not saved: it cannot be read ({e}); fix or delete it", self.path.display()));
+        }
         std::fs::write(&self.path, render(&self.rules))
             .map_err(|e| format!("cannot save {}: {e}", self.path.display()))?;
         self.stamp = mtime(&self.path);
@@ -231,6 +254,15 @@ impl AppBuses {
         let ours = |n: &str| set.all().any(|c| c.node_name == n);
         let p = plan(&self.rules, &info.recording, source, &buses, ours, &self.done);
         let mut notes = Vec::new();
+        if let Some(e) = &self.unreadable
+            && !self.told
+        {
+            self.told = true;
+            notes.push(format!(
+                "{} cannot be read ({e}): its apps are not used and it is not saved over",
+                self.path.display()
+            ));
+        }
         let mut retry = Vec::new();
         for (id, b) in p.moves {
             let (Some(node), Some(s)) = (buses[b].as_deref(), info.recording.iter().find(|s| s.id == id)) else {
@@ -429,6 +461,20 @@ mod tests {
         a.reload();
         assert_eq!(a.rules.len(), 1);
         assert!(a.done.is_empty(), "streams are looked at again");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_file_that_is_not_text_is_never_saved_over() {
+        let d = std::env::temp_dir().join(format!("bs-apprec-bad-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let file = d.join(FILE);
+        let mine: &[u8] = b"B1 obs\nB2 caf\xe9\n";
+        std::fs::write(&file, mine).unwrap();
+        let mut a = AppBuses::load(&d.join("bananasplit.ini"));
+        assert!(a.set("vesktop", "", Some(4)).unwrap_err().contains("cannot be read"));
+        assert_eq!(std::fs::read(&file).unwrap(), mine, "the hand edit is kept");
         let _ = std::fs::remove_dir_all(&d);
     }
 }

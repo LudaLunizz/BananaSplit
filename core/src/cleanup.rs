@@ -24,7 +24,7 @@
 //! Real-time behaviour:
 //! * **Transparent when off.** Both off and settled: bit for bit unchanged,
 //!   nothing computed.
-//! * **Click-free.** The hum remover cross-fades in and out over 10 ms
+//! * **Click-free.** The hum remover cross-fades in and out over 5 ms
 //!   (switching 50 ↔ 60 fades out, retunes, fades in). Switching the
 //!   suppressor on or off changes the strip's delay, so the strip dips:
 //!   5 ms fade out, 30 ms of silence while the frames refill, 5 ms
@@ -142,6 +142,8 @@ struct Denoise {
     hold: usize,
     /// Amount 0..1 now (glides to the setting).
     amount: f32,
+    /// The last frame ran in mono (the right side's state was not fed).
+    was_mono: bool,
 }
 
 impl Denoise {
@@ -159,6 +161,7 @@ impl Denoise {
             level: 1.0,
             hold: 0,
             amount: 1.0,
+            was_mono: false,
         }
     }
 
@@ -173,6 +176,14 @@ impl Denoise {
     /// Run RNNoise over the collected frame of each side (`mono`: left only,
     /// copied to the right).
     fn run_frame(&mut self, mono: bool) {
+        if self.was_mono && !mono {
+            // the right side heard nothing while mono: it starts from the
+            // left's memory (both had the same input), not from the audio of
+            // when mono was switched on
+            let [l, r] = &mut self.st;
+            r.copy_state_from(l);
+        }
+        self.was_mono = mono;
         let sides = if mono { 1 } else { 2 };
         for c in 0..sides {
             for (w, x) in self.work_in.iter_mut().zip(&self.inb[c]) {
@@ -644,5 +655,32 @@ mod tests {
         p.denoise_on.store(false, Relaxed);
         c.listen(&p, &x[..256], &x[..256], true);
         assert!(!c.active());
+    }
+
+    /// Mono, then stereo again with the suppressor on: the right side does
+    /// not replay what it heard before mono was switched on.
+    #[test]
+    fn stereo_after_mono_does_not_replay_old_audio_on_the_right() {
+        let p = params();
+        p.denoise_on.store(true, Relaxed);
+        let mut c = CleanRt::new(48_000);
+        c.reset(&p);
+        let cycle = |c: &mut CleanRt, r: Vec<f32>, mono: bool| {
+            let mut l = vec![0.0; r.len()];
+            let mut r = r;
+            c.process(&p, &mut l, &mut r, mono);
+            r
+        };
+        for k in 0..100 {
+            cycle(&mut c, sine(300.0, 0.5, k * 480, 480), false);
+        }
+        for _ in 0..100 {
+            cycle(&mut c, vec![0.0; 480], true);
+        }
+        let mut peak = 0f32;
+        for _ in 0..10 {
+            peak = cycle(&mut c, vec![0.0; 480], false).iter().fold(peak, |m, v| m.max(v.abs()));
+        }
+        assert!(peak < 1e-4, "old audio on the right: {peak}");
     }
 }

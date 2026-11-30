@@ -16,7 +16,9 @@ use std::sync::atomic::Ordering::SeqCst;
 /// tray menu; no token needed).
 #[allow(dead_code, reason = "the tray menus of Windows and macOS (and the tests)")]
 pub fn command(hub: &Hub, body: &str) -> Result<String, ApiError> {
-    apply(hub, Cmd::parse(body)?)
+    let cmd = Cmd::parse(body)?;
+    stop_fades(hub, &cmd);
+    apply(hub, cmd)
 }
 
 /// `POST /api/cmd` over HTTP: as [`command`], but an operation with effects
@@ -27,7 +29,43 @@ pub fn command_over_http(hub: &Hub, body: &str, token_ok: bool) -> Result<String
     if cmd.needs_token() && !token_ok {
         return Err(hub.token_refused());
     }
+    stop_fades(hub, &cmd);
     apply(hub, cmd)
+}
+
+/// A value set from the page, the deck or a menu stops an API v1 fade of the
+/// same value, as a v1 `set` does: else the fade's next step wrote over it.
+/// (Not in [`apply`]: the fades write through it.)
+fn stop_fades(hub: &Hub, cmd: &Cmd) {
+    use super::v1::{BandField, Param, Target};
+    let chan = |ch: usize, p: Param| Target::Chan { ch, p };
+    let mut stop = Vec::new();
+    match cmd {
+        Cmd::Gain { ch, .. } => stop.push(chan(*ch, Param::Gain)),
+        Cmd::Trim { ch, .. } => stop.push(chan(*ch, Param::Trim)),
+        Cmd::Pan { ch, .. } => stop.push(chan(*ch, Param::Pan)),
+        Cmd::Limit { bus, .. } => stop.push(chan(NUM_STRIPS + bus, Param::Limit)),
+        Cmd::DynSet { strip, setting, .. } => stop.push(chan(*strip, Param::Dyn(*setting))),
+        Cmd::Band { ch, band, freq, gain_db, q, .. } => {
+            for (set, f) in
+                [(freq.is_some(), BandField::Freq), (gain_db.is_some(), BandField::Gain), (q.is_some(), BandField::Q)]
+            {
+                if set {
+                    stop.push(chan(*ch, Param::Band { band: *band, f }));
+                }
+            }
+        }
+        Cmd::EqReset { ch } => stop.extend(
+            Target::all().into_iter().filter(|t| matches!(t, Target::Chan { ch: c, p: Param::Band { .. } } if c == ch)),
+        ),
+        Cmd::DynReset { strip } => stop.extend(
+            Target::all().into_iter().filter(|t| matches!(t, Target::Chan { ch: c, p: Param::Dyn(_) } if c == strip)),
+        ),
+        _ => {}
+    }
+    for t in stop {
+        hub.fades.cancel(t);
+    }
 }
 
 fn ok() -> Result<String, ApiError> {
@@ -36,7 +74,7 @@ fn ok() -> Result<String, ApiError> {
 
 /// What a channel is connected to is the main loop's to change: it answers.
 fn ask(hub: &Hub, op: DevOp) -> Result<String, ApiError> {
-    hub.ask(op).map_err(ApiError::from)
+    hub.ask(op)
 }
 
 pub fn apply(hub: &Hub, cmd: Cmd) -> Result<String, ApiError> {

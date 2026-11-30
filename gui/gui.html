@@ -1785,7 +1785,7 @@ async function send(params, quiet) {
     return r.ok;
   } catch (e) {
     toast("BananaSplit is not answering", true);
-    return false;
+    return null; // no answer at all (false: an answer that refused)
   }
 }
 // Ignore the server's value of a control for a moment after the user
@@ -2197,9 +2197,11 @@ function showLimit(u, db) {
     ? `Limiter of ${id}: off. Drag it down the meter to set a level ${id} never goes over.`
     : `Limiter of ${id}: ${fmtDb(db)} dB. Nothing leaves ${id} louder than this, whatever the fader says. Drag on the meter or scroll; double-click, Home or Delete: off. Hold Ctrl while dragging: every bus's limiter follows.`;
 }
-// `all`: every bus's limiter goes to this level (Ctrl held), not just this one
-function setLimit(u, db, all) {
-  db = db >= LIM_OFF ? LIM_OFF : round1(clamp(db, LIM_MIN, 0));
+// `all`: every bus's limiter goes to this level (Ctrl held), not just this one;
+// `keep`: the level as it is (a limit above 0 dB from the config, a scene, MIDI
+// or the API is copied, not cut to 0)
+function setLimit(u, db, all, keep) {
+  db = db >= LIM_OFF ? LIM_OFF : keep ? db : round1(clamp(db, LIM_MIN, 0));
   for (const b of all ? busUis() : [u]) {
     showLimit(b, db);
     sendThrottled(b, "limit", { op: "limit", ch: b.ch, v: db });
@@ -2234,7 +2236,7 @@ function wireLimiter(u) {
     // Ctrl: every limiter jumps to this one's level and follows it
     linked = e.ctrlKey || e.metaKey;
     for (const x of dragging()) { x.limDragging = true; x.meter.classList.add("limdrag"); }
-    if (linked) setLimit(u, u.limit, true);
+    if (linked) setLimit(u, u.limit, true, true);
     // keep the point grabbed under the pointer (the box's lower edge is the limit)
     grab = e.clientY - lineY();
     e.preventDefault();
@@ -3365,7 +3367,9 @@ $("m-quit").addEventListener("click", (e) => {
     stopped = true;
     if (events) events.close();
     closeMenus();
-    send({ op: "quit" }, true);
+    // refused (no token, or an old one): the mixer still runs, so the page
+    // goes on (no answer at all is the mixer going away: it stays stopped)
+    send({ op: "quit" }, true).then((ok) => { if (ok === false) { stopped = false; connect(); } });
     showOverlay("BananaSplit has stopped", PLATFORM === "linux"
       ? "The mixer is closed and its virtual cables are removed. You can close this window."
       : "The mixer is closed. Its virtual cables stay installed, but carry no sound until it starts again. You can close this window.");

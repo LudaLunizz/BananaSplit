@@ -50,15 +50,39 @@ fn field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
     line.trim().strip_prefix(key).map(str::trim)
 }
 
+/// The number of a block's first line, "Sink #52" or "Sink Input #7". A
+/// property value may hold a line break (pactl prints values as they are),
+/// so a line merely not indented does not start a block.
+fn header(line: &str) -> Option<u32> {
+    if line.starts_with(char::is_whitespace) {
+        return None;
+    }
+    let (kind, n) = line.trim_end().rsplit_once(" #")?;
+    let words = !kind.is_empty() && kind.chars().all(|c| c.is_ascii_alphabetic() || c == ' ');
+    if words { n.parse().ok() } else { None }
+}
+
+/// A property value as pactl prints it, `"Say \"Hi\""`: one pair of quotes
+/// off, backslash escapes undone.
+fn unquote(v: &str) -> String {
+    let v = v.strip_prefix('"').unwrap_or(v);
+    let v = v.strip_suffix('"').filter(|r| !r.ends_with('\\') || r.ends_with("\\\\")).unwrap_or(v);
+    let mut out = String::with_capacity(v.len());
+    let mut chars = v.chars();
+    while let Some(c) = chars.next() {
+        out.push(if c == '\\' { chars.next().unwrap_or(c) } else { c });
+    }
+    out
+}
+
 /// Parse `pactl list sinks` / `pactl list sources` (C locale).
 fn parse_list(text: &str, is_source: bool) -> Vec<Device> {
     let mut out = Vec::new();
     let mut cur: Option<Device> = None;
     for line in text.lines() {
-        if !line.trim().is_empty() && !line.starts_with(char::is_whitespace) {
+        if let Some(index) = header(line) {
             // "Sink #52" / "Source #53" starts the next device
             out.extend(cur.take());
-            let index = line.rsplit_once('#').and_then(|(_, n)| n.trim().parse().ok()).unwrap_or(0);
             cur = Some(Device {
                 index,
                 name: String::new(),
@@ -77,9 +101,9 @@ fn parse_list(text: &str, is_source: bool) -> Vec<Device> {
         } else if let Some(v) = field(line, "Monitor of Sink:") {
             d.is_monitor |= v != "n/a";
         } else if let Some(v) = field(line, "node.nick = ") {
-            d.nick = Some(v.trim_matches('"').to_string()).filter(|n| !n.is_empty());
+            d.nick = Some(unquote(v)).filter(|n| !n.is_empty());
         } else if let Some(v) = field(line, "device.class = ") {
-            d.is_monitor |= v.trim_matches('"') == "monitor";
+            d.is_monitor |= unquote(v) == "monitor";
         }
     }
     out.extend(cur);
@@ -194,9 +218,8 @@ pub fn parse_streams_all(text: &str, target_key: &str) -> (Vec<Stream>, Vec<Stre
         }
     };
     for line in text.lines() {
-        if !line.trim().is_empty() && !line.starts_with(char::is_whitespace) {
+        if let Some(id) = header(line) {
             finish(cur.take(), &mut out, &mut hidden);
-            let id = line.rsplit_once('#').and_then(|(_, n)| n.trim().parse().ok()).unwrap_or(0);
             let st = Stream {
                 id,
                 app: String::new(),
@@ -212,7 +235,7 @@ pub fn parse_streams_all(text: &str, target_key: &str) -> (Vec<Stream>, Vec<Stre
             continue;
         }
         let Some((st, skip)) = cur.as_mut() else { continue };
-        let prop = |k: &str| field(line, k).map(|v| v.trim_matches('"').to_string());
+        let prop = |k: &str| field(line, k).map(unquote);
         if let Some(v) = field(line, target_key) {
             st.target = v.parse().unwrap_or(u32::MAX);
         } else if let Some(v) = prop("application.name = ") {
@@ -1328,5 +1351,23 @@ mod tests {
         assert_eq!(shorts(&gs[0].1), "capture_FL capture_FR");
         let many: Vec<String> = (1..=9).map(|i| format!("system:capture_{i}")).collect();
         assert_eq!(shorts(&many), "capture_1 capture_2 capture_3 capture_4 capture_5 capture_6 +3");
+    }
+
+    #[test]
+    fn a_property_with_a_line_break_does_not_split_its_stream() {
+        let text = "Sink Input #7\n\tSink: 52\n\tProperties:\n\t\tmedia.name = \"line1\nline2\"\n\t\tapplication.process.binary = \"Discord\"\nSink Input #8\n\tSink: 52\n";
+        let v = parse_streams(text, "Sink:");
+        assert_eq!(v.iter().map(|s| s.id).collect::<Vec<_>>(), [7, 8]);
+        assert_eq!(v[0].binary, "Discord");
+    }
+
+    #[test]
+    fn quoted_values_lose_one_pair_of_quotes_and_their_escapes() {
+        assert_eq!(unquote(r#""Say \"Hi\"""#), r#"Say "Hi""#);
+        assert_eq!(unquote(r#""a\\b""#), r"a\b");
+        assert_eq!(unquote(r#""""#), "");
+        assert_eq!(unquote("plain"), "plain");
+        let text = "Sink Input #3\n\tSink: 1\n\tProperties:\n\t\tapplication.name = \"Say \\\"Hi\\\"\"\n";
+        assert_eq!(parse_streams(text, "Sink:")[0].app, r#"Say "Hi""#);
     }
 }

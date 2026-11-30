@@ -587,8 +587,8 @@ pub struct Take {
     pub key: String,
     /// Its number in the list.
     pub n: u64,
-    /// When, as text.
-    pub when: String,
+    /// When, as text (`null` for a file whose name has no time stamp).
+    pub when: Option<String>,
     /// What it is called.
     pub label: String,
     /// Its length, s.
@@ -648,5 +648,18 @@ mod tests {
     fn missing_fields_are_no_error() {
         let s = State::parse("{}").unwrap();
         assert!(s.ch.is_empty() && s.strips().is_empty() && s.buses().is_empty());
+    }
+
+    /// A file without a time stamp (`"when":null`) is one take of the
+    /// list, not a reason to show no list at all.
+    #[test]
+    fn a_take_without_a_time_stamp_keeps_the_list() {
+        let t: Takes = serde_json::from_str(
+            r#"{"rev":1,"takes":[{"key":"a","when":null,"label":"x","secs":1,"sr":48000,"fmt":"WAV"},
+                {"key":"b","when":"30 Nov 12:00","label":"y","secs":2,"sr":48000,"fmt":"MP3"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(t.takes.len(), 2);
+        assert_eq!(t.takes[0].when, None);
     }
 }

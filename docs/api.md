@@ -107,7 +107,7 @@ page). Everything else works without it.
 
 | API | What |
 |---|---|
-| `POST /api/cmd` | `quit`, `update` (every `a`), `install`, `autoupdate`, `autostart`, `openfolder`, `deck`, `source`, `rec`, `recset` with a `folder`, `vban`, `vbanport`, `vbanin`, `vbanout`; on Windows and macOS `cables` with `a` = `page`, `splitter`, `sound` or `midi` |
+| `POST /api/cmd` | `quit`, `update` (every `a`), `install`, `autoupdate`, `autostart`, `openfolder`, `deck`, `source`, `rec`, `recset` with a `folder`, `vban`, `vbanport`, `vbanin`, `vbanout`, `midibind` with a protected API v1 path as its `target` (from 2.9.22: a MIDI control would do it later without asking); on Windows and macOS `cables` with `a` = `page`, `splitter`, `sound` or `midi` |
 | API v1 paths | `/recorder/recording` and everything under `/vban/`: `on`, `port`, `in/<n>/...` and `out/<n>/...` (every setting of an incoming or outgoing stream) |
 | API v1 shortcuts | `POST /api/v1/recorder/start`, `POST /api/v1/recorder/stop` |
 

@@ -5,6 +5,7 @@ use super::{PITCH_BUF_SIZE, PITCH_FRAME_SIZE, PITCH_MAX_PERIOD, PITCH_MIN_PERIOD
 const SCRATCH3_LEN: usize = (PITCH_MAX_PERIOD - 3 * PITCH_MIN_PERIOD) / 2;
 const _: () = assert!(PITCH_MAX_PERIOD + 1 >= PITCH_FRAME_SIZE / 4 + (PITCH_MAX_PERIOD - 3 * PITCH_MIN_PERIOD) / 4);
 
+#[derive(Clone)]
 pub(crate) struct PitchFinder {
     last_period: usize,
     last_gain: f32,
