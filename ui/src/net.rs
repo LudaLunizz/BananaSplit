@@ -12,7 +12,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Where the server is and the key to its protected operations.
 #[derive(Clone, Debug)]
@@ -32,6 +32,10 @@ pub struct Shared {
     pub online: bool,
     /// The last answer to a command, or the last error (shown in the footer).
     pub note: Option<String>,
+    /// Until when `note` shows, for a command's answer (a short note, as the
+    /// page's toast: then the mixer's own status line is back); `None` for a
+    /// connection error, which shows until the connection is back.
+    pub note_until: Option<Instant>,
     /// Answers to `GET`s ([`Link::fetch`]), by path.
     pub fetched: std::collections::HashMap<String, Result<String, String>>,
     /// `GET`s on the way.
@@ -168,7 +172,10 @@ fn events_once(conn: &Conn, shared: &Mutex<Shared>, lost: &mut Option<String>, w
                     g.note = None;
                 }
             }
-            Err(e) => lock(shared).note = Some(e),
+            Err(e) => {
+                let mut g = lock(shared);
+                (g.note, g.note_until) = (Some(e), None);
+            }
         }
         wake();
     });
@@ -176,7 +183,7 @@ fn events_once(conn: &Conn, shared: &Mutex<Shared>, lost: &mut Option<String>, w
         let mut g = lock(shared);
         g.online = false;
         if let Err(e) = r {
-            g.note = Some(e.clone());
+            (g.note, g.note_until) = (Some(e.clone()), None);
             *lost = Some(e);
         }
     }
@@ -267,7 +274,25 @@ fn note_answer(g: &mut Shared, body: &str, answer: Result<String, String>) {
             }
             g.note = None;
         }
-        Ok(t) | Err(t) => g.note = Some(t),
+        Ok(t) | Err(t) => (g.note, g.note_until) = (Some(t), Some(Instant::now() + NOTE_SHOWN)),
+    }
+}
+
+/// How long a command's answer shows in the footer.
+pub const NOTE_SHOWN: Duration = Duration::from_secs(4);
+
+impl Shared {
+    /// The footer's note at `now` (an answer's goes after [`NOTE_SHOWN`]), and
+    /// how long until it goes (to draw the footer again then).
+    pub fn note_at(&mut self, now: Instant) -> (Option<String>, Option<Duration>) {
+        match self.note_until {
+            Some(t) if now >= t => {
+                (self.note, self.note_until) = (None, None);
+                (None, None)
+            }
+            Some(t) => (self.note.clone(), Some(t - now)),
+            None => (self.note.clone(), None),
+        }
     }
 }
 
@@ -391,6 +416,22 @@ mod tests {
         assert_eq!(g.fetched.get("/api/devices"), Some(&Ok(r#"{"cables":{}}"#.to_string())));
         note_answer(&mut g, "op=gain&ch=0&v=-3", Ok("-3.0 dB".into()));
         assert_eq!(g.note.as_deref(), Some("-3.0 dB"));
+    }
+
+    /// An answer shows for a few seconds, then the mixer's status line is
+    /// back (a click on MUTE left "ok" in the footer for good); a connection
+    /// error stays until the connection is back.
+    #[test]
+    fn an_answer_goes_from_the_footer_a_connection_error_stays() {
+        let mut g = Shared::default();
+        note_answer(&mut g, "op=mute&ch=0&v=1", Ok("ok".into()));
+        let now = Instant::now();
+        let (n, left) = g.note_at(now);
+        assert_eq!(n.as_deref(), Some("ok"));
+        assert!(left.is_some_and(|d| d <= NOTE_SHOWN));
+        assert_eq!(g.note_at(now + NOTE_SHOWN + Duration::from_millis(10)), (None, None), "gone");
+        (g.note, g.note_until) = (Some("cannot reach BananaSplit".into()), None);
+        assert_eq!(g.note_at(now + Duration::from_secs(600)).0.as_deref(), Some("cannot reach BananaSplit"));
     }
 
     /// "cannot reach" goes once the state comes again.
