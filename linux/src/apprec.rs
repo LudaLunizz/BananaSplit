@@ -217,7 +217,9 @@ impl AppBuses {
         if let Some(e) = &self.unreadable {
             return Err(format!("{} not saved: it cannot be read ({e}); fix or delete it", self.path.display()));
         }
-        std::fs::write(&self.path, render(&self.rules))
+        // whole or not at all (a full disk or a kill mid-write left an
+        // empty file: every app's place lost), as every other file is saved
+        crate::desktop::write_atomic(&self.path, render(&self.rules).as_bytes())
             .map_err(|e| format!("cannot save {}: {e}", self.path.display()))?;
         self.stamp = mtime(&self.path);
         Ok(())
