@@ -30,9 +30,9 @@
 use crate::cables;
 use crate::devices::{PulseInfo, Stream};
 use bananasplit::engine::NUM_STRIPS;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 
 const FILE: &str = "app-strips";
 
@@ -159,6 +159,9 @@ pub struct AppHomes {
     /// `unreadable` was told to the user.
     told: bool,
     done: HashSet<u32>,
+    /// Streams whose move failed, and when it first did: tried again for a
+    /// while, as the app buses do (a cable just made may not take streams yet).
+    failed: HashMap<u32, Instant>,
 }
 
 fn mtime(path: &Path) -> Option<SystemTime> {
@@ -181,7 +184,7 @@ impl AppHomes {
         let path = config.parent().map_or_else(|| PathBuf::from(FILE), |d| d.join(FILE));
         let (homes, unreadable) = read(&path);
         let stamp = mtime(&path);
-        AppHomes { path, homes, stamp, unreadable, told: false, done: HashSet::new() }
+        AppHomes { path, homes, stamp, unreadable, told: false, done: HashSet::new(), failed: HashMap::new() }
     }
 
     /// Read the file again if someone edited it.
@@ -256,6 +259,7 @@ impl AppHomes {
                 self.path.display()
             ));
         }
+        let mut retry = Vec::new();
         for (id, k) in p.moves {
             let (Some(node), Some(s)) = (strips[k].as_deref(), info.playing.iter().find(|s| s.id == id)) else {
                 continue;
@@ -263,12 +267,22 @@ impl AppHomes {
             let name = names.get(k).map_or(String::new(), |n| format!(" ({n})"));
             match cables::pactl(&["move-sink-input", &id.to_string(), node]) {
                 Ok(_) => notes.push(format!("{} is back on strip {}{name}", key(s), k + 1)),
-                Err(e) => notes.push(format!("could not put {} back on strip {}{name}: {e}", key(s), k + 1)),
+                Err(e) => {
+                    let (first, again) = crate::apprec::failed_move(&mut self.failed, id, Instant::now());
+                    if first {
+                        notes.push(format!("could not put {} back on strip {}{name}: {e}", key(s), k + 1));
+                    }
+                    if again {
+                        retry.push(id); // not done: the next report tries again
+                    }
+                }
             }
         }
-        self.done.extend(p.done);
-        // forget streams that ended, so the set stays small
-        self.done.retain(|id| info.playing.iter().any(|s| s.id == *id));
+        self.done.extend(p.done.into_iter().filter(|id| !retry.contains(id)));
+        // forget streams that ended, so the sets stay small
+        let live = |id: &u32| info.playing.iter().any(|s| s.id == *id);
+        self.done.retain(live);
+        self.failed.retain(|id, _| live(id));
         if self.homes != before
             && self.unreadable.is_none()
             && let Err(e) = self.save()
