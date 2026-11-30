@@ -549,13 +549,19 @@ impl RxStream {
             self.calm_since = Some(now);
         }
 
-        // low-water target: a period for the engine to take, plus reserve
-        let target = period as f64 + (reserve_ms + self.extra_ms) * fs / 1000.0;
+        // low-water target: a period for the engine to take, plus reserve;
+        // never more than the ring holds with a burst on top (at 192 kHz a
+        // 200 ms reserve and 200 ms of extra would not fit: the level would
+        // be chased above the ring and whole packets dropped, again and again)
         let ptp = match (self.burst.min(), self.burst.max()) {
             (Some(lo), Some(hi)) => (hi - lo).max(produced),
             _ => produced,
         };
         let cap = (ring.capacity() / 2) as f64 * 0.75;
+        let most = (cap - ptp - fs / 1000.0).max(period as f64);
+        let room_ms = ((most - period as f64) * 1000.0 / fs - reserve_ms).max(0.0);
+        self.extra_ms = self.extra_ms.min(room_ms);
+        let target = (period as f64 + (reserve_ms + self.extra_ms) * fs / 1000.0).min(most);
         let resume = (target + ptp + fs / 1000.0).min(cap);
         slot.resume.store(resume as u32, Relaxed);
 
@@ -816,6 +822,24 @@ mod tests {
         }
         let worst = s.corrs[from_cycle..].iter().map(|c| (c - drift).abs()).fold(0.0, f64::max);
         assert!(worst <= LEVEL_MAX + 100e-6, "correction {} ppm away from the drift", worst * 1e6);
+    }
+
+    /// At 192 kHz a 200 ms reserve and the most extra it can grow do not
+    /// fit the ring: the target stays within it, so nothing overflows.
+    #[test]
+    fn a_big_reserve_at_192_khz_stays_within_the_ring() {
+        let mut s = Sim::new(48_000, 0.0, 256, 1);
+        s.fs_out = 192_000;
+        s.period = 512;
+        s.reserve_ms = 200.0;
+        s.run(5.0);
+        // dropouts keep the extra at its most (it decays 1 ms at a time)
+        for _ in 0..30 {
+            s.rx.extra_ms = EXTRA_MAX_MS;
+            s.run(10.0);
+        }
+        assert_eq!(s.rx.stats.overflow, 0, "packets dropped on a full ring");
+        assert!(s.rx.extra_ms < EXTRA_MAX_MS, "the extra is held to what fits");
     }
 
     #[test]
