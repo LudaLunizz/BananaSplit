@@ -34,6 +34,16 @@ pub const MIDI_MODES: [(&str, &str); 7] = [
     ("trigger", "Button: press loads"),
 ];
 
+/// Seconds a first click on "Restart now" during a recording waits for the
+/// second, as on the page.
+const RESTART_ARM: f64 = 4.0;
+
+/// A click on "Restart now" at `now`: `None` restarts; `Some(until)` only
+/// arms it (recording: the restart would end the take, so it asks first).
+fn restart_click(rec_on: bool, armed_until: f64, now: f64) -> Option<f64> {
+    (rec_on && now >= armed_until).then_some(now + RESTART_ARM)
+}
+
 /// The mode a caught control starts with: the server's suggestion (an
 /// endless encoder is relative) when it fits, else the first that does.
 fn pick_mode(modes: &[&str], suggested: Option<&str>) -> String {
@@ -146,6 +156,9 @@ pub struct DialogState {
     pub asked_welcome: bool,
     /// "Which output do you listen on?" was asked (or put off) this time.
     pub asked_listen: bool,
+    /// Until when a click on "Restart now" restarts while recording (the
+    /// first click only says the take will stop).
+    pub restart_arm: f64,
     /// The updater's revision the update notes were asked for.
     pub upd_rev: Option<u64>,
 }
@@ -656,8 +669,22 @@ impl Mixer {
             {
                 act("install");
             }
-            if u.phase == "ready" && ui.button("Restart now").clicked() {
-                act("restart");
+            if u.phase == "ready" {
+                let now = ui.input(|i| i.time);
+                let armed = s.rec.on && now < self.dlg.restart_arm;
+                let label = if armed { "Click again: the recording stops" } else { "Restart now" };
+                if ui.button(label).clicked() {
+                    match restart_click(s.rec.on, self.dlg.restart_arm, now) {
+                        Some(arm) => {
+                            self.dlg.restart_arm = arm;
+                            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(RESTART_ARM + 0.1));
+                        }
+                        None => {
+                            self.dlg.restart_arm = 0.0;
+                            act("restart");
+                        }
+                    }
+                }
             }
             if ui.button("Release page").clicked() {
                 act("page");
@@ -873,6 +900,14 @@ mod tests {
         m.dialog = None;
         m.first_start(&s, &Quiet);
         assert_eq!(m.dialog, None, "each only once");
+    }
+
+    #[test]
+    fn restart_during_a_recording_asks_twice() {
+        assert_eq!(restart_click(false, 0.0, 10.0), None, "not recording: at once");
+        assert_eq!(restart_click(true, 0.0, 10.0), Some(14.0), "recording: the first click arms it");
+        assert_eq!(restart_click(true, 14.0, 12.0), None, "the second within 4 s restarts");
+        assert_eq!(restart_click(true, 14.0, 15.0), Some(19.0), "too late: armed again");
     }
 
     #[test]
