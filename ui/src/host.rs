@@ -109,6 +109,13 @@ pub struct Options {
     pub own_menu: bool,
 }
 
+/// The window's size as the system sees it (what `with_inner_size` takes on
+/// the next start): egui reports it in points, which shrink and grow with the
+/// zoom (at 50 % a window shows twice as many points as it is wide).
+fn logical_size(r: egui::Rect, zoom: f32) -> (u32, u32) {
+    ((r.width() * zoom).round() as u32, (r.height() * zoom).round() as u32)
+}
+
 /// Report the size once it stops changing.
 const SIZE_SETTLE: Duration = Duration::from_millis(500);
 
@@ -215,13 +222,12 @@ impl eframe::App for HostedApp {
             }
         }
         // the size the user leaves it at
+        // read before `input`: a call on `ctx` inside its closure would wait
+        // for the lock the closure holds
+        let zoom = ctx.zoom_factor();
         let (size, minimized, maximized) = ctx.input(|i| {
             let v = i.viewport();
-            (
-                v.inner_rect.map(|r| (r.width().round() as u32, r.height().round() as u32)),
-                v.minimized.unwrap_or(false),
-                v.maximized.unwrap_or(false),
-            )
+            (v.inner_rect.map(|r| logical_size(r, zoom)), v.minimized.unwrap_or(false), v.maximized.unwrap_or(false))
         });
         if let Some(sz) = size.filter(|s| s.0 > 0 && s.1 > 0 && !minimized && !maximized) {
             if self.told.is_none() {
@@ -356,4 +362,18 @@ fn event_loop_hook(hidden: bool, own_menu: bool) -> Option<eframe::EventLoopBuil
 #[cfg(not(target_os = "macos"))]
 fn event_loop_hook(_hidden: bool, _own_menu: bool) -> Option<eframe::EventLoopBuilderHook> {
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_saved_size_does_not_follow_the_zoom() {
+        let r = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(2000.0, 1000.0));
+        assert_eq!(logical_size(r, 0.5), (1000, 500), "zoomed to 50 %: half as many pixels as points");
+        assert_eq!(logical_size(r, 1.0), (2000, 1000));
+        let r = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1239.67, 826.45));
+        assert_eq!(logical_size(r, 0.968), (1200, 800), "the 1200x800 default under the fit zoom");
+    }
 }
