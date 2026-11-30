@@ -1916,7 +1916,14 @@ impl Recorder {
         // dropped with its files; one it has taken goes on as if in time.)
         let (ack_tx, ack_rx) = mpsc::channel();
         let state = Arc::new(AtomicU8::new(HANDED));
-        tx.send(Cmd::Start(Box::new(take), ack_tx, state.clone())).map_err(|_| "the recorder thread has stopped")?;
+        if let Err(mpsc::SendError(cmd)) = tx.send(Cmd::Start(Box::new(take), ack_tx, state.clone())) {
+            // the writer is gone (it panicked): the take it never got goes
+            // with its files, as one given up on does
+            if let Cmd::Start(take, ..) = cmd {
+                take.discard();
+            }
+            return Err("the recorder thread has stopped".into());
+        }
         if ack_rx.recv_timeout(self.start_wait).is_err()
             && state.compare_exchange(HANDED, GIVEN_UP, SeqCst, SeqCst).is_ok()
         {
@@ -3023,6 +3030,36 @@ mod tests {
         assert_eq!(rec.status().error, None);
         rec.shutdown();
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A start after the writer thread ended (a panic) says so and leaves
+    /// no empty files behind.
+    #[test]
+    fn a_start_without_a_writer_leaves_no_files() {
+        let dir = tmpdir("no-writer");
+        let tap = RecTap::new();
+        let rec = Recorder::new(tap.clone(), 48000, wav_settings(&dir));
+        // the writer ends while the recorder still holds its sender
+        let tx = lock(&rec.inner).tx.clone().unwrap();
+        tx.send(Cmd::Exit).unwrap();
+        lock(&rec.thread).take().unwrap().join().unwrap();
+        let names: Vec<String> = (0..NUM_SOURCES).map(|i| i.to_string()).collect();
+        for k in 0..3 {
+            let e = rec.start(1, &names, &format!("N{k}")).unwrap_err();
+            assert!(e.contains("stopped"), "{e}");
+        }
+        fn files(d: &Path) -> usize {
+            std::fs::read_dir(d)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.path())
+                .map(|p| if p.is_dir() { files(&p) } else { 1 })
+                .sum()
+        }
+        assert_eq!(files(&dir), 0, "no empty takes left behind");
+        rec.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A start that gives up waiting for the writer leaves no take behind:
