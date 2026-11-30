@@ -7,7 +7,7 @@
 
 use super::MAX_NAME;
 use super::api::ApiError;
-use bananasplit::config::{Look, Theme, parse_listen, parse_pan, parse_trim, parse_zoom};
+use bananasplit::config::{Look, Theme, check_connect, parse_listen, parse_pan, parse_trim, parse_zoom};
 use bananasplit::dynamics::{COMP, DENOISE, DUCK, GATE, GUARD, K_KEY};
 use bananasplit::engine::{NUM_BUSES, NUM_STRIPS, clamp_db};
 use bananasplit::eq::{self, BANDS, Kind};
@@ -434,6 +434,9 @@ impl Cmd {
                 if client.is_empty() || client.chars().count() > 320 || client.chars().any(char::is_control) {
                     return Err("bad client name".into());
                 }
+                // Windows and macOS save the name as given: a word such as
+                // `@foo` would make a config that no longer loads
+                check_connect(&client)?;
                 Cmd::Dev { ch: f.ch()?, client, on: f.flag()? }
             }
             "devdefault" => Cmd::DevDefault { ch: f.ch()?, on: f.flag()? },
@@ -831,6 +834,15 @@ mod tests {
         assert!(matches!(p(&body(200, "%C3%A9")), Ok(Cmd::Dev { .. })), "200 é = 400 bytes");
         assert!(matches!(p(&body(320, "x")), Ok(Cmd::Dev { .. })));
         assert_eq!(p(&body(321, "%C3%A9")).unwrap_err(), "bad client name");
+    }
+
+    /// Windows and macOS save a device as given: an `@` word that is not one
+    /// of the keywords would be a config BananaSplit refuses at its next start.
+    #[test]
+    fn a_device_is_no_unknown_at_keyword() {
+        assert!(p("op=dev&ch=0&client=%40foo&v=1").unwrap_err().contains("unknown connect keyword"));
+        assert!(matches!(p("op=dev&ch=0&client=%40default&v=1"), Ok(Cmd::Dev { .. })));
+        assert!(matches!(p("op=dev&ch=0&client=a%40b&v=1"), Ok(Cmd::Dev { .. })));
     }
 
     #[test]

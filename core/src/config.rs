@@ -130,7 +130,11 @@ const CONNECT_HINT: &str = "# connect = @default | @physical | <part of a device
 
 /// A `connect` value: one of the `@` keywords, or anything else (a JACK port
 /// regex on Linux, a device-name fragment on Windows and macOS).
-fn check_connect(v: &str) -> Result<(), String> {
+///
+/// # Errors
+/// A message for a word starting with `@` that is not one of the keywords
+/// (a config with it does not load).
+pub fn check_connect(v: &str) -> Result<(), String> {
     if v.starts_with('@') && v != PHYSICAL && v != DEFAULT_DEVICE {
         return Err(format!(
             "unknown connect keyword {v:?} (expected {DEFAULT_DEVICE}, {PHYSICAL} or {CONNECT_OTHER})"
