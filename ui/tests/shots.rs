@@ -192,6 +192,49 @@ fn the_menus_open_and_act() {
     assert_eq!(sent.0.borrow().last().unwrap(), "op=quit");
 }
 
+/// No virtual cable installed (macOS without BlackHole): the channel menu's
+/// cable line opens the window that explains them, as on the page.
+#[test]
+fn the_cable_line_explains_cables_when_none_are_installed() {
+    struct NoCables(Sent, RefCell<Vec<String>>);
+    impl Sink for NoCables {
+        fn send(&self, key: &str, fields: &[(&str, &str)]) {
+            self.0.send(key, fields);
+        }
+        fn fetch(&self, path: &str) {
+            self.1.borrow_mut().push(path.to_string());
+        }
+        fn got(&self, path: &str) -> Option<Result<String, String>> {
+            let r = self.0.got(path)?;
+            Some(r.map(|j| {
+                j.replace(
+                    r#""cables":{"ok":false,"why":"virtual cables are off (create_cables = false in the config)"}"#,
+                    r#""cables":{"ok":false,"none":true,"why":"No virtual cables are installed"}"#,
+                )
+            }))
+        }
+    }
+    let (mixer, state) = (RefCell::new(Mixer::default()), busy());
+    let sink = NoCables(Sent::default(), RefCell::default());
+    let mut h = Harness::builder()
+        .with_context_setup(bananasplit_ui::setup)
+        .with_size([1920.0, 1080.0])
+        .wgpu()
+        .build_ui(|ui| mixer.borrow_mut().show(ui, Some(&state), true, None, &sink));
+    h.run();
+    h.get_by_label("Connect 1").click();
+    h.run_steps(3);
+    sink.1.borrow_mut().clear();
+    h.get_by_label("BananaSplit-In1-Mic").click();
+    h.run_steps(2);
+    assert!(
+        sink.1.borrow().iter().any(|p| p == "/api/cables"),
+        "the Virtual cables window opened: {:?}",
+        sink.1.borrow()
+    );
+    assert!(!sink.0.0.borrow().iter().any(|c| c.starts_with("op=cable")), "nothing switched");
+}
+
 #[test]
 fn a_channel_is_renamed() {
     let (mixer, state, sent) = (RefCell::new(Mixer::default()), busy(), Sent::default());
