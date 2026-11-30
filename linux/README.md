@@ -637,6 +637,42 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### What's new in 2.9.24
+
+Fifty fixes from four code reviews. No new feature.
+
+* **A third round of ten fixes** (#298). No new feature.
+  * **Page and deck**: the scene menu's Delete says Delete again once its 3 s for the second click are over (a third click deleted); the take box is no longer rewritten and redrawn while nothing in it changes; the deck shows a fader at the bottom as −60.0 dB, which it is (it said −∞ while the strip could still be heard).
+  * **MIDI**: a controller that sends only the coarse byte of an NRPN or 14-bit value reaches the top (a fader stopped at +11.5 dB, a pan short of hard right).
+  * **Config**: a bus you named A1, A2 or A3 keeps that name (the 2.8.24 upgrade turned it into V1-V3 on every start).
+  * **Terminal mixer**: the EQ curve is drawn right before the audio's sample rate is known (every band above 3.9 kHz was drawn at 3.9 kHz).
+  * **Linux**: an app on its own strip whose move failed (right after start, the cables new) is tried again for 30 s, as on the buses.
+  * **Windows**: a VB-Audio Cable A-D endpoint renamed in Sound settings keeps its own pair (it was taken for the plain CABLE); the updater puts the old program aside in its own folder when that folder's name is not valid Unicode (every update failed there); a release's program is run once before it is published, as on Linux and macOS.
+
+* **Ten more fixes from a second review** (#296). No new feature.
+  * **Page**: with the level box focused, a click on the fader keeps the clicked level (the box sent its old value after it and the fader snapped back); closing the MIDI window with Esc stops learning (the controller drove nothing for up to a minute); Tab into a strip selects it, so M, S, 1-5 ... act on the strip that has the focus.
+  * **Windows and macOS window**: a command's answer shows in the footer for 4 s, then the mixer's own status line is back (one click on MUTE left "ok" there for good).
+  * **Recorder**: the quiet time is right after a sample-rate change (10 s of silence read 5 s after a switch from 48 to 96 kHz); a start after the writer thread ended leaves no empty files behind.
+  * **API**: `/api/wave` answers 404 for a recording deleted since the last scan of the folder (it answered 500 for a few seconds).
+  * **VBAN**: at 176.4 or 192 kHz a large reserve no longer overflows the receive buffer (whole packets were dropped again and again).
+  * **Linux**: the tray's Show opens the page in the browser when GTK has no display (it did nothing); a stream property with two line breaks no longer makes a stream of its middle line.
+
+* **Ten fixes from a code review** (#294). No new feature.
+  * **Windows and macOS window**: the window size it saves no longer grows (or shrinks) on every start when the layout is zoomed; in the MIDI bindings, switching Pickup no longer resets LED/motor (and the other way round), and a control caught after another one starts from its own suggested mode (an encoder is no longer bound as absolute because a fader was bound before it); while recording, the take box no longer plays, seeks or steps (a click on the waveform played the take being written into the buses), and a take's waveform is fetched again once its recording stops or after a failed answer.
+  * **API**: `op=dev` refuses a device name that looks like an unknown `@` keyword (on Windows and macOS `@foo` was saved as it was, and the next start refused the config); the 320 limit on the device you listen on counts characters, as `op=dev` does.
+  * **Terminal mixer**: the Esc key no longer swallows the keys typed after it (Esc then `[` took the following keys, Ctrl-C too, for an escape sequence).
+  * **Player**: a seek within a variable-bitrate MP3 keeps the frame index it walked (the waveform of a long VBR take walked the whole file once per column).
+  * **Checks**: the page test of Ctrl+click on a limiter waits for the page to draw the limiter where the API put it (it could click where the box had been).
+
+* **Twenty more fixes from a code review** (#290). No new feature.
+  * **Mixer**: a strip that is muted (or soloed out) keeps following its ducker's key, so unmuting it under speech no longer lets the music swell for a moment; the bus limiters and the clip guard no longer run slow denormal arithmetic after a long silence; the ducker's key strip is always a whole number (a config or `dynset` value such as 2.6 is stored as 3, as API v1 did).
+  * **API and page**: `op=gain` takes a value with spaces round it, like the other numbers; strip-only commands on a bus say "this is on the input strips only" instead of naming the gate and compressor; a relative MIDI encoder now steps the ducker's key strip (each click moved it a fraction of a strip, which rounded back); the page's keys no longer repeat while held (a held M flipped mute 30 times a second, a held Space stuttered playback); F2 on a focused strip name renames that strip, not also the selected one; a reply is sent in one packet, not two.
+  * **Windows and macOS window**: the "Which output do you listen on?" question is asked after the cables welcome (the welcome used up the only question); closing the Listen dialog with Esc forgets the unconfirmed pick; a 44.1 kHz VBAN stream shows "44.1 kHz", not "44 kHz".
+  * **All platforms**: "Restart now" after an update no longer dies on a command line argument that is not UTF-8 (a `--config` path); macOS drops `--no-open` on restart, as it does `--hidden`.
+  * **Terminal mixer**: names in Chinese, Japanese, Korean or emoji no longer push a row past the terminal width (the layout counts columns, not characters); an escape sequence with `?`, `<`, `=` or `>` in it (a terminal's reply, a mouse report) is skipped whole and no longer types its tail as keys.
+  * **MP3**: a seek in a variable-bitrate file lands on the sample it says (it landed up to 1 % of the file early, and the position read exact); after such a seek no silent gap while the bit reservoir refills; an encoder asked for a bitrate whose frame is too short for the Info frame (48 kHz at 32 kbit/s) returns an error instead of panicking.
+  * **Player**: a recording part that was cut short no longer ends the whole take; the next part plays on.
+
 ### What's new in 2.9.23
 
 * **Ducker on every input strip** (#285). Pick the strip that ducks it ("Ducked by", usually your microphone): while that strip is above the threshold, this one goes down by the depth, with attack, hold and release, on every bus at once. Put it on the music strip and the music sits under your voice on the stream, in Discord and in your headphones. The key is read after its own fader and mute (a muted microphone ducks nothing), in the same audio cycle: no added latency, and two strips may duck each other. Settings: `duck`, `duck_key`, `duck_threshold`, `duck_depth`, `duck_attack`, `duck_hold`, `duck_release` (see [Ducker and clip guard](#ducker-and-clip-guard)).

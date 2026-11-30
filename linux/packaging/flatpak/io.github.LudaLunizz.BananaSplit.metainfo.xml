@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.24" date="2026-12-01">
+      <description>
+        <p>Fifty fixes from four code reviews: a muted strip keeps its ducker, held keys on the page no longer repeat, sample-exact seeks in variable-bitrate MP3s, a restart after an update with a non-UTF-8 path, wide characters in the terminal mixer, a fader click that keeps its level, a recorder that no longer leaves empty files, and more. No new feature.</p>
+      </description>
+    </release>
     <release version="2.9.23" date="2026-11-30">
       <description>
         <p>A ducker and a clip guard on every input strip: the music goes down smoothly while you talk (any strip can duck any other, with no added latency), and a ceiling at the end of each strip keeps a shout or a hot gain from clipping, with any microphone.</p>
