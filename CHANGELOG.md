@@ -11,6 +11,14 @@ the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
 ## [Unreleased]
 
+* **Ten more fixes from a second review.** No new feature.
+  * **Page**: with the level box focused, a click on the fader keeps the clicked level (the box sent its old value after it and the fader snapped back); closing the MIDI window with Esc stops learning (the controller drove nothing for up to a minute); Tab into a strip selects it, so M, S, 1-5 ... act on the strip that has the focus.
+  * **Windows and macOS window**: a command's answer shows in the footer for 4 s, then the mixer's own status line is back (one click on MUTE left "ok" there for good).
+  * **Recorder**: the quiet time is right after a sample-rate change (10 s of silence read 5 s after a switch from 48 to 96 kHz); a start after the writer thread ended leaves no empty files behind.
+  * **API**: `/api/wave` answers 404 for a recording deleted since the last scan of the folder (it answered 500 for a few seconds).
+  * **VBAN**: at 176.4 or 192 kHz a large reserve no longer overflows the receive buffer (whole packets were dropped again and again).
+  * **Linux**: the tray's Show opens the page in the browser when GTK has no display (it did nothing); a stream property with two line breaks no longer makes a stream of its middle line.
+
 * **Ten fixes from a code review.** No new feature.
   * **Windows and macOS window**: the window size it saves no longer grows (or shrinks) on every start when the layout is zoomed; in the MIDI bindings, switching Pickup no longer resets LED/motor (and the other way round), and a control caught after another one starts from its own suggested mode (an encoder is no longer bound as absolute because a fader was bound before it); while recording, the take box no longer plays, seeks or steps (a click on the waveform played the take being written into the buses), and a take's waveform is fetched again once its recording stops or after a failed answer.
   * **API**: `op=dev` refuses a device name that looks like an unknown `@` keyword (on Windows and macOS `@foo` was saved as it was, and the next start refused the config); the 320 limit on the device you listen on counts characters, as `op=dev` does.
