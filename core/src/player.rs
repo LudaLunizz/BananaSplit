@@ -562,9 +562,13 @@ impl TrackReader {
                 // an MP3 of estimated length at its real end: on to the next part
                 self.left = 0;
             } else if frames < n {
-                // the file is shorter than its header said (still being written)
+                // the file is shorter than its header said: still being written
+                // (the last part), or cut short (a part that another follows:
+                // play on into that one)
                 self.left = 0;
-                self.part = self.parts.len();
+                if self.part + 1 >= self.parts.len() {
+                    self.part = self.parts.len();
+                }
             } else if self.left != u64::MAX {
                 // (an open-ended part does not count down: it ends where
                 // the decoder says)
@@ -1949,6 +1953,32 @@ mod tests {
         let mut both = Vec::new();
         while r.read(1000, &mut both).unwrap() > 0 {}
         assert_eq!(both.len() as u64, 4 * decoded, "the next part follows");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// A part cut short (its header says more) does not end the take when
+    /// another part follows; the last part may still be written, and ends it.
+    #[test]
+    fn a_cut_part_plays_on_into_the_next() {
+        let d = tmpdir("cut-part");
+        let (p1, p2) = (d.join("a_mix.wav"), d.join("a_mix_part2.wav"));
+        write_wav(&p1, Format::Wav16, 48000, 100, |_| (0.1, 0.1));
+        write_wav(&p2, Format::Wav16, 48000, 100, |_| (0.2, 0.2));
+        let (i1, i2) = (FileInfo::read(&p1).unwrap(), FileInfo::read(&p2).unwrap());
+        // 100 frames of 4 bytes and a 44-byte header: cut to 60 frames
+        let f = File::options().write(true).open(&p1).unwrap();
+        let cut = f.metadata().unwrap().len() - 40 * 4;
+        f.set_len(cut).unwrap();
+        let mut r = TrackReader::open(&[(p1.clone(), i1.clone()), (p2, i2)]);
+        r.seek(0).unwrap();
+        let mut all = Vec::new();
+        while r.read(30, &mut all).unwrap() > 0 {}
+        assert_eq!(all.len(), 2 * (60 + 100), "the second part follows the cut one");
+        let mut r = TrackReader::open(&[(p1, i1)]);
+        r.seek(0).unwrap();
+        let mut one = Vec::new();
+        while r.read(30, &mut one).unwrap() > 0 {}
+        assert_eq!(one.len(), 2 * 60, "the last part ends where its file does");
         let _ = std::fs::remove_dir_all(d);
     }
 

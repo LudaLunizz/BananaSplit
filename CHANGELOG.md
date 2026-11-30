@@ -9,6 +9,17 @@ The text of each release is the "What's new" note of that release, kept in
 tag could not be found. Each release's files, checksums and signature are on
 the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
+## [Unreleased]
+
+* **Twenty more fixes from a code review.** No new feature.
+  * **Mixer**: a strip that is muted (or soloed out) keeps following its ducker's key, so unmuting it under speech no longer lets the music swell for a moment; the bus limiters and the clip guard no longer run slow denormal arithmetic after a long silence; the ducker's key strip is always a whole number (a config or `dynset` value such as 2.6 is stored as 3, as API v1 did).
+  * **API and page**: `op=gain` takes a value with spaces round it, like the other numbers; strip-only commands on a bus say "this is on the input strips only" instead of naming the gate and compressor; a relative MIDI encoder now steps the ducker's key strip (each click moved it a fraction of a strip, which rounded back); the page's keys no longer repeat while held (a held M flipped mute 30 times a second, a held Space stuttered playback); F2 on a focused strip name renames that strip, not also the selected one; a reply is sent in one packet, not two.
+  * **Windows and macOS window**: the "Which output do you listen on?" question is asked after the cables welcome (the welcome used up the only question); closing the Listen dialog with Esc forgets the unconfirmed pick; a 44.1 kHz VBAN stream shows "44.1 kHz", not "44 kHz".
+  * **All platforms**: "Restart now" after an update no longer dies on a command line argument that is not UTF-8 (a `--config` path); macOS drops `--no-open` on restart, as it does `--hidden`.
+  * **Terminal mixer**: names in Chinese, Japanese, Korean or emoji no longer push a row past the terminal width (the layout counts columns, not characters); an escape sequence with `?`, `<`, `=` or `>` in it (a terminal's reply, a mouse report) is skipped whole and no longer types its tail as keys.
+  * **MP3**: a seek in a variable-bitrate file lands on the sample it says (it landed up to 1 % of the file early, and the position read exact); after such a seek no silent gap while the bit reservoir refills; an encoder asked for a bitrate whose frame is too short for the Info frame (48 kHz at 32 kbit/s) returns an error instead of panicking.
+  * **Player**: a recording part that was cut short no longer ends the whole take; the next part plays on.
+
 ## [2.9.23] - 2026-11-30
 
 * **Ducker on every input strip** (#285). Pick the strip that ducks it ("Ducked by", usually your microphone): while that strip is above the threshold, this one goes down by the depth, with attack, hold and release, on every bus at once. Put it on the music strip and the music sits under your voice on the stream, in Discord and in your headphones. The key is read after its own fader and mute (a muted microphone ducks nothing), in the same audio cycle: no added latency, and two strips may duck each other. Settings: `duck`, `duck_key`, `duck_threshold`, `duck_depth`, `duck_attack`, `duck_hold`, `duck_release` (see [Ducker and clip guard](linux/README.md#ducker-and-clip-guard)).

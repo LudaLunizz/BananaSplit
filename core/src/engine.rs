@@ -805,7 +805,8 @@ impl Engine {
                 self.route_gain[s] = route_target;
                 self.eq[s].reset(&p.eq);
                 self.dynamics[s].reset(&p.dynamics);
-                self.ducks[s].reset(&p.dynamics);
+                // The ducker keeps following its key while the strip is silent
+                // (see the ducker loop), so unmuting under speech comes back ducked.
                 self.guards[s].forget();
                 p.dynamics.guard_gr.store(0.0);
                 self.clean[s].listen(&p.dynamics, &l[..n], &r[..n], mono);
@@ -844,16 +845,18 @@ impl Engine {
         // ---- duckers: every one reads its key before any strip is ducked ----
         let mut ducked: u8 = 0;
         for s in 0..NUM_STRIPS {
-            if live & (1 << s) == 0 {
-                continue;
-            }
             let d = &shared.strips[s].dynamics;
             let k = duck_key_index(d.duck[K_KEY].load());
             let kb = k * 2 * MAX_FRAMES;
             let key = (k != s && live & (1 << k) != 0)
                 .then(|| (&self.scratch[kb..kb + n], &self.scratch[kb + MAX_FRAMES..kb + MAX_FRAMES + n]));
             let g = &mut self.duck_gain[s * MAX_FRAMES..s * MAX_FRAMES + n];
-            if self.ducks[s].gains(d, key, g) {
+            // A silent strip (muted, or another one soloed) keeps following its
+            // key, so it does not come back at full level under speech.
+            let ducks = self.ducks[s].gains(d, key, g);
+            if live & (1 << s) == 0 {
+                d.duck_gr.store(0.0);
+            } else if ducks {
                 ducked |= 1 << s;
             }
         }
@@ -1783,6 +1786,48 @@ mod tests {
             rig.run(N, |s, _, _| if s < 2 { [voice, music][s] } else { 0.0 });
         }
         assert!(rig.bus(4, 0).iter().all(|&v| v == music), "{}", rig.bus(4, 0)[0]);
+    }
+
+    #[test]
+    fn a_muted_ducked_strip_comes_back_ducked_under_speech() {
+        use crate::dynamics::{K_ATTACK, K_DEPTH, K_KEY};
+        let (mut rig, sh) = Rig::new();
+        sh.strips[0].routes.store(1 << 3, Relaxed);
+        sh.strips[1].routes.store(1 << 4, Relaxed);
+        let d = &sh.strips[1].dynamics;
+        d.duck_on.store(true, Relaxed);
+        d.duck[K_KEY].store(1.0);
+        d.duck[K_DEPTH].store(-20.0);
+        d.duck[K_ATTACK].store(5.0);
+        let (voice, music) = (0.1f32, 0.25f32);
+        let input = |s: usize, _: usize, _: usize| match s {
+            0 => voice,
+            1 => music,
+            _ => 0.0,
+        };
+        for _ in 0..400 {
+            rig.run(N, input);
+        }
+        // mute the music while the voice goes on, then unmute it
+        sh.strips[1].mute.store(true, Relaxed);
+        for _ in 0..8 {
+            rig.run(N, input);
+        }
+        sh.strips[1].mute.store(false, Relaxed);
+        for _ in 0..8 {
+            rig.run(N, input); // the fader ramp opens
+        }
+        let ducked = music * db_to_gain(-20.0);
+        assert!(rig.bus(4, 0).iter().all(|&v| (v - ducked).abs() < ducked * 0.01), "{}", rig.bus(4, 0)[0]);
+        // the first cycle after unmuting is already ducked, no swell of music
+        sh.strips[1].mute.store(true, Relaxed);
+        for _ in 0..8 {
+            rig.run(N, input);
+        }
+        sh.strips[1].mute.store(false, Relaxed);
+        rig.run(N, input);
+        let first = rig.bus(4, 0).iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!(first <= ducked * 1.05, "swell {first} vs {ducked}");
     }
 
     #[test]

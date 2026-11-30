@@ -65,9 +65,10 @@ pub fn decode(buf: &mut Vec<u8>) -> Vec<Key> {
                 if i + 2 >= buf.len() {
                     break;
                 }
-                // skip parameters like "1;2" until the final byte
+                // skip the parameter bytes ("1;2", also "?" "<" "=" ">") and the
+                // intermediate bytes until the final byte (ECMA-48)
                 let mut j = i + 2;
-                while j < buf.len() && (buf[j].is_ascii_digit() || buf[j] == b';') {
+                while j < buf.len() && matches!(buf[j], 0x20..=0x3f) {
                     j += 1;
                 }
                 if j >= buf.len() {
@@ -252,7 +253,35 @@ fn curve_axis() -> String {
     line.into_iter().collect()
 }
 
-/// Cut `s` to `max` visible characters (ANSI colour codes don't count),
+/// Columns a character takes on the terminal: 0 for combining marks and
+/// zero-width joiners, 2 for wide (CJK, emoji), else 1.
+fn cell_width(c: char) -> usize {
+    match c as u32 {
+        0x0300..=0x036f | 0x200b..=0x200f | 0xfe00..=0xfe0f => 0,
+        0x1100..=0x115f
+        | 0x2e80..=0xa4cf
+        | 0xac00..=0xd7a3
+        | 0xf900..=0xfaff
+        | 0xfe30..=0xfe6f
+        | 0xff00..=0xff60
+        | 0xffe0..=0xffe6
+        | 0x1f300..=0x1faff
+        | 0x20000..=0x3fffd => 2,
+        _ => 1,
+    }
+}
+
+/// Columns plain text takes on the terminal.
+fn text_width(s: &str) -> usize {
+    s.chars().map(cell_width).sum()
+}
+
+/// `s` followed by spaces up to `width` columns.
+fn pad_to(s: &str, width: usize) -> String {
+    format!("{s}{}", " ".repeat(width.saturating_sub(text_width(s))))
+}
+
+/// Cut `s` to `max` visible columns (ANSI colour codes don't count),
 /// ending in `…` if anything was cut.
 fn fit(s: &str, max: usize) -> String {
     if visible_len(s) <= max {
@@ -270,24 +299,34 @@ fn fit(s: &str, max: usize) -> String {
                     break;
                 }
             }
-        } else if n + 1 >= max {
+        } else if n + cell_width(c) + 1 > max {
             o.push('…');
             o.push_str("\x1b[0m");
             break;
         } else {
             o.push(c);
-            n += 1;
+            n += cell_width(c);
         }
     }
     o
 }
 
-/// Plain text cut to `max` characters, ending in `…` if anything was cut.
+/// Plain text cut to `max` columns, ending in `…` if anything was cut.
 fn ellipsize(s: &str, max: usize) -> String {
-    if s.chars().count() <= max {
+    if text_width(s) <= max {
         return s.to_string();
     }
-    s.chars().take(max.saturating_sub(1)).chain(['…']).collect()
+    let mut o = String::new();
+    let mut n = 0;
+    for c in s.chars() {
+        if n + cell_width(c) + 1 > max {
+            break;
+        }
+        o.push(c);
+        n += cell_width(c);
+    }
+    o.push('…');
+    o
 }
 
 fn visible_len(s: &str) -> usize {
@@ -301,7 +340,7 @@ fn visible_len(s: &str) -> usize {
                 }
             }
         } else {
-            n += 1;
+            n += cell_width(c);
         }
     }
     n
@@ -637,12 +676,12 @@ impl View {
             let link = if links & (1 << r) != 0 { format!("\x1b[31m●\x1b[0m{dim}") } else { " ".into() };
             let _ = write!(
                 o,
-                "{}{}{:>2}{} {:<nw$} {:>+6.1}  ",
+                "{}{}{:>2}{} {} {:>+6.1}  ",
                 if selected { "\x1b[7m>\x1b[0m" } else { " " },
                 dim,
                 id,
                 link,
-                name,
+                pad_to(&name, nw),
                 gain
             );
             // A silenced row (muted, or soloed out) shows what comes in, grey.
@@ -924,7 +963,7 @@ mod tests {
     fn fits(s: &str, cols: usize) -> Vec<String> {
         let plain = strip_ansi(s);
         for line in plain.lines() {
-            assert!(line.chars().count() < cols, "{} cols (limit {}): {line}", line.chars().count(), cols - 1);
+            assert!(text_width(line) < cols, "{} cols (limit {}): {line}", text_width(line), cols - 1);
         }
         plain.lines().map(str::to_string).collect()
     }
@@ -1199,6 +1238,46 @@ mod tests {
         );
         assert!(lines.iter().any(|l| l == " Mic ← Yeti + VBAN in1 \"Stream1\" (48 kHz)"));
         assert!(lines.len() < 24);
+    }
+
+    #[test]
+    fn wide_characters_count_two_columns() {
+        assert_eq!(text_width("日本語"), 6);
+        assert_eq!(text_width("e\u{301}"), 1, "a combining mark takes none");
+        assert_eq!(ellipsize("日本語マイク", 7), "日本語…");
+        assert_eq!(strip_ansi(&fit("\x1b[1m日本語マイク\x1b[0m", 7)), "日本語…");
+        assert_eq!(pad_to("日本", 6), "日本  ");
+        // a strip named in CJK and a bus in emoji still fit 80 columns
+        let sh = Shared::default();
+        let mut cfg = Config::default();
+        cfg.strips[0].name = "日本語マイクロフォンテスト".into();
+        cfg.buses[1].name = "🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧".into();
+        cfg.apply(&sh);
+        let info = Info {
+            client: "BananaSplit",
+            sample_rate: 48000,
+            buffer_size: 128,
+            cpu: 1.0,
+            xruns: 0,
+            oversize: 0,
+            panics: 0,
+            lat_in: 128,
+            lat_out: 256,
+            cables: 8,
+            vban: "",
+        };
+        let v = View { status: "日本語".repeat(40), ..View::default() };
+        fits(&v.render(&sh, &cfg, &info, &[]), 80);
+    }
+
+    #[test]
+    fn a_csi_with_private_parameters_is_skipped_whole() {
+        let mut b = b"\x1b[?1;2cq".to_vec();
+        assert_eq!(decode(&mut b), [Key::Char(b'q')]);
+        let mut b = b"\x1b[<0;12;5M".to_vec();
+        assert!(decode(&mut b).is_empty());
+        let mut b = b"\x1b[1;2A".to_vec();
+        assert_eq!(decode(&mut b), [Key::Up]);
     }
 
     #[test]

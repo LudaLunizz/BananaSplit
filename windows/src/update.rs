@@ -1532,7 +1532,7 @@ pub static RESTART: AtomicBool = AtomicBool::new(false);
 
 /// The command line for the restarted BananaSplit: the same, but with its
 /// window (`--hidden`, and on Windows `--no-open`, start without one).
-pub fn restart_args(args: &[String]) -> Vec<String> {
+pub fn restart_args(args: &[std::ffi::OsString]) -> Vec<std::ffi::OsString> {
     args.iter().filter(|a| *a != "--hidden" && !(cfg!(windows) && *a == "--no-open")).cloned().collect()
 }
 
@@ -1540,7 +1540,8 @@ pub fn restart_args(args: &[String]) -> Vec<String> {
 /// `drop_env`: variables this process set for itself.
 pub fn spawn_restarted(drop_env: &[&str]) -> Result<(), String> {
     let program = self_path().ok_or("cannot find this program's file")?;
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    // (not `args()`: it panics on an argument that is not UTF-8, as a config path may be)
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     let mut c = command(&program);
     c.args(restart_args(&args)).stdout(Stdio::null()).stderr(Stdio::null());
     for v in drop_env.iter().chain(&["DESKTOP_STARTUP_ID", "XDG_ACTIVATION_TOKEN", WAIT_ENV]) {
@@ -1804,13 +1805,22 @@ mod tests {
 
     #[test]
     fn a_restart_brings_the_window_back() {
-        let a: Vec<String> = ["--gui", "--hidden", "--config", "/x/--hidden.ini", "--gui-port", "9000"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
-        assert_eq!(restart_args(&a), ["--gui", "--config", "/x/--hidden.ini", "--gui-port", "9000"]);
-        let b: Vec<String> = ["--gui", "--no-open"].iter().map(|s| s.to_string()).collect();
-        assert_eq!(restart_args(&b), if cfg!(windows) { vec!["--gui"] } else { vec!["--gui", "--no-open"] });
+        use std::ffi::OsString;
+        let os = |l: &[&str]| -> Vec<OsString> { l.iter().map(OsString::from).collect() };
+        let a = os(&["--gui", "--hidden", "--config", "/x/--hidden.ini", "--gui-port", "9000"]);
+        assert_eq!(restart_args(&a), os(&["--gui", "--config", "/x/--hidden.ini", "--gui-port", "9000"]));
+        let b = os(&["--gui", "--no-open"]);
+        assert_eq!(restart_args(&b), if cfg!(windows) { os(&["--gui"]) } else { os(&["--gui", "--no-open"]) });
+        // an argument that is not UTF-8 goes through unchanged
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            let odd = OsString::from(std::ffi::OsStr::from_bytes(b"/x/caf\xe9.ini"));
+            assert_eq!(
+                restart_args(&[OsString::from("--config"), odd.clone(), OsString::from("--hidden")]),
+                [OsString::from("--config"), odd]
+            );
+        }
     }
 
     /// A one-file HTTP server on 127.0.0.1 for `fetch`: answers every

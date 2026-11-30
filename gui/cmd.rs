@@ -8,7 +8,7 @@
 use super::MAX_NAME;
 use super::api::ApiError;
 use bananasplit::config::{Look, Theme, parse_listen, parse_pan, parse_trim, parse_zoom};
-use bananasplit::dynamics::{COMP, DENOISE, DUCK, GATE, GUARD};
+use bananasplit::dynamics::{COMP, DENOISE, DUCK, GATE, GUARD, K_KEY};
 use bananasplit::engine::{NUM_BUSES, NUM_STRIPS, clamp_db};
 use bananasplit::eq::{self, BANDS, Kind};
 use bananasplit::limiter;
@@ -86,10 +86,10 @@ impl Form {
     fn ch(&self) -> Result<usize, String> {
         self.req("ch")?.parse::<usize>().ok().filter(|&c| c < NUM_SOURCES).ok_or_else(|| "bad channel".into())
     }
-    /// `ch`, which must be an input strip (gate and compressor are on strips only).
+    /// `ch`, which must be an input strip (the dynamics are on strips only).
     fn strip(&self) -> Result<usize, String> {
         let c = self.ch()?;
-        if c < NUM_STRIPS { Ok(c) } else { Err("gate and compressor are on the input strips only".into()) }
+        if c < NUM_STRIPS { Ok(c) } else { Err("this is on the input strips only".into()) }
     }
     /// `bus`: one of the buses.
     fn bus(&self) -> Result<usize, String> {
@@ -399,7 +399,7 @@ impl Cmd {
         Ok(match op {
             "gain" => {
                 let ch = f.ch()?;
-                let v: f32 = f.req("v")?.parse().map_err(|_| "gain must be a number")?;
+                let v: f32 = f.req("v")?.trim().parse().map_err(|_| "gain must be a number")?;
                 if !v.is_finite() {
                     return Err("gain must be finite".into());
                 }
@@ -504,6 +504,8 @@ impl Cmd {
                     return Err(format!("unknown setting {key:?}").into());
                 };
                 let v = f.num_of("v", spec.key, spec.min, spec.max)?.ok_or("missing \"v\"")?;
+                // the ducker's key is a strip number: whole, like the v1 path
+                let v = if setting == DynSetting::Duck(K_KEY) { v.round() } else { v };
                 Cmd::DynSet { strip, setting, value: spec.clamp(v) }
             }
             "dynreset" => Cmd::DynReset { strip: f.strip()? },
@@ -655,6 +657,20 @@ mod tests {
     }
 
     #[test]
+    fn gain_takes_spaces_and_the_ducker_key_is_a_whole_strip() {
+        assert_eq!(p("op=gain&ch=2&v=%20-3%20"), Ok(Cmd::Gain { ch: 2, db: -3.0 }));
+        assert_eq!(
+            p("op=dynset&ch=0&key=duck_key&v=2.4"),
+            Ok(Cmd::DynSet { strip: 0, setting: DynSetting::Duck(K_KEY), value: 2.0 })
+        );
+        assert_eq!(
+            p("op=dynset&ch=0&key=duck_key&v=2.6"),
+            Ok(Cmd::DynSet { strip: 0, setting: DynSetting::Duck(K_KEY), value: 3.0 })
+        );
+        assert_eq!(refused("op=duck&ch=7&v=1"), "this is on the input strips only");
+    }
+
+    #[test]
     fn a_command_is_read_into_its_parts() {
         assert_eq!(p("op=gain&ch=2&v=-3.54"), Ok(Cmd::Gain { ch: 2, db: -3.5 }), "to a tenth of a dB");
         assert_eq!(
@@ -727,7 +743,7 @@ mod tests {
         assert_eq!(refused("op=dev&ch=0&client=&v=1"), "bad client name");
         assert_eq!(refused("op=dynset&ch=0&key=nope&v=1"), "unknown setting \"nope\"");
         assert_eq!(refused("op=hum&ch=0&v=55"), "hum must be off, 50 or 60, got \"55\"");
-        assert_eq!(refused("op=hum&ch=7&v=50"), "gate and compressor are on the input strips only");
+        assert_eq!(refused("op=hum&ch=7&v=50"), "this is on the input strips only");
         assert_eq!(refused("op=seek"), "missing \"v\"");
         assert_eq!(refused("op=seek&v=-1"), "position must be 0 to 1000000000");
         assert!(Cmd::parse("op=%zz").is_err(), "a broken percent escape");
@@ -751,7 +767,7 @@ mod tests {
         assert_eq!(refused("op=scene&name=Live&act=x"), "unknown scene action \"x\"");
         // the setting's name before its value; a strip before both
         assert_eq!(refused("op=dynset&ch=0&key=nope&v=x"), "unknown setting \"nope\"");
-        assert_eq!(refused("op=dynset&ch=9&key=nope&v=x"), "gate and compressor are on the input strips only");
+        assert_eq!(refused("op=dynset&ch=9&key=nope&v=x"), "this is on the input strips only");
         // route: channel, bus, flag
         assert_eq!(refused("op=route&ch=99&bus=99"), "bad channel");
         assert_eq!(refused("op=route&ch=0&bus=99"), "bad bus");

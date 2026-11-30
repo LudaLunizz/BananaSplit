@@ -1321,8 +1321,11 @@ fn respond(s: &mut TcpStream, code: u16, ctype: &str, body: &[u8], extra: &str) 
         reason(code),
         body.len()
     );
-    let _ = s.write_all(head.as_bytes());
-    let _ = s.write_all(body);
+    // one write: head and body as two small packets meet Nagle's delay and the
+    // peer's delayed ACK (a stall on every fader move's reply)
+    let mut out = head.into_bytes();
+    out.extend_from_slice(body);
+    let _ = s.write_all(&out);
     let _ = s.flush();
     let _ = s.shutdown(Shutdown::Write);
 }

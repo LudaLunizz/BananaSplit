@@ -1120,7 +1120,7 @@ fn resolve(b: &Binding, r: &mut Rt, input: Input, hub: &Hub) -> Option<(Action, 
             if steps == 0 {
                 return None;
             }
-            t.value_at(t.norm_of(cur) + steps as f32 * REL_STEP)
+            rel_value(t, cur, steps)
         }
         (Mode::Toggle, Input::Press) => 1.0 - cur.round(),
         (Mode::Toggle, Input::Raw(raw)) => {
@@ -1141,6 +1141,19 @@ fn resolve(b: &Binding, r: &mut Rt, input: Input, hub: &Hub) -> Option<(Action, 
         return None;
     }
     Some((b.action.clone(), Some(v)))
+}
+
+/// `cur` moved by `steps` encoder clicks: each click is a hundredth of the
+/// control's travel, but at least one step of the value (a number that moves
+/// in whole steps, such as the ducker's key strip, would never leave `cur`).
+fn rel_value(t: &Target, cur: f32, steps: i32) -> f32 {
+    let v = t.value_at(t.norm_of(cur) + steps as f32 * REL_STEP);
+    if t.fit(v) == t.fit(cur)
+        && let Kind::Number { step, .. } = t.kind()
+    {
+        return t.fit(cur + steps.signum() as f32 * step);
+    }
+    v
 }
 
 /// Open, close and list the ports as they should be. Called every [`SCAN`]
@@ -1508,6 +1521,17 @@ mod tests {
             let e = Binding::new(fader, t(p), None, None, None).unwrap_err();
             assert!(e.contains("cannot be driven by a MIDI control"), "{p}: {e}");
         }
+    }
+
+    #[test]
+    fn a_relative_knob_steps_a_whole_number_target() {
+        let key = Target::parse("/strips/1/duck/key").unwrap();
+        assert_eq!(rel_value(&key, 1.0, 1), 2.0);
+        assert_eq!(rel_value(&key, 2.0, 1), 3.0);
+        assert_eq!(rel_value(&key, 3.0, -1), 2.0);
+        assert_eq!(rel_value(&key, 6.0, 1), 6.0, "at the end it stays");
+        let ratio = Target::parse("/strips/2/comp/ratio").unwrap();
+        assert!(rel_value(&ratio, 3.0, 1) > 3.0);
     }
 
     #[test]
