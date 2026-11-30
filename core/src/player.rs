@@ -500,14 +500,26 @@ impl TrackReader {
         Ok(())
     }
 
-    /// Position at `frame` from the start of the track.
+    /// Position at `frame` from the start of the track. A seek within the
+    /// MP3 part already open keeps its reader: a VBR file's frame index is
+    /// walked once (the waveform seeks thousands of times per track).
     fn seek(&mut self, mut frame: u64) -> Result<(), String> {
-        self.src = None;
+        let mut was = self.src.take();
         self.left = 0;
         for k in 0..self.parts.len() {
             let n = self.parts[k].1.frames();
             if frame < n || k + 1 == self.parts.len() {
-                return self.open_part(k, frame.min(n));
+                let frame = frame.min(n);
+                if k == self.part
+                    && let Some(Source::Mp3(r)) = was.as_mut()
+                    && let FileInfo::Mp3(m) = &self.parts[k].1
+                {
+                    r.seek(frame).map_err(|e| format!("{}: {e}", self.parts[k].0.display()))?;
+                    self.left = if m.exact { n - frame } else { u64::MAX };
+                    self.src = was;
+                    return Ok(());
+                }
+                return self.open_part(k, frame);
             }
             frame -= n;
         }
@@ -1953,6 +1965,43 @@ mod tests {
         let mut both = Vec::new();
         while r.read(1000, &mut both).unwrap() > 0 {}
         assert_eq!(both.len() as u64, 4 * decoded, "the next part follows");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// Seeks within an open VBR part walk its headers once, not once per
+    /// seek, and land where a fresh reader does.
+    #[test]
+    fn seeks_in_one_vbr_part_walk_it_once() {
+        use crate::mp3::enc::Encoder;
+        let d = tmpdir("vbr-walk-once");
+        let lr: Vec<f32> = (0..48_000).flat_map(|i| [tone(i, 48000), -tone(i, 48000)]).collect();
+        let mut body = Vec::new();
+        for kbps in [128, 320] {
+            let mut e = Encoder::new(48000, kbps).unwrap();
+            e.encode(&lr, &mut body);
+            e.finish(&mut body);
+        }
+        let p = d.join("vbr.mp3");
+        std::fs::write(&p, &body).unwrap();
+        let info = FileInfo::read(&p).unwrap();
+        assert!(matches!(&info, FileInfo::Mp3(m) if m.vbr));
+        let read_at = |r: &mut TrackReader, at: u64| {
+            r.seek(at).unwrap();
+            let mut got = Vec::new();
+            while got.len() < 2000 && r.read(1000 - got.len() / 2, &mut got).unwrap() > 0 {}
+            got
+        };
+        let before = crate::mp3::INDEX_WALKS.with(std::cell::Cell::get);
+        let mut r = TrackReader::open(&[(p.clone(), info.clone())]);
+        let mut seen = Vec::new();
+        for at in [50_000, 70_000, 10_000, 60_000] {
+            seen.push(read_at(&mut r, at));
+        }
+        assert_eq!(crate::mp3::INDEX_WALKS.with(std::cell::Cell::get) - before, 1, "one walk for four seeks");
+        for (at, got) in [50_000, 70_000, 10_000, 60_000].into_iter().zip(seen) {
+            let mut fresh = TrackReader::open(&[(p.clone(), info.clone())]);
+            assert!(read_at(&mut fresh, at) == got, "the same samples at {at}");
+        }
         let _ = std::fs::remove_dir_all(d);
     }
 
