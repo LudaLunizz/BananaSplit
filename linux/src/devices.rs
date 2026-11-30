@@ -62,6 +62,31 @@ fn header(line: &str) -> Option<u32> {
     if words { n.parse().ok() } else { None }
 }
 
+/// Block headers line by line, minding quotes: a value with two line breaks
+/// in it has an unindented middle line ("Episode #12") that is no header.
+#[derive(Default)]
+struct Headers {
+    /// A quoted value is still open at the end of the line before.
+    in_value: bool,
+}
+
+impl Headers {
+    fn at(&mut self, line: &str) -> Option<u32> {
+        let h = if self.in_value { None } else { header(line) };
+        // quotes not escaped by a backslash open and close values
+        let (mut quotes, mut esc) = (0usize, false);
+        for c in line.chars() {
+            match c {
+                '\\' if !esc => esc = true,
+                '"' if !esc => quotes += 1,
+                _ => esc = false,
+            }
+        }
+        self.in_value ^= quotes % 2 == 1;
+        h
+    }
+}
+
 /// A property value as pactl prints it, `"Say \"Hi\""`: one pair of quotes
 /// off, backslash escapes undone.
 fn unquote(v: &str) -> String {
@@ -79,8 +104,9 @@ fn unquote(v: &str) -> String {
 fn parse_list(text: &str, is_source: bool) -> Vec<Device> {
     let mut out = Vec::new();
     let mut cur: Option<Device> = None;
+    let mut headers = Headers::default();
     for line in text.lines() {
-        if let Some(index) = header(line) {
+        if let Some(index) = headers.at(line) {
             // "Sink #52" / "Source #53" starts the next device
             out.extend(cur.take());
             cur = Some(Device {
@@ -217,8 +243,9 @@ pub fn parse_streams_all(text: &str, target_key: &str) -> (Vec<Stream>, Vec<Stre
             if skip { hidden.push(st) } else { out.push(st) }
         }
     };
+    let mut headers = Headers::default();
     for line in text.lines() {
-        if let Some(id) = header(line) {
+        if let Some(id) = headers.at(line) {
             finish(cur.take(), &mut out, &mut hidden);
             let st = Stream {
                 id,
@@ -1359,6 +1386,14 @@ mod tests {
         let v = parse_streams(text, "Sink:");
         assert_eq!(v.iter().map(|s| s.id).collect::<Vec<_>>(), [7, 8]);
         assert_eq!(v[0].binary, "Discord");
+        // two line breaks: the middle line looks like a header ("Episode #12")
+        let text = "Sink Input #7\n\tSink: 52\n\tProperties:\n\t\tmedia.name = \"A\nEpisode #12\nB\"\n\t\tapplication.process.binary = \"x\"\nSink Input #8\n\tSink: 52\n";
+        let v = parse_streams(text, "Sink:");
+        assert_eq!(v.iter().map(|s| s.id).collect::<Vec<_>>(), [7, 8], "no stream 12");
+        assert_eq!(v[0].binary, "x");
+        // an escaped quote does not open a value
+        let text = "Sink Input #7\n\tSink: 52\n\tProperties:\n\t\tmedia.name = \"say \\\"hi\\\" #3\"\nSink Input #8\n\tSink: 52\n";
+        assert_eq!(parse_streams(text, "Sink:").iter().map(|s| s.id).collect::<Vec<_>>(), [7, 8]);
     }
 
     #[test]
