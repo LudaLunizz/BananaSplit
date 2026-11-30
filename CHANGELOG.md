@@ -9,6 +9,12 @@ The text of each release is the "What's new" note of that release, kept in
 tag could not be found. Each release's files, checksums and signature are on
 the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
+## [2.9.23] - 2026-11-30
+
+* **Ducker on every input strip** (#285). Pick the strip that ducks it ("Ducked by", usually your microphone): while that strip is above the threshold, this one goes down by the depth, with attack, hold and release, on every bus at once. Put it on the music strip and the music sits under your voice on the stream, in Discord and in your headphones. The key is read after its own fader and mute (a muted microphone ducks nothing), in the same audio cycle: no added latency, and two strips may duck each other. Settings: `duck`, `duck_key`, `duck_threshold`, `duck_depth`, `duck_attack`, `duck_hold`, `duck_release` (see [Ducker and clip guard](linux/README.md#ducker-and-clip-guard)).
+* **Clip guard on every input strip** (#286). A ceiling (−1 dBFS by default) at the very end of the strip, after its fader and ducker: a shout, a hot GAIN knob or a fader at +12 never leaves the strip above it, with any microphone. It is the bus limiter's brickwall, placed on the strip. Settings: `clipguard`, `clipguard_ceiling`.
+* Both are in the DYN editor (the page on Linux, the window on Windows and macOS), saved in the config and in scenes, reset by **Reset settings**, and reachable through `op=duck`, `op=clipguard`, `dynset` and API v1 (`/strips/{1-6}/duck/...`, `/strips/{1-6}/clipguard/...`), so MIDI controllers can learn them. Off by default; off, the strip is unchanged bit for bit. A config that uses them does not load in 2.9.22 and older (unknown keys); one that doesn't still does.
+
 ## [2.9.22] - 2026-11-30
 
 * **Twenty more fixes from a code review.** No new feature.
