@@ -638,6 +638,10 @@ async function until(pred, what, ms = 4000) {
   // ---- Ctrl on a limiter set above 0 dB (2.9.22): every bus copies it, nothing is cut to 0 ----
   await post({ op: "limit", ch: 6, v: 6 });
   await until((s) => s.ch[6].limit === 6, "V1's limiter at +6 dB (from the API)");
+  // the box moves with the level: wait for the page to draw it there before reading where it is
+  await untilPage(() => strip(6).locator(".limbox").evaluate((e) => e.getAttribute("aria-valuenow") === "6.0"),
+    "... and the page shows it there");
+  await sleep(100);
   const lb = await strip(6).locator(".limbox").boundingBox();
   await page.keyboard.down("Control");
   await page.mouse.move(lb.x + lb.width / 2, lb.y + lb.height / 2);
