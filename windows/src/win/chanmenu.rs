@@ -41,6 +41,17 @@ fn is_vb_pair_base(name: &str) -> Option<String> {
     if n.contains("hi-fi cable") {
         return Some("Hi-Fi Cable".to_string());
     }
+    // The device's own name, in the last brackets, says which pair it is,
+    // also after the endpoint was renamed in Sound settings ("Discord Mic
+    // (VB-Audio Cable A)": " cable" below would take that for plain CABLE).
+    if let Some(dev) = n.rsplit_once('(').and_then(|(_, d)| d.strip_suffix(')')) {
+        if dev == "vb-audio virtual cable" {
+            return Some("CABLE".to_string());
+        }
+        if let Some(x) = dev.strip_prefix("vb-audio cable ").filter(|x| matches!(*x, "a" | "b" | "c" | "d")) {
+            return Some(format!("CABLE-{}", x.to_uppercase()));
+        }
+    }
     // detect CABLE, CABLE-A, CABLE-B, CABLE-C, CABLE-D
     for b in ["cable-d", "cable-c", "cable-b", "cable-a", "cable"] {
         if n.starts_with(b) || n.contains(&format!("({b})")) || n.contains(&format!(" {b}")) {
@@ -672,6 +683,20 @@ mod tests {
         let mut list = vec!["usb mic".to_string()];
         toggle(&mut list, caps[0].name.clone(), true, &[]);
         assert_eq!(list, ["usb mic", "Microphone (USB Mic)"]);
+    }
+
+    /// A VB-Audio endpoint renamed in Sound settings keeps its pair: the
+    /// device name in brackets says which.
+    #[test]
+    fn a_renamed_vb_audio_endpoint_keeps_its_pair() {
+        assert_eq!(is_vb_pair_base("Discord Mic (VB-Audio Cable A)").as_deref(), Some("CABLE-A"));
+        assert_eq!(is_vb_pair_base("Game In (VB-Audio Cable D)").as_deref(), Some("CABLE-D"));
+        assert_eq!(is_vb_pair_base("Music (VB-Audio Virtual Cable)").as_deref(), Some("CABLE"));
+        for (name, base) in VB_CAPS.iter().chain(&VB_RENS).zip(["CABLE", "CABLE-A", "CABLE", "CABLE-A"]) {
+            assert_eq!(is_vb_pair_base(name).as_deref(), Some(base), "{name}");
+        }
+        assert_eq!(is_vb_pair_base("Hi-Fi Cable Input (VB-Audio Hi-Fi Cable)").as_deref(), Some("Hi-Fi Cable"));
+        assert_eq!(is_vb_pair_base("Speakers (Realtek(R) Audio)"), None);
     }
 
     #[test]
