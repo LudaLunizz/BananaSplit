@@ -834,6 +834,8 @@ mod tests {
         assert!(matches!(p(&body(200, "%C3%A9")), Ok(Cmd::Dev { .. })), "200 é = 400 bytes");
         assert!(matches!(p(&body(320, "x")), Ok(Cmd::Dev { .. })));
         assert_eq!(p(&body(321, "%C3%A9")).unwrap_err(), "bad client name");
+        let listen = format!("op=listen&v={}", "%C3%A9".repeat(200));
+        assert!(p(&listen).is_ok(), "op=listen counts characters too, as op=dev does");
     }
 
     /// Windows and macOS save a device as given: an `@` word that is not one
