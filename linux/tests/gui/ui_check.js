@@ -626,6 +626,34 @@ async function until(pred, what, ms = 4000) {
   await page.keyboard.press("m");
   await until((s) => !s.ch[0].mute, "key M toggles mute of the selected strip");
 
+  // ---- Ctrl on a limiter set above 0 dB (2.9.22): every bus copies it, nothing is cut to 0 ----
+  await post({ op: "limit", ch: 6, v: 6 });
+  await until((s) => s.ch[6].limit === 6, "V1's limiter at +6 dB (from the API)");
+  const lb = await strip(6).locator(".limbox").boundingBox();
+  await page.keyboard.down("Control");
+  await page.mouse.move(lb.x + lb.width / 2, lb.y + lb.height / 2);
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.keyboard.up("Control");
+  await until((s) => [6, 7, 8, 9, 10].every((c) => s.ch[c].limit === 6), "Ctrl+click on it: every bus's limiter at +6 dB, not 0");
+  for (const c of [6, 7, 8, 9, 10]) await post({ op: "limit", ch: c, v: 12 });
+  await until((s) => [6, 7, 8, 9, 10].every((c) => s.ch[c].limit === 12), "limiters off again");
+
+  // ---- a Quit refused (a tab without the token, 2.9.22): that page goes on ----
+  const tab = await browser.newPage({ viewport: { width: 1760, height: 960 } });
+  tab.on("pageerror", (e) => errors.push(e.message));
+  await tab.goto(URL);
+  await tab.waitForSelector(".strip");
+  await sleep(400);
+  await tab.locator("#menubtn").click();
+  await tab.locator("#m-quit").click();
+  await tab.locator("#m-quit").click();
+  await sleep(2500);
+  check(exited === null, "Quit without the token: BananaSplit keeps running");
+  check(!(await tab.evaluate(() => document.getElementById("overlay").classList.contains("show"))),
+    "... and that page does not stay on \"BananaSplit has stopped\"");
+  await tab.close();
+
   check(errors.length === 0, "no errors in the page" + (errors.length ? ": " + errors.join(" | ") : ""));
 
   // ---- quit ----

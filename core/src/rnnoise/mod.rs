@@ -231,6 +231,14 @@ impl DenoiseState {
         self.feat.frame_synthesis(output);
         vad_prob[0]
     }
+
+    /// Become a copy of `o`'s memory (its history, not its scratch), as if it
+    /// had heard the same frames. Never allocates.
+    pub fn copy_state_from(&mut self, o: &DenoiseState) {
+        self.lastg = o.lastg;
+        self.rnn.copy_state_from(&o.rnn);
+        self.feat.copy_state_from(&o.feat);
+    }
 }
 
 #[cfg(test)]

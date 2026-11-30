@@ -221,7 +221,16 @@ fn old_contrib_entry(path: &Path) -> bool {
     })
 }
 
-fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
+/// The program's path for an `Exec=` line. A .desktop file is UTF-8, so a
+/// path that is not cannot be written there (a lossy copy would point
+/// nowhere while the menu said it was done).
+fn exec_path(p: &Path) -> Result<&str, String> {
+    p.to_str().ok_or_else(|| {
+        format!("{}: a folder name that is not UTF-8 cannot go into a desktop entry; move BananaSplit", p.display())
+    })
+}
+
+pub fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
     }
@@ -274,9 +283,9 @@ pub fn set_autostart(on: bool) -> Result<String, String> {
         // this one may run from a download folder that goes away.
         let entry = match flatpak_id() {
             Some(id) => flatpak_autostart_entry(&id),
-            None => autostart_entry(
-                &installed_program().or_else(program_path).ok_or("cannot find this program's path")?.to_string_lossy(),
-            ),
+            None => autostart_entry(exec_path(
+                &installed_program().or_else(program_path).ok_or("cannot find this program's path")?,
+            )?),
         };
         write_atomic(&path, entry.as_bytes())?;
         Ok("BananaSplit starts in the tray when you log in".into())
@@ -359,10 +368,10 @@ pub fn install() -> Result<String, String> {
     for (path, bytes) in icon_paths(&data) {
         write_atomic(&path, bytes)?;
     }
-    let exec = target.to_string_lossy().into_owned();
-    write_atomic(&menu, menu_entry(&exec).as_bytes())?;
+    let exec = exec_path(&target)?;
+    write_atomic(&menu, menu_entry(exec).as_bytes())?;
     if let Some(a) = autostart_path().filter(|a| ours(a, AUTOSTART_MARK)) {
-        write_atomic(&a, autostart_entry(&exec).as_bytes())?;
+        write_atomic(&a, autostart_entry(exec).as_bytes())?;
     }
     refresh_caches(&data);
     Ok(format!("BananaSplit is in the app menu ({}), program {}", menu.display(), target.display()))
@@ -520,5 +529,13 @@ mod tests {
             let h = u32::from_be_bytes([png[20], png[21], png[22], png[23]]);
             assert_eq!((w, h), (size, size));
         }
+    }
+
+    #[test]
+    fn a_program_path_that_is_not_utf8_is_refused_not_mangled() {
+        use std::os::unix::ffi::OsStrExt;
+        let bad = Path::new(std::ffi::OsStr::from_bytes(b"/opt/caf\xe9/bananasplit"));
+        assert!(exec_path(bad).unwrap_err().contains("not UTF-8"));
+        assert_eq!(exec_path(Path::new("/usr/bin/bananasplit")), Ok("/usr/bin/bananasplit"));
     }
 }

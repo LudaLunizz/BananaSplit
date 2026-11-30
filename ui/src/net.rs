@@ -145,28 +145,42 @@ fn lock(m: &Mutex<Shared>) -> std::sync::MutexGuard<'_, Shared> {
 /// Read the event stream for as long as the program runs; connect again a
 /// second after it ends.
 fn events(conn: Conn, shared: Arc<Mutex<Shared>>, wake: impl Fn()) {
+    let mut lost = None;
     loop {
-        let r = read_events(&conn, &mut |json| {
-            match State::parse(json) {
-                Ok(s) => {
-                    let mut g = lock(&shared);
-                    g.state = Some(s);
-                    g.online = true;
-                }
-                Err(e) => lock(&shared).note = Some(e),
-            }
-            wake();
-        });
-        {
-            let mut g = lock(&shared);
-            g.online = false;
-            if let Err(e) = r {
-                g.note = Some(e);
-            }
-        }
-        wake();
+        events_once(&conn, &shared, &mut lost, &wake);
         std::thread::sleep(Duration::from_secs(1));
     }
+}
+
+/// One connection's worth of [`events`]. `lost`: the note this thread put in
+/// the footer when the connection failed, taken away by the first state that
+/// comes again (else "cannot reach" stayed under an online header).
+fn events_once(conn: &Conn, shared: &Mutex<Shared>, lost: &mut Option<String>, wake: &impl Fn()) {
+    let r = read_events(conn, &mut |json| {
+        match State::parse(json) {
+            Ok(s) => {
+                let mut g = lock(shared);
+                g.state = Some(s);
+                g.online = true;
+                if let Some(l) = lost.take()
+                    && g.note.as_ref() == Some(&l)
+                {
+                    g.note = None;
+                }
+            }
+            Err(e) => lock(shared).note = Some(e),
+        }
+        wake();
+    });
+    {
+        let mut g = lock(shared);
+        g.online = false;
+        if let Err(e) = r {
+            g.note = Some(e.clone());
+            *lost = Some(e);
+        }
+    }
+    wake();
 }
 
 /// One connection to `/api/events`: every `data:` event goes to `on_data`.
@@ -232,15 +246,28 @@ fn sender(conn: Conn, rx: Receiver<Pending>, shared: Arc<Mutex<Shared>>, wake: i
                 continue; // a newer one for the same value follows
             }
             let answer = post(&conn, "/api/cmd", &p.body);
-            lock(&shared).note = Some(match answer {
-                Ok(t) => t,
-                Err(e) => e,
-            });
+            note_answer(&mut lock(&shared), &p.body, answer);
             wake();
             while let Ok(more) = rx.try_recv() {
                 queue.push_back(more);
             }
         }
+    }
+}
+
+/// Put a command's answer in the footer. The channel menu's operations
+/// answer with the whole device list (JSON, not words): that is the menu's
+/// new list, not a note.
+fn note_answer(g: &mut Shared, body: &str, answer: Result<String, String>) {
+    match answer {
+        Ok(t) if t.starts_with('{') => {
+            let op = body.split('&').next().unwrap_or("");
+            if matches!(op, "op=cable" | "op=dev" | "op=devdefault" | "op=devpattern" | "op=devnone") {
+                g.fetched.insert("/api/devices".into(), Ok(t));
+            }
+            g.note = None;
+        }
+        Ok(t) | Err(t) => g.note = Some(t),
     }
 }
 
@@ -353,5 +380,40 @@ mod tests {
         assert!(reqs[0].contains("X-BananaSplit: 1\r\n"));
         assert!(reqs[0].contains(&format!("X-BananaSplit-Token: {}\r\n", "ab".repeat(32))));
         assert!(reqs[0].ends_with("\r\n\r\nop=gain&ch=1&v=-3.5"));
+    }
+
+    /// The channel menu's answer is the new device list, not a footer note.
+    #[test]
+    fn a_device_list_answer_is_the_menus_list_not_a_note() {
+        let mut g = Shared::default();
+        note_answer(&mut g, "op=dev&ch=0&client=A&v=1", Ok(r#"{"cables":{}}"#.into()));
+        assert_eq!(g.note, None);
+        assert_eq!(g.fetched.get("/api/devices"), Some(&Ok(r#"{"cables":{}}"#.to_string())));
+        note_answer(&mut g, "op=gain&ch=0&v=-3", Ok("-3.0 dB".into()));
+        assert_eq!(g.note.as_deref(), Some("-3.0 dB"));
+    }
+
+    /// "cannot reach" goes once the state comes again.
+    #[test]
+    fn the_cannot_reach_note_goes_when_the_state_is_back() {
+        let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = l.local_addr().unwrap().port();
+        drop(l); // nothing listens: the first try fails
+        let conn = Conn { port, token: String::new() };
+        let shared = Mutex::new(Shared::default());
+        let mut lost = None;
+        events_once(&conn, &shared, &mut lost, &|| {});
+        assert!(lock(&shared).note.as_deref().unwrap_or("").contains("cannot reach"));
+        let l = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).unwrap();
+        let srv = std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = s.read(&mut buf).unwrap();
+            s.write_all(b"HTTP/1.1 200 OK\r\n\r\ndata: {\"client\":\"a\"}\n\n").unwrap();
+        });
+        events_once(&conn, &shared, &mut lost, &|| {});
+        srv.join().unwrap();
+        assert!(lock(&shared).state.is_some());
+        assert_eq!(lock(&shared).note, None, "the connection note is gone");
     }
 }

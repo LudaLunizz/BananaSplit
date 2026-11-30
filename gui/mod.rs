@@ -364,23 +364,26 @@ impl Hub {
         lock(&self.updater).clone().ok_or_else(|| "no updater here".to_string())
     }
 
-    /// Ask the main loop (JACK, the cables, the config) and wait for its answer.
-    pub fn ask(&self, op: DevOp) -> Result<String, String> {
+    /// Ask the main loop (JACK, the cables, the config) and wait for its
+    /// answer. Its refusal is a 400; no answer in time is a 503 (busy: a
+    /// client may try again, as `docs/api.md` says).
+    pub fn ask(&self, op: DevOp) -> Result<String, ApiError> {
         self.ask_within(op, Duration::from_secs(5))
     }
 
-    fn ask_within(&self, op: DevOp, limit: Duration) -> Result<String, String> {
+    fn ask_within(&self, op: DevOp, limit: Duration) -> Result<String, ApiError> {
         let (tx, rx) = mpsc::channel();
         let state = Arc::new(AtomicU8::new(QUEUED));
         self.request(Request::Dev(op, Reply(tx, state.clone())));
-        rx.recv_timeout(limit).map_err(|_| {
+        let answer = rx.recv_timeout(limit).map_err(|_| {
             if state.compare_exchange(QUEUED, GIVEN_UP, SeqCst, SeqCst).is_ok() {
-                "BananaSplit is busy; try again".to_string()
+                ApiError::new(503, "BananaSplit is busy; try again")
             } else {
-                // taken already: it is being done, a retry would do it twice
-                "BananaSplit is still doing it; look at the menu again in a moment".to_string()
+                // taken already: it is being done, a retry would do it twice (so not a 5xx)
+                ApiError::new(400, "BananaSplit is still doing it; look at the menu again in a moment")
             }
-        })?
+        })?;
+        answer.map_err(ApiError::from)
     }
 
     /// Which mixer this is (its JACK client name), for `/api/ping`.
@@ -1389,7 +1392,7 @@ fn handle(mut s: TcpStream, hub: &Hub, port: u16) {
         ("GET", "/api/takes") => respond(&mut s, 200, "application/json", hub.takes.list_json().as_bytes(), ""),
         ("GET", "/api/devices") => match hub.ask(DevOp::List) {
             Ok(j) => respond(&mut s, 200, "application/json", j.as_bytes(), ""),
-            Err(e) => fail(&mut s, Some(&req), &ApiError::new(503, e), ""),
+            Err(e) => fail(&mut s, Some(&req), &ApiError::new(503, e.msg), ""),
         },
         ("GET", "/api/wave") => {
             // a bad request is 400; 404 only for a recording that is not there
@@ -1778,6 +1781,24 @@ mod tests {
         Hub::new(Shared::new(), Arc::new(rec), Arc::new(vban), player, takes, SceneStore::new(base.join("scenes")))
     }
 
+    /// A value set from the page or the deck (`/api/cmd`) stops an API v1
+    /// fade of that value, as a v1 `set` does; other fades keep running.
+    #[test]
+    fn a_page_fader_stops_an_api_fade() {
+        let h = hub();
+        let sh = &*h.shared;
+        let t = |p: &str| v1::Target::parse(p).unwrap();
+        h.fades.start(t("/strips/1/gain_db"), 0.0, -40.0, 60_000);
+        h.fades.start(t("/strips/2/gain_db"), 0.0, -40.0, 60_000);
+        h.fades.start(t("/strips/1/eq/2/gain_db"), 0.0, 6.0, 60_000);
+        apply::command_over_http(&h, "op=gain&ch=0&v=-6", false).unwrap();
+        assert_eq!(h.fades.running(), 2, "only strip 1's fader fade stops");
+        h.fades.tick(&h, Instant::now() + Duration::from_secs(30));
+        assert_eq!(sh.strips[0].gain_db.load(), -6.0);
+        apply::command(&h, "op=eqreset&ch=0").unwrap();
+        assert_eq!(h.fades.running(), 1);
+    }
+
     fn extra<'a>(p: &'a PlayStatus, scenes: &'a [String]) -> Extra<'a> {
         Extra {
             player: p,
@@ -1822,8 +1843,8 @@ mod tests {
     #[test]
     fn a_device_action_given_up_on_is_not_done_later() {
         let h = hub();
-        let r = h.ask_within(DevOp::List, Duration::from_millis(10));
-        assert_eq!(r, Err("BananaSplit is busy; try again".into()));
+        let r = h.ask_within(DevOp::List, Duration::from_millis(10)).map_err(|e| (e.status, e.msg));
+        assert_eq!(r, Err((503, "BananaSplit is busy; try again".into())), "busy: try again (5xx)");
         let reqs = h.take_requests();
         assert!(matches!(&reqs[..], [Request::Dev(DevOp::List, reply)] if !reply.claim()), "{reqs:?}");
         // taken in time, but slow: the page is told it is still being done
@@ -1836,8 +1857,8 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1));
         };
         assert!(reply.claim(), "taken before the time ran out");
-        let r = t.join().unwrap();
-        assert_eq!(r, Err("BananaSplit is still doing it; look at the menu again in a moment".into()));
+        let r = t.join().unwrap().map_err(|e| (e.status, e.msg));
+        assert_eq!(r, Err((400, "BananaSplit is still doing it; look at the menu again in a moment".into())));
         drop(reply);
     }
 

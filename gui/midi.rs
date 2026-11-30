@@ -576,7 +576,11 @@ impl Learn {
         if !self.on {
             return;
         }
-        if let Some(n @ Src::Nrpn { .. }) = src.iter().map(|s| s.0).find(|s| matches!(s, Src::Nrpn { .. })) {
+        // an NRPN counts only as the first control moved (a knob turned later
+        // must not take the place of the one caught)
+        if self.first.is_none()
+            && let Some(n @ Src::Nrpn { .. }) = src.iter().map(|s| s.0).find(|s| matches!(s, Src::Nrpn { .. }))
+        {
             self.nrpn = Some(n);
         }
         let [st, d1, _] = unpack(m);
@@ -1590,6 +1594,15 @@ mod tests {
             l.feed(p, &dec, now);
         }
         l.caught()
+    }
+
+    #[test]
+    fn learn_keeps_the_first_control_when_an_nrpn_comes_later() {
+        let got = learned(&[[0xb0, 7, 10], [0xb0, 99, 2], [0xb0, 98, 44], [0xb0, 6, 64]]);
+        assert_eq!(got.map(|g| g.0), Some(Src::Cc { ch: 0, cc: 7 }));
+        // an NRPN moved first is still caught as one
+        let got = learned(&[[0xb0, 99, 2], [0xb0, 98, 44], [0xb0, 6, 64], [0xb0, 7, 10]]);
+        assert!(matches!(got, Some((Src::Nrpn { .. }, _))), "{got:?}");
     }
 
     #[test]

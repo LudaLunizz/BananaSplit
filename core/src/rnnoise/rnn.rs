@@ -243,6 +243,13 @@ pub(crate) struct RnnState {
 }
 
 impl RnnState {
+    /// The GRU states of `o` (the model is the same built-in one).
+    pub(crate) fn copy_state_from(&mut self, o: &RnnState) {
+        self.vad_gru_state = o.vad_gru_state;
+        self.noise_gru_state = o.noise_gru_state;
+        self.denoise_gru_state = o.denoise_gru_state;
+    }
+
     pub(crate) fn new(model: RnnModel) -> RnnState {
         RnnState {
             model,

@@ -621,6 +621,15 @@ impl EqRt {
         while i0 < n {
             let len = SUB.min(n - i0);
             let (lb, rb) = (&mut l[i0..i0 + len], &mut r[i0..i0 + len]);
+            // the steps are for a whole sub-block: a shorter one (a period
+            // under 32 or not a multiple of it) steps less, so fades and
+            // glides last as long at any period
+            let (glide_k, fade_k) = if len == SUB {
+                (self.glide, self.fade)
+            } else {
+                let glide = (1.0 - (-(len as f64) / (GLIDE_S * self.sr)).exp()) as f32;
+                (glide, (self.fade * len as f32 / SUB as f32).min(1.0))
+            };
             let mut nj = 0;
             for (k, (b, t)) in self.b.iter_mut().zip(&targets).enumerate() {
                 if b.wet == 0.0 {
@@ -642,9 +651,9 @@ impl EqRt {
                 // to `c1` sample by sample across this sub-block.
                 let c0 = b.c;
                 if !switching {
-                    let (f, mf) = glide(b.freq, b.mid[0], t.freq, self.glide, true);
-                    let (g, mg) = glide(b.gain_db, b.mid[1], t.gain_db, self.glide, false);
-                    let (q, mq) = glide(b.q, b.mid[2], t.q, self.glide, true);
+                    let (f, mf) = glide(b.freq, b.mid[0], t.freq, glide_k, true);
+                    let (g, mg) = glide(b.gain_db, b.mid[1], t.gain_db, glide_k, false);
+                    let (q, mq) = glide(b.q, b.mid[2], t.q, glide_k, true);
                     b.mid = [mf, mg, mq];
                     if (f, g, q) != (b.freq, b.gain_db, b.q) {
                         (b.freq, b.gain_db, b.q) = (f, g, q);
@@ -652,7 +661,7 @@ impl EqRt {
                     }
                 }
                 let w0 = b.wet;
-                let w1 = move_toward(w0, target_wet, self.fade);
+                let w1 = move_toward(w0, target_wet, fade_k);
                 b.wet = w1;
                 if b.kind.has_gain() && b.gain_db == 0.0 && c0 == b.c {
                     // Exactly the identity: nothing to compute.
@@ -974,6 +983,34 @@ mod tests {
         // and it really boosted while on
         let peak_on = out[3200..3746].iter().fold(0.0f32, |m, v| m.max(v.abs()));
         assert!(peak_on > 3.3, "+18 dB bell at 100 Hz: peak {peak_on}");
+    }
+
+    /// A fade lasts as long at any period: a short period (16 frames, or
+    /// one) does not run it faster.
+    #[test]
+    fn fades_last_as_long_at_any_period() {
+        let fade_len = |chunk: usize| {
+            let b = Band { on: true, kind: Kind::LowCut, freq: 1000.0, gain_db: 0.0, q: 0.71 };
+            let p = params(false, &only(b));
+            let mut eq = EqRt::new(48_000);
+            eq.reset(&p);
+            p.on.store(true, Relaxed);
+            let mut at = 0;
+            loop {
+                let (mut l, mut r) = (vec![1.0f32; chunk], vec![1.0f32; chunk]);
+                eq.process(&p, &mut l, &mut r);
+                if let Some(i) = l.iter().position(|y| y.abs() < 0.05) {
+                    return at + i;
+                }
+                at += chunk;
+                assert!(at < 48_000, "never faded in");
+            }
+        };
+        let full = fade_len(128) as f32;
+        for chunk in [16, 1, 33] {
+            let k = fade_len(chunk) as f32 / full;
+            assert!(k > 0.8 && k < 1.25, "period {chunk}: {k} of the 128-frame fade");
+        }
     }
 
     #[test]

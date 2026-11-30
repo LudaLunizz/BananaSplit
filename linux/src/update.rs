@@ -256,6 +256,14 @@ fn redirected_to_http(headers: &str) -> bool {
     })
 }
 
+/// `dest` with ".part" added, byte for byte (`display()` would change a
+/// folder name that is not UTF-8, and the download would go nowhere).
+fn part_path(dest: &Path) -> PathBuf {
+    let mut p = dest.as_os_str().to_owned();
+    p.push(".part");
+    PathBuf::from(p)
+}
+
 /// Download `url` to `dest` (through `dest.part`, renamed when complete).
 /// `max`: the most it may be. `json`: GitHub's API (its headers).
 pub fn fetch(
@@ -268,7 +276,7 @@ pub fn fetch(
     progress: &mut dyn FnMut(u64),
 ) -> Result<(), String> {
     let tool = find_tool().ok_or(NO_TOOL)?;
-    let part = PathBuf::from(format!("{}.part", dest.display()));
+    let part = part_path(dest);
     let _ = std::fs::remove_file(&part);
     let _ = std::fs::remove_file(dest);
     let limit = if json { Duration::from_secs(60) } else { Duration::from_secs(30 * 60) };
@@ -2092,5 +2100,12 @@ mod tests {
         Json::parse(&u.details_json()).unwrap();
         u.shutdown();
         assert!(u.check().is_err(), "stopped");
+    }
+
+    #[test]
+    fn the_part_file_sits_beside_a_download_in_a_folder_that_is_not_utf8() {
+        use std::os::unix::ffi::OsStrExt;
+        let dest = Path::new(std::ffi::OsStr::from_bytes(b"/tmp/caf\xe9/x"));
+        assert_eq!(part_path(dest).as_os_str().as_bytes(), b"/tmp/caf\xe9/x.part");
     }
 }

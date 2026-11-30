@@ -159,7 +159,7 @@ impl Mixer {
         let chs = ch.to_string();
         let mut sent = false;
         let mut send = |fields: &[(&str, &str)]| {
-            sink.send("devmenu", fields);
+            sink.act(fields);
             sent = true;
         };
 
@@ -328,7 +328,7 @@ impl Mixer {
         for name in &s.scenes {
             if item(ui, Some(*name == s.scene), name, "", "", false, true).clicked() {
                 self.ov.open = None;
-                sink.send("scene", &[("op", "scene"), ("act", "load"), ("name", name)]);
+                sink.act(&[("op", "scene"), ("act", "load"), ("name", name)]);
             }
         }
         sep(ui);
@@ -341,7 +341,7 @@ impl Mixer {
             let cur = s.scene.clone();
             if item(ui, None, &format!("Update “{cur}”"), "", "", false, true).clicked() {
                 self.ov.open = None;
-                sink.send("scene", &[("op", "scene"), ("act", "save"), ("name", &cur)]);
+                sink.act(&[("op", "scene"), ("act", "save"), ("name", &cur)]);
             }
             let armed = self.ov.del_arm.as_ref().is_some_and(|(t, n)| *t > now && *n == cur);
             let label =
@@ -350,7 +350,7 @@ impl Mixer {
                 if armed {
                     self.ov.open = None;
                     self.ov.del_arm = None;
-                    sink.send("scene", &[("op", "scene"), ("act", "delete"), ("name", &cur)]);
+                    sink.act(&[("op", "scene"), ("act", "delete"), ("name", &cur)]);
                 } else {
                     self.ov.del_arm = Some((now + 3.0, cur));
                 }
@@ -403,7 +403,7 @@ impl Mixer {
             close = true;
         }
         if let Some(name) = save.filter(|n| !n.is_empty()) {
-            sink.send("scene", &[("op", "scene"), ("act", "save"), ("name", &name)]);
+            sink.act(&[("op", "scene"), ("act", "save"), ("name", &name)]);
             close = true;
         }
         if close {

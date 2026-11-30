@@ -153,6 +153,11 @@ pub struct AppHomes {
     homes: BTreeMap<String, usize>,
     /// The file's modification time when it was last read or written.
     stamp: Option<SystemTime>,
+    /// Why the file could not be read (not valid UTF-8, no permission):
+    /// while set, nothing is saved over it, so a hand edit is not lost.
+    unreadable: Option<String>,
+    /// `unreadable` was told to the user.
+    told: bool,
     done: HashSet<u32>,
 }
 
@@ -160,26 +165,44 @@ fn mtime(path: &Path) -> Option<SystemTime> {
     std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 
+/// The file's list, and why it could not be read if it exists but cannot
+/// (a missing file is an empty list).
+fn read(path: &Path) -> (BTreeMap<String, usize>, Option<String>) {
+    match std::fs::read_to_string(path) {
+        Ok(t) => (parse(&t), None),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Default::default(), None),
+        Err(e) => (Default::default(), Some(e.to_string())),
+    }
+}
+
 impl AppHomes {
     /// The apps remembered next to the config file `config`.
     pub fn load(config: &Path) -> AppHomes {
         let path = config.parent().map_or_else(|| PathBuf::from(FILE), |d| d.join(FILE));
-        let homes = std::fs::read_to_string(&path).map(|t| parse(&t)).unwrap_or_default();
+        let (homes, unreadable) = read(&path);
         let stamp = mtime(&path);
-        AppHomes { path, homes, stamp, done: HashSet::new() }
+        AppHomes { path, homes, stamp, unreadable, told: false, done: HashSet::new() }
     }
 
     /// Read the file again if someone edited it.
     fn reload(&mut self) {
         let now = mtime(&self.path);
         if now != self.stamp {
-            self.homes = std::fs::read_to_string(&self.path).map(|t| parse(&t)).unwrap_or_default();
+            let (homes, unreadable) = read(&self.path);
+            self.homes = homes;
+            if unreadable != self.unreadable {
+                self.told = false;
+            }
+            self.unreadable = unreadable;
             self.stamp = now;
             self.done.clear(); // apply the new list to the streams that play now
         }
     }
 
     fn save(&mut self) -> Result<(), String> {
+        if let Some(e) = &self.unreadable {
+            return Err(format!("{} not saved: it cannot be read ({e}); fix or delete it", self.path.display()));
+        }
         std::fs::write(&self.path, render(&self.homes))
             .map_err(|e| format!("cannot save {}: {e}", self.path.display()))?;
         self.stamp = mtime(&self.path);
@@ -224,6 +247,15 @@ impl AppHomes {
             self.homes.retain(|a, _| !a.eq_ignore_ascii_case(&app));
         }
         let mut notes = Vec::new();
+        if let Some(e) = &self.unreadable
+            && !self.told
+        {
+            self.told = true;
+            notes.push(format!(
+                "{} cannot be read ({e}): its apps are not used and it is not saved over",
+                self.path.display()
+            ));
+        }
         for (id, k) in p.moves {
             let (Some(node), Some(s)) = (strips[k].as_deref(), info.playing.iter().find(|s| s.id == id)) else {
                 continue;
@@ -238,6 +270,7 @@ impl AppHomes {
         // forget streams that ended, so the set stays small
         self.done.retain(|id| info.playing.iter().any(|s| s.id == *id));
         if self.homes != before
+            && self.unreadable.is_none()
             && let Err(e) = self.save()
         {
             notes.push(e);
@@ -418,5 +451,25 @@ mod tests {
         let h = homes(&[("Discord", 1), ("WEBRTC VoiceEngine", 5)]);
         assert_eq!(parse(&render(&h)), h);
         assert_eq!(parse("# c\n\n2 Discord\n9 Nope\nx Bad\n"), homes(&[("Discord", 1)]));
+    }
+
+    #[test]
+    fn a_file_that_is_not_text_is_never_saved_over() {
+        let d = std::env::temp_dir().join(format!("bs-apphome-bad-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let file = d.join(FILE);
+        let mine: &[u8] = b"1 Discord\n2 caf\xe9\n3 obs\n";
+        std::fs::write(&file, mine).unwrap();
+        let mut a = AppHomes::load(&d.join("bananasplit.ini"));
+        assert!(a.set("Strawberry", Some(4)).unwrap_err().contains("cannot be read"));
+        assert_eq!(std::fs::read(&file).unwrap(), mine, "the hand edit is kept");
+        // fixed by hand: saved again
+        std::fs::write(&file, "1 Discord\n").unwrap();
+        let later = SystemTime::now() + std::time::Duration::from_secs(5);
+        std::fs::File::options().write(true).open(&file).unwrap().set_modified(later).unwrap();
+        a.set("Strawberry", Some(4)).unwrap();
+        assert_eq!(parse(&std::fs::read_to_string(&file).unwrap()), homes(&[("Discord", 0), ("Strawberry", 4)]));
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

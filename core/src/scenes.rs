@@ -99,10 +99,9 @@ pub fn validate_name(name: &str) -> Result<&str, SceneError> {
 fn reserved(name: &str) -> bool {
     let stem = name.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
     matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || (stem.len() == 4
-            && (stem.starts_with("COM") || stem.starts_with("LPT"))
-            && stem.as_bytes()[3].is_ascii_digit()
-            && stem.as_bytes()[3] != b'0')
+        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+            // 1 to 9, and the superscripts ¹ ² ³ (Windows takes "COM¹" for a port too)
+            && matches!(stem[3..].chars().collect::<Vec<_>>()[..], ['1'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}']))
 }
 
 /// The first line of every scene file; only such files are listed,
@@ -319,6 +318,16 @@ impl SceneStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn superscript_device_names_are_reserved() {
+        for bad in ["COM\u{b9}", "com\u{b2}", "LPT\u{b3}", "lpt\u{b9}.live", "COM1", "lpt9"] {
+            assert!(reserved(bad), "{bad:?}");
+        }
+        for fine in ["COM\u{b4}", "COM0", "COM10", "LPT", "Compressor"] {
+            assert!(!reserved(fine), "{fine:?}");
+        }
+    }
     use std::sync::atomic::Ordering::Relaxed;
 
     #[test]

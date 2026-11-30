@@ -103,10 +103,8 @@ pub fn install(dir: &Path) -> Result<Vec<String>, String> {
                 continue;
             }
             Err(_) => {
-                if let Some(p) = path.parent() {
-                    std::fs::create_dir_all(p).map_err(|e| format!("{}: {e}", p.display()))?;
-                }
-                std::fs::write(&path, want).map_err(|e| format!("{}: {e}", path.display()))?;
+                // whole or not at all: a half-written file would load in PipeWire and never be ours again
+                crate::desktop::write_atomic(&path, want.as_bytes())?;
                 out.push(format!("installed {}", path.display()));
             }
         }
@@ -351,5 +349,18 @@ mod tests {
             assert_eq!(line(LEGACY_PW_CONF), line(PW_CONF), "{key}");
         }
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_failed_write_leaves_no_file_pipewire_would_load() {
+        let dir = std::env::temp_dir().join(format!("bs-lowlat-fail-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let [(path, _), _] = targets(&dir);
+        // the temporary file's place is taken, so writing it fails
+        std::fs::create_dir_all(path.with_extension("bananasplit-tmp")).unwrap();
+        assert!(install(&dir).is_err());
+        assert!(!path.exists(), "nothing half-written in pipewire.conf.d");
+        assert_eq!(state(&dir), State::Missing);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

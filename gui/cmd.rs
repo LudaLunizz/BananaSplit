@@ -418,7 +418,7 @@ impl Cmd {
             "cable" => Cmd::Cable { ch: f.ch()?, on: f.flag()? },
             "dev" => {
                 let client = f.req("client")?.to_string();
-                if client.is_empty() || client.len() > 320 || client.chars().any(char::is_control) {
+                if client.is_empty() || client.chars().count() > 320 || client.chars().any(char::is_control) {
                     return Err("bad client name".into());
                 }
                 Cmd::Dev { ch: f.ch()?, client, on: f.flag()? }
@@ -613,6 +613,8 @@ impl Cmd {
             | Cmd::VbanIn { .. }
             | Cmd::VbanOut { .. } => true,
             Cmd::RecSet { folder, .. } => folder.is_some(),
+            // a control bound to a protected value would change it later, with no token asked
+            Cmd::MidiBind(b) => matches!(&b.action, super::midi::Action::Value(t) if t.needs_token()),
             // the "Virtual cables" window's buttons open pages and the system's settings
             Cmd::Platform { op, form } => op == "cables" && form.get("a") != Some("seen"),
             _ => false,
@@ -786,6 +788,16 @@ mod tests {
 
     /// The operations with effects outside the mixer need the token; mixer
     /// controls (what the deck and simple scripts use) do not.
+    /// The limit on a device name is in characters, as `docs/api.md` says
+    /// (a name in another script is not cut at half the length).
+    #[test]
+    fn a_device_name_is_limited_in_characters_not_bytes() {
+        let body = |n: usize, c: &str| format!("op=dev&ch=0&v=1&client={}", c.repeat(n));
+        assert!(matches!(p(&body(200, "%C3%A9")), Ok(Cmd::Dev { .. })), "200 é = 400 bytes");
+        assert!(matches!(p(&body(320, "x")), Ok(Cmd::Dev { .. })));
+        assert_eq!(p(&body(321, "%C3%A9")).unwrap_err(), "bad client name");
+    }
+
     #[test]
     fn which_ops_need_the_token() {
         let needs = |body: &str| p(body).unwrap().needs_token();
@@ -819,6 +831,8 @@ mod tests {
             "op=cables&a=splitter",
             "op=cables&a=sound",
             "op=cables&a=midi",
+            "op=midibind&src=note:1:5&target=%2Fvban%2Fon",
+            "op=midibind&src=note:1:6&target=%2Frecorder%2Frecording",
         ] {
             assert!(needs(body), "{body} needs the token");
         }
@@ -846,6 +860,8 @@ mod tests {
             "op=theme&v=dark",
             "op=listen&v=",
             "op=show",
+            "op=midibind&src=cc:1:7&target=%2Fstrips%2F1%2Fmute",
+            "op=midibind&src=note:1:7&target=scene:Live",
             "op=save",
             "op=reconnect",
             "op=midi&a=learn",

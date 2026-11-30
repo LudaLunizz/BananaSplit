@@ -50,6 +50,23 @@ pub(crate) struct DenoiseFeatures {
 }
 
 impl DenoiseFeatures {
+    /// Everything but the FFT (a plan and its scratch) from `o`. Never allocates.
+    pub(crate) fn copy_state_from(&mut self, o: &DenoiseFeatures) {
+        self.input_mem = o.input_mem;
+        self.cepstral_mem = o.cepstral_mem;
+        self.mem_id = o.mem_id;
+        self.mem_hp_x = o.mem_hp_x;
+        self.synthesis_mem = o.synthesis_mem;
+        self.window_buf = o.window_buf;
+        self.x = o.x;
+        self.p = o.p;
+        self.ex = o.ex;
+        self.ep = o.ep;
+        self.exp = o.exp;
+        self.features = o.features;
+        self.pitch_finder.clone_from(&o.pitch_finder);
+    }
+
     pub(crate) fn new() -> DenoiseFeatures {
         DenoiseFeatures {
             input_mem: [0.0; INPUT_MEM],
