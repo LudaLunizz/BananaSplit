@@ -486,11 +486,7 @@ impl Mixer {
             self.open_dialog(Dialog::Cables, sink);
         }
         if let Some(u) = &s.update {
-            let label = match u.phase.as_str() {
-                "available" => format!("Update to {}…", u.latest.as_deref().unwrap_or("the new version")),
-                "ready" => "Restart to finish the update…".into(),
-                _ => "Check for updates…".into(),
-            };
+            let label = update_label(u);
             let sub = u.message.clone().unwrap_or_default();
             if item(ui, None, &label, &sub, "", false, true).clicked() {
                 self.open_dialog(Dialog::Update, sink);
@@ -559,6 +555,19 @@ fn sep(ui: &mut Ui) {
 
 /// A menu line: a tick box (`on`; `None`: no box), the label, a second line
 /// under it, a tag on the right.
+/// The main menu's update line. As on the page: an update found, downloaded
+/// ("prepared") or one the server can install offers itself; a downloaded
+/// one read "Check for updates…".
+fn update_label(u: &crate::state::Update) -> String {
+    match u.phase.as_str() {
+        "ready" => "Restart to finish the update…".into(),
+        p if p == "available" || p == "prepared" || u.can_install => {
+            format!("Update to {}…", u.latest.as_deref().unwrap_or("the new version"))
+        }
+        _ => "Check for updates…".into(),
+    }
+}
+
 fn item(ui: &mut Ui, on: Option<bool>, label: &str, sub: &str, tag: &str, warn: bool, enabled: bool) -> Response {
     let h = if sub.is_empty() { 24.0 } else { 36.0 };
     let (r, resp) =
@@ -636,6 +645,21 @@ pub(crate) fn edit_field(ui: &mut Ui, r: Rect, text: &mut String, limit: usize, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_downloaded_update_offers_itself() {
+        let u = |phase: &str, can_install: bool| crate::state::Update {
+            phase: phase.into(),
+            latest: Some("2.9.30".into()),
+            can_install,
+            ..Default::default()
+        };
+        assert_eq!(update_label(&u("prepared", false)), "Update to 2.9.30…", "downloaded");
+        assert_eq!(update_label(&u("idle", true)), "Update to 2.9.30…", "the server can install it");
+        assert_eq!(update_label(&u("available", false)), "Update to 2.9.30…");
+        assert_eq!(update_label(&u("ready", true)), "Restart to finish the update…");
+        assert_eq!(update_label(&u("idle", false)), "Check for updates…");
+    }
 
     #[test]
     fn patterns_are_escaped_as_the_page_does() {
