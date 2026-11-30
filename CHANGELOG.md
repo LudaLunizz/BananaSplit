@@ -11,6 +11,13 @@ the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
 ## [Unreleased]
 
+* **Ten fixes from a code review.** No new feature.
+  * **Windows and macOS window**: the window size it saves no longer grows (or shrinks) on every start when the layout is zoomed; in the MIDI bindings, switching Pickup no longer resets LED/motor (and the other way round), and a control caught after another one starts from its own suggested mode (an encoder is no longer bound as absolute because a fader was bound before it); while recording, the take box no longer plays, seeks or steps (a click on the waveform played the take being written into the buses), and a take's waveform is fetched again once its recording stops or after a failed answer.
+  * **API**: `op=dev` refuses a device name that looks like an unknown `@` keyword (on Windows and macOS `@foo` was saved as it was, and the next start refused the config); the 320 limit on the device you listen on counts characters, as `op=dev` does.
+  * **Terminal mixer**: the Esc key no longer swallows the keys typed after it (Esc then `[` took the following keys, Ctrl-C too, for an escape sequence).
+  * **Player**: a seek within a variable-bitrate MP3 keeps the frame index it walked (the waveform of a long VBR take walked the whole file once per column).
+  * **Checks**: the page test of Ctrl+click on a limiter waits for the page to draw the limiter where the API put it (it could click where the box had been).
+
 * **Twenty more fixes from a code review.** No new feature.
   * **Mixer**: a strip that is muted (or soloed out) keeps following its ducker's key, so unmuting it under speech no longer lets the music swell for a moment; the bus limiters and the clip guard no longer run slow denormal arithmetic after a long silence; the ducker's key strip is always a whole number (a config or `dynset` value such as 2.6 is stored as 3, as API v1 did).
   * **API and page**: `op=gain` takes a value with spaces round it, like the other numbers; strip-only commands on a bus say "this is on the input strips only" instead of naming the gate and compressor; a relative MIDI encoder now steps the ducker's key strip (each click moved it a fraction of a strip, which rounded back); the page's keys no longer repeat while held (a held M flipped mute 30 times a second, a held Space stuttered playback); F2 on a focused strip name renames that strip, not also the selected one; a reply is sent in one packet, not two.
