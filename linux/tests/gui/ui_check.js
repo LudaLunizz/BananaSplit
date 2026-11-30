@@ -698,6 +698,17 @@ async function until(pred, what, ms = 4000) {
   await page.keyboard.press("Escape");
   await until((s) => !(s.midi && s.midi.learn), "Esc on the MIDI window stops learning");
 
+  // ---- the deck: a fader at the bottom reads −60.0 dB (it still plays), not −∞ ----
+  await post({ op: "gain", ch: 2, v: -60 });
+  const deck = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  deck.on("pageerror", (e) => errors.push(e.message));
+  await deck.goto(URL + "deck");
+  await untilPage(() => deck.evaluate(() => [...document.querySelectorAll(".db")].some((e) => e.textContent === "−60.0 dB")),
+    "the deck shows a fader at the bottom as −60.0 dB");
+  check(!(await deck.evaluate(() => document.body.textContent.includes("−∞ dB"))), "... and no fader as −∞");
+  await deck.close();
+  await post({ op: "gain", ch: 2, v: 0 });
+
   // ---- a Quit refused (a tab without the token, 2.9.22): that page goes on ----
   const tab = await browser.newPage({ viewport: { width: 1760, height: 960 } });
   tab.on("pageerror", (e) => errors.push(e.message));
