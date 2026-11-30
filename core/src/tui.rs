@@ -239,7 +239,9 @@ const CURVE_DB_PER_DOT: f64 = 3.0;
 /// 20 Hz to 20 kHz across, +18 dB to -15 dB down (lower values sit on the
 /// bottom row).
 fn curve(on: bool, bands: &[Band; BANDS], sample_rate: u32) -> [String; 3] {
-    let sr = sample_rate.max(8000) as f64;
+    // a rate not known yet (0) is drawn at 48 kHz: at the 8 kHz floor every
+    // band above 3.9 kHz was pulled down to it
+    let sr = if sample_rate == 0 { 48_000.0 } else { f64::from(sample_rate.max(8000)) };
     let (lo, hi) = (20f64.ln(), 20_000f64.ln());
     let cols = 2 * CURVE_W;
     let mut cells = [[0u8; CURVE_W]; 3];
@@ -1204,6 +1206,10 @@ mod tests {
         assert!(curve(true, &b, 48000)[0].chars().nth(x(1500.0)).is_some_and(|c| (c as u32 - 0x2800) & 0x09 != 0));
         b[3].gain_db = -24.0;
         assert!(curve(true, &b, 48000)[2].chars().nth(x(1500.0)).is_some_and(|c| (c as u32 - 0x2800) & 0xC0 != 0));
+        // the rate not known yet: a 10 kHz shelf is drawn where it is, not at 3.9 kHz
+        let mut b = eq::DEFAULT_BANDS;
+        b[5] = Band { on: true, kind: Kind::HighShelf, freq: 10_000.0, gain_db: 12.0, q: 0.7 };
+        assert_eq!(curve(true, &b, 0), curve(true, &b, 48000), "rate 0 draws as 48 kHz");
     }
 
     #[test]
