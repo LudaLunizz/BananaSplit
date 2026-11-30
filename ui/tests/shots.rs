@@ -264,6 +264,41 @@ fn a_channel_is_renamed() {
     assert_eq!(sent.0.borrow().last().map(String::as_str), Some("op=name&ch=0&v=Voice"), "{:?}", sent.0.borrow());
 }
 
+/// Resetting the EQ of two strips quickly: two commands with keys of their
+/// own (one shared key let the second replace the first while it waited).
+#[test]
+fn two_resets_both_go() {
+    struct Keys(Sent, RefCell<Vec<String>>);
+    impl Sink for Keys {
+        fn send(&self, key: &str, fields: &[(&str, &str)]) {
+            self.1.borrow_mut().push(key.to_string());
+            self.0.send(key, fields);
+        }
+        fn got(&self, path: &str) -> Option<Result<String, String>> {
+            self.0.got(path)
+        }
+    }
+    let (mixer, state) = (RefCell::new(Mixer::default()), busy());
+    let sink = Keys(Sent::default(), RefCell::default());
+    let mut h = Harness::builder()
+        .with_context_setup(bananasplit_ui::setup)
+        .with_size([1920.0, 1080.0])
+        .wgpu()
+        .build_ui(|ui| mixer.borrow_mut().show(ui, Some(&state), true, None, &sink));
+    h.run();
+    for k in 0..2 {
+        h.get_all_by_label("EQ").nth(k).unwrap().click();
+        h.run_steps(4);
+        h.get_by_label("Reset bands").click();
+        h.step();
+        h.get_by_label("Close").click();
+        h.run_steps(3);
+    }
+    let resets: Vec<String> = sink.1.borrow().iter().filter(|k| k.contains("eqreset")).cloned().collect();
+    assert_eq!(resets.len(), 2, "{resets:?}");
+    assert_ne!(resets[0], resets[1], "each strip's reset has a key of its own");
+}
+
 #[test]
 fn the_editors_open_and_send() {
     let (mixer, state, sent) = (RefCell::new(Mixer::default()), busy(), Sent::default());

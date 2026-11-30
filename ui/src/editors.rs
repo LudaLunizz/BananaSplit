@@ -206,7 +206,7 @@ impl Mixer {
                 sink.send(&on_key, &[("op", "eq"), ("ch", &chs), ("v", if on { "0" } else { "1" })]);
             }
             if ui.button("Reset bands").on_hover_text("All bands back to flat").clicked() {
-                sink.send("eqreset", &[("op", "eqreset"), ("ch", &chs)]);
+                sink.act(&[("op", "eqreset"), ("ch", &chs)]); // a key of its own per channel
             }
             if ui.button("Close").clicked() {
                 close = true;
@@ -406,7 +406,7 @@ impl Mixer {
                 )
                 .clicked()
             {
-                sink.send("dynreset", &[("op", "dynreset"), ("ch", &chs)]);
+                sink.act(&[("op", "dynreset"), ("ch", &chs)]); // a key of its own per channel
             }
             if ui.button("Close").clicked() {
                 close = true;
