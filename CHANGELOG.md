@@ -9,7 +9,7 @@ The text of each release is the "What's new" note of that release, kept in
 tag could not be found. Each release's files, checksums and signature are on
 the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
-## [Unreleased]
+## [2.9.22] - 2026-11-30
 
 * **Twenty more fixes from a code review.** No new feature.
   * **Mixer**: switching a strip from mono back to stereo with the noise suppressor on no longer plays a burst of old audio on the right; EQ fades and glides last as long at any period size (at 16 frames they ran twice as fast); scene names such as `COM¹` or `LPT³` are refused like `COM1` (Windows takes them for ports).

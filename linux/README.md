@@ -612,6 +612,15 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### What's new in 2.9.22
+
+* **Twenty more fixes from a code review.** No new feature.
+  * **Mixer**: switching a strip from mono back to stereo with the noise suppressor on no longer plays a burst of old audio on the right; EQ fades and glides last as long at any period size (at 16 frames they ran twice as fast); scene names such as `COM¹` or `LPT³` are refused like `COM1` (Windows takes them for ports).
+  * **API and page**: binding a MIDI control to a protected value (`/vban/...`, `/recorder/recording`) needs the token, as setting it does; moving a fader, knob or EQ setting on the page or the deck stops an API v1 fade of that value; a busy main loop answers 503 as `docs/api.md` says (it answered 400); MIDI learn keeps the first control moved when an NRPN comes after it; the 320 limit on a device name counts characters, not bytes; a Quit the server refuses (a tab without the token) no longer leaves that page on "has stopped"; Ctrl+click on a limiter set above 0 dB copies its level to every bus instead of cutting them all to 0 dB.
+  * **Windows and macOS window**: a recording without a time stamp in its name no longer empties the recorder list; ticking several devices, scenes or cable buttons quickly no longer drops all but the last; "cannot reach BananaSplit" goes away once the connection is back; the footer no longer shows the raw device list after a channel-menu click.
+  * **Linux**: an `app-strips` or `app-buses` file that cannot be read (a byte that is not UTF-8) is never saved over, and the window says why its apps are not used; a stream property with a line break in it no longer splits that stream in two; quoted values from `pactl` lose their `\"` escapes, so an app with quotes in its name is matched; `--low-latency` writes its PipeWire files whole or not at all; the updater works when the cache folder's name is not UTF-8; the app-menu and autostart entries refuse a program path that is not UTF-8 instead of writing one that points nowhere.
+  * **Docs**: the hum remover's fade is 5 ms (the code notes said 10).
+
 ### What's new in 2.9.21
 
 * **Twenty fixes from a code review.** No new feature.
