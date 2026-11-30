@@ -334,6 +334,17 @@ async function until(pred, what, ms = 4000) {
   s = await until((s) => s.player.take === "2026-01-01_10-00-00", "‹ selects the earlier take");
   // the page shows it on its next frame, once it has the new takes list
   await untilPage(async () => (await page.locator("#taketitle").textContent()).includes("Take 01"), "waveform title shows TAKE 01");
+  // nothing playing: the take box is not rewritten or redrawn on every frame
+  await sleep(500);
+  const redraws = await page.evaluate(() => new Promise((done) => {
+    let title = 0, wave = 0;
+    const mo = new MutationObserver((m) => { title += m.length; });
+    mo.observe(document.getElementById("taketitle"), { childList: true, subtree: true, characterData: true });
+    const clear = CanvasRenderingContext2D.prototype.clearRect;
+    CanvasRenderingContext2D.prototype.clearRect = function (...a) { if (this.canvas.id === "wavec") wave++; return clear.apply(this, a); };
+    setTimeout(() => { mo.disconnect(); CanvasRenderingContext2D.prototype.clearRect = clear; done({ title, wave }); }, 1000);
+  }));
+  check(redraws.title === 0 && redraws.wave === 0, `an unchanged take box is left alone (1 s: ${redraws.title} title changes, ${redraws.wave} redraws)`);
   await page.locator("#playbtn").click();
   s = await until((s) => s.player.state === "playing", "PLAY plays it");
   await until((s) => s.ch[6].m[0] > -20, "the take reaches A1 (meter above -20 dB)");
@@ -364,6 +375,15 @@ async function until(pred, what, ms = 4000) {
   await page.locator("#scenemenu [role=menuitemradio]", { hasText: "Test Scene" }).click();
   await until((s) => s.ch[3].gain === -12, "loading the scene puts the fader back");
   check((await page.locator("#scenename").textContent()) === "Test Scene", "header shows the scene");
+  // Delete asks for a second click within 3 s; after that its label is back
+  await page.locator("#scenebtn").click();
+  const del = page.locator("#scenemenu .mi.danger");
+  await del.click();
+  check((await del.textContent()).includes("Click again"), "Delete asks for a second click");
+  await sleep(3300);
+  check((await del.textContent()).includes("Delete “Test Scene”"), "3 s later Delete says Delete again (one click arms it, not a third)");
+  await page.keyboard.press("Escape");
+  check((await state()).scenes.includes("Test Scene"), "the scene is still there");
 
   // ---- menu ----
   await page.locator("#menubtn").click();
