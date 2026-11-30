@@ -626,13 +626,24 @@ impl Takes {
     }
 
     /// `{"key":…,"n":…,"secs":…,"peaks":[…]}` for take `key`.
-    pub fn wave_json(&self, key: &str, n: usize) -> Result<Arc<String>, String> {
-        let take = self.find(key).ok_or("no such recording")?;
+    /// A take not in the list, or one whose files went since the last scan
+    /// (the list is rescanned every few seconds), is 404, as a script takes
+    /// that for "deleted"; a file that cannot be read is 500.
+    pub fn wave_json(&self, key: &str, n: usize) -> Result<Arc<String>, ApiError> {
+        let gone = || ApiError::new(404, "no such recording");
+        let take = self.find(key).ok_or_else(gone)?;
         let id = (take.key.clone(), take.frames, take.bytes, n);
         if let Some((_, j)) = lock(&self.waves).iter().find(|(k, _)| *k == id) {
             return Ok(j.clone());
         }
-        let peaks = player::overview(&take, n)?;
+        let peaks = player::overview(&take, n).map_err(|e| {
+            if take.tracks.iter().flat_map(|t| &t.parts).any(|(p, _)| !p.exists()) {
+                self.kick();
+                gone()
+            } else {
+                ApiError::new(500, e)
+            }
+        })?;
         let mut o = String::with_capacity(16 + 4 * n);
         o.push_str("{\"key\":");
         jstr(&mut o, &take.key);
@@ -1414,10 +1425,7 @@ fn handle(mut s: TcpStream, hub: &Hub, port: u16) {
             let r = Form::parse(&req.query).map_err(|e| ApiError::new(400, e)).and_then(|q| {
                 let key = q.req("key").map_err(|e| ApiError::new(400, e))?.to_string();
                 let n = q.get("n").map_or(Ok(480), |v| v.parse::<usize>().map_err(|_| ApiError::new(400, "bad n")))?;
-                if hub.takes.find(&key).is_none() {
-                    return Err(ApiError::new(404, "no such recording"));
-                }
-                hub.takes.wave_json(&key, n.clamp(16, 2048)).map_err(|e| ApiError::new(500, e))
+                hub.takes.wave_json(&key, n.clamp(16, 2048))
             });
             match r {
                 Ok(j) => respond(&mut s, 200, "application/json", j.as_bytes(), ""),
@@ -2349,7 +2357,7 @@ mod tests {
         assert!(j.contains(r#""takes":[{"key":"2026-10-21_14-03-05","n":1,"when":"2026-10-21 14:03:05","label":"mix","tracks":["mix"],"secs":0.100,"sr":48000,"fmt":"16-bit","bytes":"#), "{j}");
         let w = h.takes.wave_json("2026-10-21_14-03-05", 4).unwrap();
         assert_eq!(w.as_str(), r#"{"key":"2026-10-21_14-03-05","n":4,"secs":0.100,"peaks":[0,0,50,50]}"#);
-        assert!(h.takes.wave_json("missing", 4).is_err());
+        assert_eq!(h.takes.wave_json("missing", 4).unwrap_err().status, 404);
         // the player can take it from here
         command(&h, "op=take&key=2026-10-21_14-03-05").unwrap();
         let t0 = Instant::now();
@@ -2374,6 +2382,18 @@ mod tests {
         // a bad request is no missing recording
         assert!(get("/api/wave").starts_with("HTTP/1.1 400"), "no key");
         assert!(get("/api/wave?key=2026-10-21_14-03-05&n=abc").starts_with("HTTP/1.1 400"), "bad n");
+        // a second take (one the player never opened), deleted before the
+        // next scan: 404 too (it was 500), as a script takes for deleted
+        std::fs::copy(folder.join("2026-10-21_14-03-05_mix.wav"), &tmp).unwrap();
+        std::fs::rename(&tmp, folder.join("2026-10-21_15-00-00_mix.wav")).unwrap();
+        h.takes.kick();
+        let t0 = Instant::now();
+        while h.takes.find("2026-10-21_15-00-00").is_none() && t0.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        std::fs::remove_file(folder.join("2026-10-21_15-00-00_mix.wav")).unwrap();
+        let r = get("/api/wave?key=2026-10-21_15-00-00&n=16");
+        assert!(r.starts_with("HTTP/1.1 404"), "{r}");
         h.close();
         h.player.shutdown();
         h.takes.shutdown();
