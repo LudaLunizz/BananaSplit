@@ -19,7 +19,7 @@ bananasplit-ui = { path = "../ui" }
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSRunningApplication"] }
 # 0.21 is the newest that builds with Rust 1.85; it uses Tao's objc2 0.6.
-tray-icon = { version = "0.24", default-features = false }
+tray-icon = { version = "0.27", default-features = false }
 
 # Tests only: the updater reads BANANASPLIT_UPDATE_SOURCE and
 # BANANASPLIT_UPDATE_KEY (see core). CI builds the binaries it tests with it;
