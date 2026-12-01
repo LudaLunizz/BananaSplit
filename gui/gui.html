@@ -2635,7 +2635,11 @@ async function loadTakes(rev) {
 }
 function shownTake() {
   if (!last) return null;
-  if (last.player.take) return last.player.take;
+  // the player's take only while it is in the list: one that was deleted
+  // (or left by a changed folder) kept the box on "No recordings yet", with
+  // stepping and the waveform dead, for good
+  const pt = last.player.take;
+  if (pt && takes.some((t) => t.key === pt)) return pt;
   if (browseKey && takes.some((t) => t.key === browseKey)) return browseKey;
   return takes.length ? takes[takes.length - 1].key : null;
 }
@@ -2799,9 +2803,13 @@ function openSceneDlg(name) {
   $("scenedlg").showModal();
   $("scenein").focus();
 }
-$("sceneform").addEventListener("submit", () => {
+$("sceneform").addEventListener("submit", async (e) => {
+  // the dialog closes when the server took the name: a refused one (a
+  // name with a slash) stays, with what was typed, and the reason shown
+  e.preventDefault();
   const name = $("scenein").value.trim();
-  if (name) send({ op: "scene", act: "save", name }, false);
+  if (!name) { $("scenedlg").close(); return; }
+  if ((await send({ op: "scene", act: "save", name }, false)) === true) $("scenedlg").close();
 });
 $("scenecancel").addEventListener("click", () => $("scenedlg").close());
 $("scenein").addEventListener("keydown", (e) => e.stopPropagation());
@@ -3443,14 +3451,15 @@ document.addEventListener("keydown", (e) => {
 });
 
 // ---- updates --------------------------------------------------------------------------
-let updRev = -1, updLoading = false, updDetails = null, restartArmed = 0;
+let updRev = -1, updLoading = false, updDetails = null, restartArmed = 0, updRetryAt = 0;
 const UPD_BUSY = ["checking", "downloading", "installing"];
-async function loadUpdDetails() {
+async function loadUpdDetails(rev) {
   updLoading = true;
   try {
     const r = await fetch("/api/update");
-    if (r.ok) updDetails = await r.json();
-  } catch (e) { /* the next state frame tries again */ }
+    if (r.ok) { updDetails = await r.json(); updRev = rev; }
+    else updRetryAt = performance.now() + 2000;
+  } catch (e) { updRetryAt = performance.now() + 2000; }
   updLoading = false;
   if (last) renderUpdate(last);
 }
@@ -3564,7 +3573,8 @@ function renderUpdate(S) {
   $("m-updkb").classList.toggle("new", fresh || U.phase === "ready");
   $("menudot").hidden = !(fresh || U.phase === "ready");
   if (!$("upddlg").open) return;
-  if (U.rev !== updRev && !updLoading) { updRev = U.rev; loadUpdDetails(); }
+  // (updRev only once the notes are there: a failed fetch is asked again after 2 s)
+  if (U.rev !== updRev && !updLoading && performance.now() >= updRetryAt) loadUpdDetails(U.rev);
   setText($("upd-cur"), U.current);
   const idle = U.phase === "idle";
   const msg = idle ? (U.auto ? "BananaSplit will look for a new version a minute after it starts." : "BananaSplit has not looked for a new version yet.") : U.message;
@@ -4029,6 +4039,9 @@ function layoutEq() {
 // Change band k locally (redraw at once) and tell BananaSplit, one request
 // in flight per band, always ending on the latest values.
 function editBand(k, ch) {
+  // no editor open (a box that loses focus as the dialog closes fires its
+  // change after that): nothing to send, and not to channel -1
+  if (eqCh < 0) return;
   const b = eqBands[k];
   if ("on" in ch) b[0] = ch.on;
   if ("type" in ch) b[1] = ch.type;
@@ -4041,13 +4054,18 @@ function editBand(k, ch) {
   pushBand(k);
 }
 function pushBand(k) {
-  const s = bandSend[k], ch = eqCh, b = eqBands[k];
-  const params = { op: "band", ch, band: k, on: b[0], type: b[1], f: b[2], g: b[3], q: b[4] };
+  const ch = eqCh, b = eqBands[k];
+  sendBand(k, { op: "band", ch, band: k, on: b[0], type: b[1], f: b[2], g: b[3], q: b[4] });
+}
+// The queued values go as they were made: the dialog closed or opened on
+// another strip meanwhile, and the last drag position was dropped.
+function sendBand(k, params) {
+  const s = bandSend[k];
   if (s.sending) { s.queued = params; return; }
   s.sending = true;
   send(params, true).finally(() => {
     s.sending = false;
-    if (s.queued) { const q = s.queued; s.queued = null; if (q.ch === eqCh) pushBand(k); }
+    if (s.queued) { const q = s.queued; s.queued = null; sendBand(k, q); }
   });
 }
 
@@ -4623,7 +4641,9 @@ function midiTargets(S) {
 async function loadMidiPaths() {
   try {
     const r = await fetch("/api/v1/paths", { headers: { "Accept": "application/json" } });
-    if (r.ok) { midiPaths = (await r.json()).paths; midiTargetSig = ""; if (last) renderMidi(last); }
+    // (midiSig too: the rows drawn before the paths came read a relative
+    // binding on a number the page did not know yet as a button)
+    if (r.ok) { midiPaths = (await r.json()).paths; midiTargetSig = ""; midiSig = ""; if (last) renderMidi(last); }
   } catch (e) { /* the state shows why */ }
 }
 function midiBindRow(b) {
