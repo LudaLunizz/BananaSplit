@@ -65,7 +65,7 @@ Strips are numbered 1 to 6; buses go by name, `V1` to `B2` (the old names `A1` t
 
 Paths whose value is text or a choice from a list (a band's type, a stream's name or address, the player's take or state), and numbers that only jump rather than glide (VBAN ports, a stream's strip and buffer, the player's position), cannot be bound to a MIDI control: binding one is refused with "cannot be driven by a MIDI control: set it through the API". A binding drives a value exactly as the window and the API do, through the same commands, with the same click-free ramps.
 
-A fader bound to `gain_db` follows the window's fader scale, which gives more travel around 0 dB: the bottom is −60 dB, a quarter of the way about −28 dB, halfway about −14 dB, 80 % is 0 dB and the top +12 dB. A band's frequency and Q are spread on a log scale; the other numbers are spread evenly over the travel.
+A fader bound to `gain_db` follows the window's fader scale, which gives more travel around 0 dB: the bottom is −60 dB, a quarter of the way about −28 dB, halfway about −14 dB, 80 % is 0 dB and the top +12 dB. A band's frequency and Q are spread on a log scale; the other numbers are spread evenly over the travel. The middle of a 7-bit knob (value 64) is exactly the middle of the range, so a pan knob stops at the centre and a trim at 0 dB.
 
 ### Modes
 

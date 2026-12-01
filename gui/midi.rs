@@ -1081,6 +1081,13 @@ pub fn encode(src: Src, n: f32) -> Vec<[u8; 3]> {
     }
 }
 
+/// A 7-bit controller value as a position (0 to 1): the knob's middle,
+/// 64, is the middle of the range. 64/127 is 0.504: a pan knob could not
+/// stop at the centre (it read +0.01 there), nor a trim at 0 dB.
+fn raw_pos(raw: u8) -> f32 {
+    if raw == 64 { 0.5 } else { f32::from(raw.min(127)) / 127.0 }
+}
+
 /// What a binding does with one input: the action and, for a value, the value
 /// to set (`None`: nothing to do).
 fn resolve(b: &Binding, r: &mut Rt, input: Input, hub: &Hub) -> Option<(Action, Option<f32>)> {
@@ -1116,7 +1123,7 @@ fn resolve(b: &Binding, r: &mut Rt, input: Input, hub: &Hub) -> Option<(Action, 
             t.value_at(n)
         }
         (Mode::Abs, Input::Raw(raw)) => {
-            let n = raw as f32 / 127.0;
+            let n = raw_pos(raw);
             if t.kind() == Kind::Flag {
                 (raw >= 64) as u8 as f32
             } else {
@@ -1572,6 +1579,20 @@ mod tests {
         // after an RPN, CC 6 is an ordinary CC again
         p(&mut d, [0xb2, 101, 0]);
         assert_eq!(p(&mut d, [0xb2, 6, 1])[0], (Src::Cc { ch: 2, cc: 6 }, Input::Raw(1)));
+    }
+
+    #[test]
+    fn the_middle_of_a_7_bit_knob_is_the_middle_of_the_range() {
+        assert_eq!((raw_pos(0), raw_pos(64), raw_pos(127)), (0.0, 0.5, 1.0));
+        assert!(raw_pos(63) < raw_pos(64) && raw_pos(64) < raw_pos(65), "still rising");
+        let pan = Target::parse("/strips/1/pan").unwrap();
+        assert_eq!(pan.value_at(raw_pos(64)), 0.0, "a pan knob stops at the centre");
+        assert_eq!(pan.value_at(raw_pos(0)), -1.0);
+        assert_eq!(pan.value_at(raw_pos(127)), 1.0);
+        let trim = Target::parse("/strips/1/trim_db").unwrap();
+        assert_eq!(trim.value_at(raw_pos(64)), 0.0, "a trim at 0 dB");
+        // feedback of the centre sends the middle again
+        assert_eq!(encode(Src::Cc { ch: 0, cc: 10 }, 0.5), [[0xb0, 10, 64]]);
     }
 
     #[test]
