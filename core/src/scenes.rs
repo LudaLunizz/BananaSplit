@@ -23,6 +23,11 @@ use std::path::{Path, PathBuf};
 /// The longest scene name, in characters.
 pub const MAX_NAME: usize = 40;
 
+/// The most scenes there can be. A program that saves names without end (a
+/// scene needs no token) filled the folder, and every save and every look at
+/// the list (every 5 s, and in the state each page gets) read all the files.
+pub const MAX_SCENES: usize = 200;
+
 /// Why a scene could not be saved, loaded or deleted.
 #[derive(Debug)]
 #[non_exhaustive]
@@ -32,6 +37,8 @@ pub enum SceneError {
     /// A file of that name exists and is not a BananaSplit scene; it is left
     /// alone.
     NotAScene(PathBuf),
+    /// There are [`MAX_SCENES`] scenes already: delete one first.
+    TooMany,
     /// The scene file or its folder could not be read, written or removed.
     Io(IoError),
     /// The scene file is not valid; nothing was changed.
@@ -53,6 +60,7 @@ impl std::fmt::Display for SceneError {
             SceneError::NotAScene(path) => {
                 write!(f, "{} is not a BananaSplit scene; it is left alone", path.display())
             }
+            SceneError::TooMany => write!(f, "there are {MAX_SCENES} scenes already: delete one first"),
             SceneError::Io(e) => e.fmt(f),
             SceneError::Parse { path, source } => write!(f, "{}: {source}", path.display()),
         }
@@ -64,7 +72,7 @@ impl std::error::Error for SceneError {
         match self {
             SceneError::Io(e) => Some(e),
             SceneError::Parse { source, .. } => Some(source),
-            SceneError::Name | SceneError::NotAScene(_) => None,
+            SceneError::Name | SceneError::NotAScene(_) | SceneError::TooMany => None,
         }
     }
 }
@@ -278,6 +286,10 @@ impl SceneStore {
             return Err(SceneError::Name);
         }
         Self::check_ours(&path)?;
+        // a new name only: a scene that is there can always be updated
+        if !path.is_file() && self.list().len() >= MAX_SCENES {
+            return Err(SceneError::TooMany);
+        }
         std::fs::create_dir_all(&self.dir).map_err(|e| IoError::new(&self.dir, e))?;
         Ok(crate::config::write_replacing(&path, &to_ini(sh))?)
     }
@@ -350,6 +362,26 @@ mod tests {
 
     /// A Windows device name is no name for a new scene; a scene of that
     /// name that is there already (made on Linux before) keeps working.
+    #[test]
+    fn there_are_at_most_200_scenes() {
+        let dir = std::env::temp_dir().join(format!("bs-scenes-max-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = SceneStore::new(dir.clone());
+        let sh = Shared::new();
+        store.save("first", &sh).unwrap();
+        for i in 1..MAX_SCENES {
+            std::fs::copy(dir.join("first.ini"), dir.join(format!("scene {i}.ini"))).unwrap();
+        }
+        assert_eq!(store.list().len(), MAX_SCENES);
+        assert!(matches!(store.save("one more", &sh), Err(SceneError::TooMany)));
+        assert!(!dir.join("one more.ini").exists());
+        store.save("first", &sh).unwrap(); // updating one is not adding one
+        store.delete("scene 7").unwrap();
+        store.save("one more", &sh).unwrap(); // room again
+        assert_eq!(store.list().len(), MAX_SCENES);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn device_names_only_for_scenes_that_are_there() {
         let dir = std::env::temp_dir().join(format!("bs-scenes-dev-{}", std::process::id()));
