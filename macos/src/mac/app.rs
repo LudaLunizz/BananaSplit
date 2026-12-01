@@ -144,12 +144,8 @@ fn app_menu() -> Result<(Menu, Submenu), String> {
         version: Some(crate::update::VERSION.into()),
         ..Default::default()
     };
-    let quit = MenuItem::with_id(
-        MENU_QUIT,
-        "Quit BananaSplit",
-        true,
-        Some(Accelerator::new(Some(Modifiers::SUPER), Code::KeyQ)),
-    );
+    let quit =
+        MenuItem::with_id(MENU_QUIT, "Quit BananaSplit", true, Some(Accelerator::new(Modifiers::META, Code::KeyQ)));
     let app = Submenu::with_items(
         "BananaSplit",
         true,
@@ -247,10 +243,10 @@ impl Host for MacHost {
         *self.wake.lock().unwrap_or_else(|e| e.into_inner()) = Some(wake.clone());
         // Menus and the icon tell the window (it wakes up for them).
         let (tx, w) = (self.tx_menu.clone(), wake);
-        MenuEvent::set_event_handler(Some(move |e: MenuEvent| {
+        MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |e: MenuEvent| {
             let _ = tx.send(ToUi::Menu(e.id.0));
             w.wake();
-        }));
+        })));
         // The icon's own clicks are not used (its menu opens on a click), so
         // they are dropped instead of piling up.
         TrayIconEvent::set_event_handler(Some(|_| {}));
