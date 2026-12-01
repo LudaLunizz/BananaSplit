@@ -20,6 +20,13 @@ updates:
       interval: monthly
     open-pull-requests-limit: 5
 
+  # the native window of the Windows and macOS apps: egui, wgpu, winit
+  - package-ecosystem: cargo
+    directory: /ui
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 5
+
   # core and linux have no outside dependencies today; these entries keep
   # their lockfiles watched if that ever changes (issue #115).
   - package-ecosystem: cargo
