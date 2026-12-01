@@ -231,12 +231,27 @@ fn exec_path(p: &Path) -> Result<&str, String> {
 }
 
 pub fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
+    write_atomic_mode(path, data, None)
+}
+
+/// [`write_atomic`] with the file's permissions set (`Some(0o755)` for a
+/// program) before it takes the place of the old one: there is no moment
+/// when the file that menu and autostart start is not executable.
+pub fn write_atomic_mode(path: &Path, data: &[u8], mode: Option<u32>) -> Result<(), String> {
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
     }
     let tmp = path.with_extension("bananasplit-tmp");
     let r = std::fs::write(&tmp, data)
         .map_err(|e| format!("{}: {e}", tmp.display()))
+        .and_then(|()| match mode {
+            Some(m) => {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(m))
+                    .map_err(|e| format!("{}: {e}", tmp.display()))
+            }
+            None => Ok(()),
+        })
         .and_then(|()| std::fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display())));
     if r.is_err() {
         let _ = std::fs::remove_file(&tmp); // no half-written file left next to the target
@@ -358,10 +373,7 @@ pub fn install() -> Result<String, String> {
         let same = std::fs::canonicalize(&prog).ok() == std::fs::canonicalize(&bin).ok();
         if !same {
             let bytes = std::fs::read(&prog).map_err(|e| format!("{}: {e}", prog.display()))?;
-            write_atomic(&bin, &bytes)?;
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755))
-                .map_err(|e| format!("{}: {e}", bin.display()))?;
+            write_atomic_mode(&bin, &bytes, Some(0o755))?;
         }
         bin
     };
@@ -468,6 +480,28 @@ mod tests {
         std::fs::create_dir_all(&target).unwrap(); // a folder where the file should go
         assert!(write_atomic(&target, b"data").is_err());
         assert!(!dir.join("x.bananasplit-tmp").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A program written with its mode arrives executable in one step,
+    /// replacing the old file whole (no temporary file left).
+    #[test]
+    fn a_program_is_written_executable_in_one_step() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("bs-atomic-mode-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let bin = dir.join("bananasplit");
+        std::fs::write(&bin, b"old").unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o644)).unwrap();
+        write_atomic_mode(&bin, b"new program", Some(0o755)).unwrap();
+        assert_eq!(std::fs::read(&bin).unwrap(), b"new program");
+        assert_eq!(std::fs::metadata(&bin).unwrap().permissions().mode() & 0o777, 0o755);
+        assert!(!dir.join("bananasplit.bananasplit-tmp").exists());
+        // without a mode the file gets the usual one, not executable
+        let note = dir.join("note.txt");
+        write_atomic(&note, b"x").unwrap();
+        assert_eq!(std::fs::metadata(&note).unwrap().permissions().mode() & 0o111, 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
