@@ -947,7 +947,17 @@ impl Midi {
             i.last = describe(m);
             let decoded = i.dec.decode(m);
             if i.learn.on {
-                i.learn.feed(m, &decoded, now);
+                // not the mixer's own feedback coming back (a port that echoes:
+                // Midi Through, a loopback, local echo): it was taken for the
+                // control the person moved
+                let got = unpack(m);
+                let same = |x: &[u8; 3]| x[..msg_len(x[0])] == got[..msg_len(got[0])];
+                let echo = i.rt.iter().any(|r| {
+                    r.sent.as_ref().is_some_and(|(t, ms)| now.duration_since(*t) < ECHO_BACK && ms.iter().any(same))
+                });
+                if !echo {
+                    i.learn.feed(m, &decoded, now);
+                }
                 return;
             }
             let Inner { bindings, rt, .. } = &mut *i;
@@ -1436,6 +1446,39 @@ mod tests {
         assert_eq!(again.bindings().len(), 1);
         assert!(again.unbind(src).unwrap());
         assert!(again.bindings().is_empty());
+    }
+
+    /// While learning, what the mixer sent a moment ago and an echoing port
+    /// brings back is not "the control that was moved".
+    #[test]
+    fn learning_does_not_catch_the_mixers_own_echo() {
+        let h = crate::gui::tests::hub();
+        let dir = std::env::temp_dir().join(format!("bs-midi-learn-echo-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let midi = Midi::load(dir.join("midi.json"));
+        let t = super::super::v1::Target::parse("/strips/2/mute").unwrap();
+        let src = Src::Note { ch: 0, note: 9 };
+        midi.bind(Binding::new(src, Action::Value(t), Some(Mode::Toggle), None, Some(true)).unwrap()).unwrap();
+        let now = Instant::now();
+        h.shared.strips[1].mute.store(true, Relaxed); // the echo is a Note On, a press
+        let mut sent: Vec<[u8; 3]> = Vec::new();
+        midi.feedback(&h, now, |m| {
+            let mut b = [0u8; 3];
+            b[..m.len()].copy_from_slice(m);
+            sent.push(b);
+            Ok(())
+        })
+        .unwrap();
+        assert!(!sent.is_empty() && sent[0][0] == 0x90 && sent[0][2] > 0, "{sent:?}");
+        midi.learn(true);
+        // the port gives our message back within the echo window
+        midi.handle(&h, pack(&sent[0]), now + Duration::from_millis(20));
+        let caught = |m: &Midi| lockm(&m.inner).learn.caught();
+        assert_eq!(caught(&midi), None, "the echo is not a control");
+        // a real control moved is caught
+        midi.handle(&h, pack(&[0xb0, 21, 64]), now + Duration::from_millis(40));
+        assert!(matches!(caught(&midi), Some((Src::Cc { cc: 21, .. }, _))));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Feedback is sent without the lock held: a send that blocks (a full
