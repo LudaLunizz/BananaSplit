@@ -136,6 +136,20 @@ fn parse_args_from(args: impl Iterator<Item = std::ffi::OsString>) -> Result<Arg
     Ok(a)
 }
 
+/// Ask `probe` up to `tries` times, `pause` apart, for the GUI port of a
+/// BananaSplit that is still starting.
+fn wait_for_running(mut probe: impl FnMut() -> Option<u16>, tries: u32, pause: Duration) -> Option<u16> {
+    for i in 0..tries {
+        if let Some(p) = probe() {
+            return Some(p);
+        }
+        if i + 1 < tries {
+            std::thread::sleep(pause);
+        }
+    }
+    None
+}
+
 fn channel_names(cfg: &Config) -> Vec<String> {
     cfg.strips.iter().map(|s| s.name.clone()).chain(cfg.buses.iter().map(|b| b.name.clone())).collect()
 }
@@ -776,6 +790,33 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
+    // One mixer per client name: a second start while the first is still
+    // coming up (its port is noted only after the audio is open) would start
+    // a second audio engine on the same devices. Wait for the first one's
+    // window and bring it up instead.
+    if !args.headless && !win::single::claim(&cfg.client_name) {
+        let probe = || gui::find_running(&cfg.client_name, args.explicit_port.then_some(args.port));
+        if let Some(port) = wait_for_running(probe, 40, Duration::from_millis(250)) {
+            let url = gui::url(port);
+            if args.no_open {
+                eprintln!("bananasplit: already running at {url}");
+                return ExitCode::SUCCESS;
+            }
+            sys::allow_foreground();
+            if !gui::request_show(port, "")
+                && !gui_platform::open_window(&gui::running_page_url(&cfg.client_name, port))
+            {
+                return fail(
+                    &format!("BananaSplit is already running at {url}, but its window could not be opened"),
+                    false,
+                );
+            }
+            return ExitCode::SUCCESS;
+        }
+        // (it never came up: it failed, or it is not a mixer of this name:
+        // go on rather than leave nothing running)
+    }
+
     // What an update left next to the program (the old one, now unused).
     update::clean_leftovers();
     let shared = Shared::new();
@@ -851,6 +892,21 @@ mod tests {
 
     fn parse(args: &[&str]) -> Result<Args, String> {
         parse_args_from(args.iter().map(OsString::from))
+    }
+
+    #[test]
+    fn a_second_start_waits_for_the_first_one_to_come_up() {
+        let mut calls = 0;
+        let found = wait_for_running(
+            || {
+                calls += 1;
+                (calls == 3).then_some(8790)
+            },
+            10,
+            Duration::from_millis(1),
+        );
+        assert_eq!((found, calls), (Some(8790), 3));
+        assert_eq!(wait_for_running(|| None, 3, Duration::from_millis(1)), None);
     }
 
     #[test]

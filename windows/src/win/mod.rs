@@ -17,6 +17,7 @@ pub mod endsession;
 pub mod ffi;
 pub mod midi;
 pub mod route;
+pub mod single;
 pub mod wasapi;
 
 use bananasplit::config::Config;
