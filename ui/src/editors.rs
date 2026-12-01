@@ -207,6 +207,7 @@ impl Mixer {
             }
             if ui.button("Reset bands").on_hover_text("All bands back to flat").clicked() {
                 sink.act(&[("op", "eqreset"), ("ch", &chs)]); // a key of its own per channel
+                self.drop_holds(&format!("band{ch}/")); // the sliders show the reset at once
             }
             if ui.button("Close").clicked() {
                 close = true;
@@ -407,6 +408,11 @@ impl Mixer {
                 .clicked()
             {
                 sink.act(&[("op", "dynreset"), ("ch", &chs)]); // a key of its own per channel
+                // the sliders and every switch of the section (hum{ch} as a
+                // key, not hum1x: a strip is one digit)
+                for k in ["dyn{}/", "hum{}", "dn{}", "gate{}", "comp{}", "duck{}", "cg{}"] {
+                    self.drop_holds(&k.replace("{}", &ch.to_string()));
+                }
             }
             if ui.button("Close").clicked() {
                 close = true;
