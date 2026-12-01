@@ -152,10 +152,56 @@ impl CableSet {
     }
 }
 
+/// How long a pactl call may take before it is given up on. It answers in
+/// milliseconds; a sound server that accepts the connection and never replies
+/// (stopped, deadlocked) used to hold startup, the main loop and the quit.
+const PACTL_LIMIT: Duration = Duration::from_secs(8);
+
+/// `cmd`'s output, or a `TimedOut` error (the command is killed) when it has
+/// not finished within `limit`. The output is read while it waits, so a
+/// command with more output than a pipe holds does not block itself.
+pub fn output_within(cmd: &mut Command, limit: Duration) -> std::io::Result<std::process::Output> {
+    use std::io::Read;
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    fn drain(r: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<Vec<u8>> {
+        std::thread::spawn(move || {
+            let mut v = Vec::new();
+            if let Some(mut r) = r {
+                let _ = r.read_to_end(&mut v);
+            }
+            v
+        })
+    }
+    let (out, err) = (drain(child.stdout.take()), drain(child.stderr.take()));
+    let t0 = Instant::now();
+    let status = loop {
+        if let Some(s) = child.try_wait()? {
+            break s;
+        }
+        if t0.elapsed() >= limit {
+            let _ = child.kill();
+            let _ = child.wait();
+            // (the readers are not waited for: a child of the killed command
+            // can hold the pipes open; they end when the pipes close)
+            drop((out, err));
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                format!("no answer within {} s", limit.as_secs_f32()),
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    Ok(std::process::Output { status, stdout: out.join().unwrap_or_default(), stderr: err.join().unwrap_or_default() })
+}
+
 /// Run pactl (C locale, so its output can be parsed).
 pub fn pactl(args: &[&str]) -> Result<String, String> {
-    let out = Command::new("pactl").args(args).env("LC_ALL", "C").stdin(Stdio::null()).output().map_err(|e| {
-        format!("cannot run pactl ({e}); install pulseaudio-utils (Fedora, Debian, Ubuntu) or libpulse (Arch)")
+    let out = output_within(Command::new("pactl").args(args).env("LC_ALL", "C"), PACTL_LIMIT).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::TimedOut {
+            format!("pactl {}: the sound server does not answer ({e})", args.join(" "))
+        } else {
+            format!("cannot run pactl ({e}); install pulseaudio-utils (Fedora, Debian, Ubuntu) or libpulse (Arch)")
+        }
     })?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
@@ -638,6 +684,26 @@ impl Drop for Cables {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_command_that_does_not_answer_is_given_up_on() {
+        let t0 = Instant::now();
+        let e = output_within(Command::new("sh").args(["-c", "sleep 5"]), Duration::from_millis(100)).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::TimedOut);
+        assert!(t0.elapsed() < Duration::from_secs(2), "not the 5 s it sleeps: {:?}", t0.elapsed());
+        // one that answers, with more output than a pipe holds (pactl list can)
+        let o = output_within(
+            Command::new("sh").args(["-c", "head -c 300000 /dev/zero; echo err >&2"]),
+            Duration::from_secs(10),
+        )
+        .unwrap();
+        assert!(o.status.success());
+        assert_eq!((o.stdout.len(), o.stderr.as_slice()), (300_000, &b"err\n"[..]));
+        // and the exit status comes through
+        assert!(
+            !output_within(Command::new("sh").args(["-c", "exit 3"]), Duration::from_secs(5)).unwrap().status.success()
+        );
+    }
 
     #[test]
     fn names_are_stable_and_safe() {
