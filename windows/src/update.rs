@@ -869,6 +869,11 @@ fn stale(windows: bool, exe: &str, f: &str, me: u32, alive: &dyn Fn(&str) -> boo
         !p.is_empty() && p.len() <= 10 && p.bytes().all(|b| b.is_ascii_digit()) && p != me.to_string() && !alive(p)
     };
     if windows {
+        // Windows file names are case-insensitive: the program may be started
+        // as BananaSplit.exe one day and bananasplit.exe the next (a shortcut,
+        // the Run entry), and the .old it left under the first spelling was
+        // never removed under the second
+        let (f, exe) = (f.to_lowercase(), exe.to_lowercase());
         f == format!("{exe}.old")
             || f.strip_prefix(&format!("{exe}.old-"))
                 .is_some_and(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
@@ -1791,6 +1796,11 @@ mod tests {
         let live = |p: &str| p == "77";
         // Windows
         assert!(stale(true, "bananasplit.exe", "bananasplit.exe.old", 5, &dead));
+        // the same file under another spelling of the name (Windows does not tell them apart)
+        assert!(stale(true, "bananasplit.exe", "BananaSplit.exe.old", 5, &dead));
+        assert!(stale(true, "BananaSplit.exe", "bananasplit.exe.OLD-123", 5, &dead));
+        assert!(stale(true, "bananasplit.exe", "BananaSplit.Update-123.EXE", 5, &dead));
+        assert!(!stale(true, "bananasplit.exe", "other.exe.old", 5, &dead), "another program's");
         // the old program is put next to it in the very same folder, also one
         // whose name is not valid Unicode
         #[cfg(windows)]
