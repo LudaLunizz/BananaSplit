@@ -260,11 +260,11 @@ pwsh tests/launch/smoke.ps1 -Exe target\release\bananasplit.exe
                                     # starts the app on the desktop: window, second start, close, quit
 ```
 
-All of these run in CI on every push and pull request.
+All of these run in CI on every push and pull request, except `build-flatpak.sh`, which runs only when a release is built (a broken Flatpak manifest or metainfo shows up then).
 
 ## Releasing
 
-1. Bump `version` in `linux/Cargo.toml`, `windows/Cargo.toml` and `macos/Cargo.toml` (`core/` is never published and keeps its own version).
+1. Bump `version` in `linux/Cargo.toml`, `windows/Cargo.toml` and `macos/Cargo.toml` (`core/` is never published and keeps its own version) and in their `Cargo.lock` files (every build is `--locked`), add the release to `linux/packaging/flatpak/io.github.LudaLunizz.BananaSplit.metainfo.xml` (`build-flatpak.sh` fails without it), write the "What's new" section in `linux/README.md`, and turn `## [Unreleased]` in `CHANGELOG.md` into `## [<version>] - <date>` (the release workflow fails without that section).
 2. Tag the commit with the same version and push the tag:
 
    ```sh
@@ -280,7 +280,7 @@ All of these run in CI on every push and pull request.
 
 4. Write the release's notes on GitHub, then untick pre-release.
 
-The workflow builds the Linux packages, the Windows executable and the macOS app and writes `SHA256SUMS.txt`, but doesn't publish them. `sign-release.sh --release` does, with your own GitHub login (`gh`), so the release is made by your account:
+The workflow builds the Linux packages, the Flatpak, the Windows executable and the macOS app and writes `SHA256SUMS.txt`, but doesn't publish them. `sign-release.sh --release` does, with your own GitHub login (`gh`), so the release is made by your account:
 
 - It takes the files that the workflow left for the tag, but only from a successful run of `release.yml` in this repository.
 - It checks the files against `SHA256SUMS.txt` and that the key is one of the two in `core/src/release.rs` (`SIGNING_KEY`, or the backup `BACKUP_SIGNING_KEY`).
