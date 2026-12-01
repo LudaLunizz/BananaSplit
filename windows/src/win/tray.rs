@@ -144,10 +144,19 @@ fn copy_wide(dst: &mut [u16], s: &str) {
     dst[w.len()] = 0;
 }
 
+/// Put the icon in the notification area with `call(message)`. Windows can
+/// answer NIM_ADD with a failure after a timeout (Explorer busy at login)
+/// while it did add the icon; every retry of NIM_ADD then fails as "already
+/// there". A NIM_MODIFY that works says the icon is there: that is the
+/// recovery Microsoft documents.
+fn add_or_recover(mut call: impl FnMut(u32) -> bool) -> bool {
+    call(NIM_ADD) || call(NIM_MODIFY)
+}
+
 /// Add the icon; if the notification area does not take it (yet), keep
 /// retrying on a timer.
 fn try_add(st: &mut State) {
-    st.shown = notify(st, NIM_ADD);
+    st.shown = add_or_recover(|m| notify(st, m));
     // SAFETY: our own window; the timer is (re)set or killed on its thread.
     unsafe {
         if st.shown {
@@ -363,6 +372,26 @@ mod tests {
         assert_eq!(std::mem::size_of::<NotifyIconData>(), 976);
         #[cfg(target_pointer_width = "64")]
         assert_eq!(std::mem::size_of::<WndClassExW>(), 80);
+    }
+
+    #[test]
+    fn an_icon_that_was_added_after_a_timeout_counts_as_shown() {
+        let mut sent = Vec::new();
+        // NIM_ADD said no (a timeout), but the icon is there: MODIFY works
+        let shown = add_or_recover(|m| {
+            sent.push(m);
+            m == NIM_MODIFY
+        });
+        assert!(shown && sent == [NIM_ADD, NIM_MODIFY]);
+        // nothing there and nothing takes it: not shown, the timer goes on
+        assert!(!add_or_recover(|_| false));
+        // added at once: no second call
+        let mut n = 0;
+        assert!(add_or_recover(|_| {
+            n += 1;
+            true
+        }));
+        assert_eq!(n, 1);
     }
 
     #[test]
