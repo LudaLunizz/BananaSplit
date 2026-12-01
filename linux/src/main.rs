@@ -331,6 +331,7 @@ fn quit_client(path: &Path, default: &Path) -> Result<String, String> {
 }
 
 fn run(args: Args) -> Result<(), String> {
+    desktop::remember_config(&args.config, &Config::default_path());
     match args.mode {
         Mode::ListPorts => return list_ports(&args.config),
         Mode::Cleanup => return cleanup(&args.config),

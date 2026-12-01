@@ -182,23 +182,61 @@ pub fn menu_entry(exec: &str) -> String {
     )
 }
 
-pub fn autostart_entry(exec: &str) -> String {
-    autostart_text(&try_exec(exec), &exec_quote(exec), APP_ID)
+/// The config file this run was started with (`--config`), when it is not the
+/// default one: what the autostart entry must pass on, else the next login
+/// starts the default mixer instead of this one.
+static CONFIG: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Note the `--config` of this run (once).
+pub fn remember_config(path: &Path, default: &Path) {
+    if path != default {
+        let _ = CONFIG.set(path.to_path_buf());
+    }
+}
+
+/// ` --config <path>` for an Exec line, or nothing for the default config.
+fn config_arg(config: Option<&Path>) -> Result<String, String> {
+    let Some(p) = config else { return Ok(String::new()) };
+    let s = p.to_str().ok_or("the --config path is not valid UTF-8, which an autostart entry cannot hold")?;
+    Ok(format!(" --config {}", exec_quote(s)))
+}
+
+/// [`autostart_entry`] for a mixer started with `--config config`.
+pub fn autostart_entry_with(exec: &str, config: Option<&Path>) -> String {
+    // (a path that cannot be written is refused by `set_autostart` before)
+    autostart_text(&try_exec(exec), &exec_quote(exec), APP_ID, &config_arg(config).unwrap_or_default())
+}
+
+/// The ` --config <path>` an existing autostart entry ends its Exec line with
+/// (nothing when it has none): `--install` rewrites the entry for the new
+/// program path and must not drop it.
+fn config_of_entry(entry: &str) -> String {
+    entry
+        .lines()
+        .find_map(|l| l.strip_prefix("Exec=")?.split_once(" --gui --hidden").map(|(_, rest)| rest.to_string()))
+        .filter(|rest| rest.starts_with(" --config "))
+        .unwrap_or_default()
+}
+
+/// [`autostart_entry`] for the program at `exec`, keeping the config the
+/// `old` entry passed on.
+fn autostart_entry_keeping(exec: &str, old: &str) -> String {
+    autostart_text(&try_exec(exec), &exec_quote(exec), APP_ID, &config_of_entry(old))
 }
 
 /// The autostart entry of the Flatpak `id`.
 pub fn flatpak_autostart_entry(id: &str) -> String {
-    autostart_text("", &format!("flatpak run --command={APP_ID} {id}"), id)
+    autostart_text("", &format!("flatpak run --command={APP_ID} {id}"), id, "")
 }
 
-fn autostart_text(try_exec: &str, exec: &str, icon: &str) -> String {
+fn autostart_text(try_exec: &str, exec: &str, icon: &str, config: &str) -> String {
     format!(
         "[Desktop Entry]\n\
          Type=Application\n\
          Name=BananaSplit\n\
          Comment=Start the BananaSplit mixer in the tray\n\
          {try_exec}\
-         Exec={exec} --gui --hidden\n\
+         Exec={exec} --gui --hidden{config}\n\
          Icon={icon}\n\
          Terminal=false\n\
          X-GNOME-Autostart-enabled=true\n\
@@ -298,9 +336,14 @@ pub fn set_autostart(on: bool) -> Result<String, String> {
         // this one may run from a download folder that goes away.
         let entry = match flatpak_id() {
             Some(id) => flatpak_autostart_entry(&id),
-            None => autostart_entry(exec_path(
-                &installed_program().or_else(program_path).ok_or("cannot find this program's path")?,
-            )?),
+            None => {
+                let config = CONFIG.get().map(PathBuf::as_path);
+                config_arg(config)?; // refuses a path an entry cannot hold
+                autostart_entry_with(
+                    exec_path(&installed_program().or_else(program_path).ok_or("cannot find this program's path")?)?,
+                    config,
+                )
+            }
         };
         write_atomic(&path, entry.as_bytes())?;
         Ok("BananaSplit starts in the tray when you log in".into())
@@ -383,7 +426,8 @@ pub fn install() -> Result<String, String> {
     let exec = exec_path(&target)?;
     write_atomic(&menu, menu_entry(exec).as_bytes())?;
     if let Some(a) = autostart_path().filter(|a| ours(a, AUTOSTART_MARK)) {
-        write_atomic(&a, autostart_entry(exec).as_bytes())?;
+        let old = std::fs::read_to_string(&a).unwrap_or_default();
+        write_atomic(&a, autostart_entry_keeping(exec, &old).as_bytes())?;
     }
     refresh_caches(&data);
     Ok(format!("BananaSplit is in the app menu ({}), program {}", menu.display(), target.display()))
@@ -505,6 +549,45 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The autostart entry of a mixer started with --config starts that
+    /// mixer at the next login, not the default one.
+    #[test]
+    fn autostart_passes_the_config_on() {
+        let plain = autostart_entry_with("/usr/bin/bananasplit", None);
+        assert!(plain.contains("\nExec=/usr/bin/bananasplit --gui --hidden\n"), "{plain}");
+        let e = autostart_entry_with("/usr/bin/bananasplit", Some(Path::new("/home/me/my studio.ini")));
+        assert!(e.contains("\nExec=/usr/bin/bananasplit --gui --hidden --config \"/home/me/my studio.ini\"\n"), "{e}");
+        let e = autostart_entry_with("/usr/bin/bananasplit", Some(Path::new("/home/me/studio.ini")));
+        assert!(e.contains("--gui --hidden --config /home/me/studio.ini\n"), "{e}");
+        assert!(config_arg(Some(Path::new("/home/me/studio.ini"))).is_ok());
+        use std::os::unix::ffi::OsStrExt;
+        let odd = Path::new(std::ffi::OsStr::from_bytes(b"/home/me/\xff.ini"));
+        assert!(config_arg(Some(odd)).is_err(), "a path that is not text is refused");
+        // and the entry parses back to the same config
+        let line = e.lines().find(|l| l.starts_with("Exec=")).unwrap();
+        let args: Vec<String> = line["Exec=".len()..].split(' ').map(str::to_string).collect();
+        assert_eq!(args[args.len() - 2..], ["--config", "/home/me/studio.ini"]);
+    }
+
+    /// `--install` rewrites an autostart entry for the new program path and
+    /// keeps the --config it had.
+    #[test]
+    fn a_reinstall_keeps_the_autostart_config() {
+        let old = autostart_entry_with("/home/me/Downloads/bananasplit", Some(Path::new("/home/me/my studio.ini")));
+        let new = autostart_entry_keeping("/home/me/.local/bin/bananasplit", &old);
+        assert!(
+            new.contains("\nExec=/home/me/.local/bin/bananasplit --gui --hidden --config \"/home/me/my studio.ini\"\n"),
+            "{new}"
+        );
+        let plain = autostart_entry_with("/home/me/Downloads/bananasplit", None);
+        assert_eq!(autostart_entry_keeping("/home/me/Downloads/bananasplit", &plain), plain, "none stays none");
+        assert_eq!(
+            autostart_entry_keeping("/x/bananasplit", ""),
+            autostart_entry_with("/x/bananasplit", None),
+            "no old entry"
+        );
+    }
+
     #[test]
     fn exec_lines_are_quoted() {
         assert_eq!(exec_quote("/usr/bin/bananasplit"), "/usr/bin/bananasplit");
@@ -516,11 +599,14 @@ mod tests {
         assert!(e.contains("\nExec=/home/me/.local/bin/bananasplit --gui\n"));
         assert!(e.contains("\nExec=/home/me/.local/bin/bananasplit --quit\n"));
         assert!(e.starts_with("[Desktop Entry]\nType=Application\nName=BananaSplit\n"));
-        assert!(autostart_entry("/opt/b s/bananasplit").contains("Exec=\"/opt/b s/bananasplit\" --gui --hidden\n"));
+        assert!(
+            autostart_entry_with("/opt/b s/bananasplit", None)
+                .contains("Exec=\"/opt/b s/bananasplit\" --gui --hidden\n")
+        );
         assert!(e.lines().all(|l| !l.starts_with(' ')), "no indentation leaks into the file");
         // TryExec: the entry disappears with the program
         assert!(e.contains("\nComment=Mix, route and record audio: 6 strips, 5 buses, EQ, VBAN and a recorder\nTryExec=/home/me/.local/bin/bananasplit\nExec="));
-        assert!(autostart_entry("/opt/b s/bananasplit").contains("\nTryExec=/opt/b s/bananasplit\nExec="));
+        assert!(autostart_entry_with("/opt/b s/bananasplit", None).contains("\nTryExec=/opt/b s/bananasplit\nExec="));
         assert!(!menu_entry("bananasplit").contains("TryExec"));
         assert!(!menu_entry("/a\nb").contains("TryExec"));
         assert!(menu_entry("/x\\y").contains("\nTryExec=/x\\\\y\n"));
