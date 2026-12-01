@@ -225,8 +225,9 @@ fn autostart_entry_keeping(exec: &str, old: &str) -> String {
 }
 
 /// The autostart entry of the Flatpak `id`.
-pub fn flatpak_autostart_entry(id: &str) -> String {
-    autostart_text("", &format!("flatpak run --command={APP_ID} {id}"), id, "")
+pub fn flatpak_autostart_entry(id: &str, config: Option<&Path>) -> String {
+    // (the path as the sandbox sees it, which is where it runs again)
+    autostart_text("", &format!("flatpak run --command={APP_ID} {id}"), id, &config_arg(config).unwrap_or_default())
 }
 
 fn autostart_text(try_exec: &str, exec: &str, icon: &str, config: &str) -> String {
@@ -335,7 +336,11 @@ pub fn set_autostart(on: bool) -> Result<String, String> {
         // The copy the app menu starts, if BananaSplit was added to it:
         // this one may run from a download folder that goes away.
         let entry = match flatpak_id() {
-            Some(id) => flatpak_autostart_entry(&id),
+            Some(id) => {
+                let config = CONFIG.get().map(PathBuf::as_path);
+                config_arg(config)?;
+                flatpak_autostart_entry(&id, config)
+            }
             None => {
                 let config = CONFIG.get().map(PathBuf::as_path);
                 config_arg(config)?; // refuses a path an entry cannot hold
@@ -614,10 +619,13 @@ mod tests {
 
     #[test]
     fn flatpak_autostart() {
-        let e = flatpak_autostart_entry("io.github.LudaLunizz.BananaSplit");
+        let e = flatpak_autostart_entry("io.github.LudaLunizz.BananaSplit", None);
         assert!(e.contains("\nComment=Start the BananaSplit mixer in the tray\nExec=flatpak run --command=bananasplit io.github.LudaLunizz.BananaSplit --gui --hidden\n"));
         assert!(e.contains("\nIcon=io.github.LudaLunizz.BananaSplit\n"));
         assert!(!e.contains("TryExec"), "the program is inside the Flatpak");
+        // a Flatpak started with --config starts that mixer at the next login too
+        let c = flatpak_autostart_entry("io.github.LudaLunizz.BananaSplit", Some(Path::new("/home/me/studio.ini")));
+        assert!(c.contains("io.github.LudaLunizz.BananaSplit --gui --hidden --config /home/me/studio.ini\n"), "{c}");
         assert!(e.lines().any(|l| l == AUTOSTART_MARK));
         assert!(valid_flatpak_id("io.github.LudaLunizz.BananaSplit"));
         for bad in ["", "bananasplit", "io.x y", "io.x;rm", "io.x\n"] {
