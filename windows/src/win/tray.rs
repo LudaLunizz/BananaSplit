@@ -144,6 +144,20 @@ fn copy_wide(dst: &mut [u16], s: &str) {
     dst[w.len()] = 0;
 }
 
+/// Look at `cell` unless it is borrowed already. `Shell_NotifyIconW` is a
+/// cross-process send to Explorer, and while it waits, messages sent to this
+/// window (a broadcast such as WM_SETTINGCHANGE, TaskbarCreated) are
+/// dispatched into the window procedure: a plain `borrow()` there panicked,
+/// and a panic in a window procedure aborts the window's process.
+fn peek<T, R>(cell: &std::cell::RefCell<T>, f: impl FnOnce(&T) -> R) -> Option<R> {
+    cell.try_borrow().ok().map(|b| f(&b))
+}
+
+/// [`peek`] for a change.
+fn poke<T, R>(cell: &std::cell::RefCell<T>, f: impl FnOnce(&mut T) -> R) -> Option<R> {
+    cell.try_borrow_mut().ok().map(|mut b| f(&mut b))
+}
+
 /// Put the icon in the notification area with `call(message)`. Windows can
 /// answer NIM_ADD with a failure after a timeout (Explorer busy at login)
 /// while it did add the icon; every retry of NIM_ADD then fails as "already
@@ -226,7 +240,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, w: usize, l: isize) -> i
             match (l as usize & 0xFFFF) as u32 {
                 WM_LBUTTONUP => Some(TrayAction::Toggle),
                 WM_RBUTTONUP | WM_CONTEXTMENU => {
-                    let recording = STATE.with(|s| s.borrow().as_ref().is_some_and(|s| s.recording));
+                    let recording =
+                        STATE.with(|s| peek(s, |s| s.as_ref().is_some_and(|s| s.recording))).unwrap_or(false);
                     menu(hwnd, recording)
                 }
                 _ => None,
@@ -235,22 +250,29 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, w: usize, l: isize) -> i
         if let Some(a) = action {
             // The handler may send events but never re-enters this module.
             STATE.with(|s| {
-                if let Some(st) = s.borrow().as_ref() {
-                    (st.on_action)(a);
-                }
+                peek(s, |st| {
+                    if let Some(st) = st {
+                        (st.on_action)(a);
+                    }
+                })
             });
         }
         return 0;
     }
-    let readd =
-        STATE.with(|s| s.borrow().as_ref().is_some_and(|st| st.taskbar_created != 0 && msg == st.taskbar_created));
+    let readd = STATE
+        .with(|s| peek(s, |st| st.as_ref().is_some_and(|st| st.taskbar_created != 0 && msg == st.taskbar_created)))
+        .unwrap_or(false);
     if readd || (msg == WM_TIMER && w == RETRY_TIMER) {
         // The taskbar is (back) there: Explorer started late, or restarted
         // and lost the icon. Or the retry timer: try again.
+        // (not while a call of ours into Explorer is under way: this message
+        // was dispatched from inside it, and the retry timer comes again)
         STATE.with(|s| {
-            if let Some(st) = s.borrow_mut().as_mut() {
-                try_add(st);
-            }
+            poke(s, |st| {
+                if let Some(st) = st {
+                    try_add(st);
+                }
+            })
         });
         return 0;
     }
@@ -372,6 +394,24 @@ mod tests {
         assert_eq!(std::mem::size_of::<NotifyIconData>(), 976);
         #[cfg(target_pointer_width = "64")]
         assert_eq!(std::mem::size_of::<WndClassExW>(), 80);
+    }
+
+    #[test]
+    fn a_message_that_arrives_while_the_state_is_borrowed_is_skipped() {
+        let cell = std::cell::RefCell::new(5);
+        assert_eq!(peek(&cell, |v| *v + 1), Some(6));
+        assert_eq!(poke(&cell, |v| std::mem::replace(v, 9)), Some(5));
+        {
+            let _inside_a_notify_call = cell.borrow_mut();
+            assert_eq!(peek(&cell, |v| *v), None, "no panic, nothing done");
+            assert_eq!(poke(&cell, |v| *v), None);
+        }
+        assert_eq!(peek(&cell, |v| *v), Some(9));
+        {
+            let _reading = cell.borrow();
+            assert_eq!(peek(&cell, |v| *v), Some(9), "reading twice is fine");
+            assert_eq!(poke(&cell, |v| *v), None);
+        }
     }
 
     #[test]
