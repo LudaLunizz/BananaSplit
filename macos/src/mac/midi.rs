@@ -194,6 +194,11 @@ fn endpoints(input: bool) -> Vec<(String, MIDIEndpointRef)> {
     names.into_iter().zip(refs).collect()
 }
 
+/// Is the endpoint a port is open on (if one is) still among `listed`?
+fn still_listed(listed: &[MIDIEndpointRef], open: Option<MIDIEndpointRef>) -> bool {
+    open.is_none_or(|o| listed.contains(&o))
+}
+
 fn find(input: bool, name: &str) -> Result<MIDIEndpointRef, String> {
     endpoints(input)
         .into_iter()
@@ -303,6 +308,15 @@ impl Io for CoreMidi {
         Ok(())
     }
 
+    /// A controller unplugged and plugged in again between two scans keeps
+    /// its name, but its endpoint is a new one: the old ref is gone from the
+    /// lists. The connection to it is dead then; closing it lets the same
+    /// scan open the new one.
+    fn alive(&mut self) -> (bool, bool) {
+        let refs = |input| endpoints(input).into_iter().map(|(_, e)| e).collect::<Vec<_>>();
+        (still_listed(&refs(true), self.source.map(|(s, _)| s)), still_listed(&refs(false), self.dest))
+    }
+
     fn close_input(&mut self) {
         let Some((src, conn)) = self.source.take() else { return };
         if let Some(Ok(c)) = &self.client {
@@ -368,4 +382,19 @@ impl Drop for CoreMidi {
 /// MIDI thread the first time it lists the ports (see the module's notes).
 pub fn io() -> Result<Box<dyn Io>, String> {
     Ok(Box::new(CoreMidi { client: None, source: None, retired: Vec::new(), dest: None }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A port stays open only while its endpoint is listed: a controller
+    /// replugged between two scans has a new endpoint, the old one is gone.
+    #[test]
+    fn a_replugged_controller_has_a_dead_connection() {
+        assert!(still_listed(&[3, 7], Some(7)));
+        assert!(!still_listed(&[3, 9], Some(7)), "the same name, a new endpoint");
+        assert!(!still_listed(&[], Some(7)), "unplugged");
+        assert!(still_listed(&[], None), "nothing is open: nothing is dead");
+    }
 }
