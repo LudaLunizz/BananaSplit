@@ -318,6 +318,20 @@ fn cleanup(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Ask `probe` up to `tries` times, `pause` apart, for the GUI port of a
+/// BananaSplit that is still starting.
+fn wait_for_running(mut probe: impl FnMut() -> Option<u16>, tries: u32, pause: Duration) -> Option<u16> {
+    for i in 0..tries {
+        if let Some(p) = probe() {
+            return Some(p);
+        }
+        if i + 1 < tries {
+            std::thread::sleep(pause);
+        }
+    }
+    None
+}
+
 /// The client name `--quit` looks for. A config the user named that cannot
 /// be read is an error: falling back to the default name quit the other
 /// mixer (the default one) instead. The default config falls back, so the
@@ -374,9 +388,9 @@ fn run(args: Args) -> Result<(), String> {
     }
     let gui_port = args.gui_port.unwrap_or(gui::DEFAULT_PORT);
     let running = if args.gui { gui::find_running(&cfg.client_name, args.gui_port) } else { None };
-    if let Some(gui_port) = running {
-        // Already running (launched again from the app menu, or the
-        // autostart entry while it runs): bring its window up.
+    // Already running (launched again from the app menu, or the autostart
+    // entry while it runs): bring its window up.
+    let show_running = |gui_port: u16| -> Result<(), String> {
         let url = gui::url(gui_port);
         if args.hidden {
             return Ok(());
@@ -387,7 +401,10 @@ fn run(args: Args) -> Result<(), String> {
         if !shown {
             eprintln!("bananasplit: already running; open {url}");
         }
-        return Ok(());
+        Ok(())
+    };
+    if let Some(gui_port) = running {
+        return show_running(gui_port);
     }
     sys::install_signal_handlers();
 
@@ -408,6 +425,16 @@ fn run(args: Args) -> Result<(), String> {
                 Ok(c) => break c,
                 Err(e) if args.hidden && t0.elapsed() < Duration::from_secs(30) && !e.contains("already exists") => {
                     std::thread::sleep(Duration::from_secs(2));
+                }
+                // The first BananaSplit has the JACK name but is still starting
+                // (its cables, its port): this launch is a second one, not a
+                // failure. Wait for its window and raise it.
+                Err(e) if args.gui && e.contains("already exists") => {
+                    let probe = || gui::find_running(&cfg.client_name, args.gui_port);
+                    return match wait_for_running(probe, 40, Duration::from_millis(250)) {
+                        Some(p) => show_running(p),
+                        None => Err(e),
+                    };
                 }
                 Err(e) => return Err(e),
             }
@@ -1679,6 +1706,21 @@ fn run_gui(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_second_launch_waits_for_the_first_one_to_start() {
+        let mut calls = 0;
+        let found = wait_for_running(
+            || {
+                calls += 1;
+                (calls == 3).then_some(8790)
+            },
+            10,
+            Duration::from_millis(1),
+        );
+        assert_eq!((found, calls), (Some(8790), 3), "found when it comes up");
+        assert_eq!(wait_for_running(|| None, 4, Duration::from_millis(1)), None, "gives up");
+    }
 
     #[test]
     fn quit_with_a_broken_config_quits_nothing() {
