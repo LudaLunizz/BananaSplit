@@ -214,10 +214,22 @@ impl WindowProc {
         !self.gone && matches!(self.child.try_wait(), Ok(None))
     }
 
-    /// Close it (it saves nothing; the mixer has the state). Dropping it
+    /// Close it, and give what it said on its way out: its size at the
+    /// end (`Size`), which the mixer keeps for the next start (the mixer's
+    /// loop is over by then, and nothing read that line). Dropping it
     /// waits for the process to end.
-    pub fn close(mut self) {
+    pub fn close(mut self) -> Vec<FromWindow> {
         self.send(ToWindow::Quit);
+        let mut said = Vec::new();
+        let t0 = Instant::now();
+        while t0.elapsed() < Duration::from_secs(3) {
+            said.extend(self.poll());
+            if self.gone {
+                break; // its output ended: that was everything
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        said
     }
 }
 
@@ -274,6 +286,19 @@ impl WindowStart {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The size the window says as it quits is not lost: `close` gives it.
+    #[test]
+    fn the_last_size_comes_back_from_close() {
+        use std::process::Command;
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "echo 'ready app'; read l; echo 'size 900 700'"]).stdin(Stdio::piped()).stdout(Stdio::piped());
+        let w = WindowProc::launch(cmd).unwrap();
+        let t0 = std::time::Instant::now();
+        let said = w.close();
+        assert!(said.iter().any(|m| matches!(m, FromWindow::Size(900, 700))), "{:?}", said.len());
+        assert!(t0.elapsed() < std::time::Duration::from_secs(3));
+    }
 
     /// A window process whose first line is no hello and that goes on running
     /// is ended and reported, not waited for.

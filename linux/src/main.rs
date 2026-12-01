@@ -1280,12 +1280,11 @@ impl Window {
         }
     }
 
-    fn close(&mut self) {
+    /// Close it; what it said on the way out (its last size).
+    fn close(&mut self) -> Vec<gui::FromWindow> {
         // One still starting quits by itself: its input ends with the mixer.
         self.starting = None;
-        if let Some(p) = self.proc.take() {
-            p.close();
-        }
+        self.proc.take().map(|p| p.close()).unwrap_or_default()
     }
 }
 
@@ -1691,7 +1690,12 @@ fn run_gui(
         }
     };
     hub.close();
-    window.close();
+    for m in window.close() {
+        // its size as it quits (the loop above is over: nothing else read it)
+        if let gui::FromWindow::Size(w, h) = m {
+            cfg.gui.window = Some((w.clamp(640, 16384), h.clamp(480, 16384)));
+        }
+    }
     takes.shutdown();
     pulse.shutdown();
     updater.shutdown();
