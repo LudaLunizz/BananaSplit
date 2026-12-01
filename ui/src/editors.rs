@@ -442,14 +442,13 @@ impl Mixer {
             card(&mut cols[0], "Gate", |ui| {
                 self.switch(ui, sink, now, &format!("gate{ch}"), d.gate, &[("op", "gate"), ("ch", &chs)]);
                 self.fields(ui, sink, now, ch, &GATE, &d.g);
-                let open = d.ggr.abs() < 0.5;
-                gr(ui, "Gate", d.ggr, if open { "open".into() } else { format!("{:.1} dB", d.ggr) });
+                gr(ui, "Gate", if d.gate { d.ggr } else { 0.0 }, gate_text(d.gate, d.ggr));
                 note(ui, "Mutes the strip while it is quieter than the threshold. Range: how far down it goes when closed (−80 dB = silent).");
             });
             card(&mut cols[1], "Compressor", |ui| {
                 self.switch(ui, sink, now, &format!("comp{ch}"), d.comp, &[("op", "comp"), ("ch", &chs)]);
                 self.fields(ui, sink, now, ch, &COMP, &d.c);
-                gr(ui, "Reduction", d.cgr, format!("{:.1} dB", d.cgr));
+                gr(ui, "Reduction", if d.comp { d.cgr } else { 0.0 }, comp_text(d.comp, d.cgr));
                 note(ui, "Above the threshold the level rises only 1/ratio as fast. Make-up gain brings the whole strip back up.");
             });
         });
@@ -601,6 +600,25 @@ fn note(ui: &mut Ui, t: &str) {
 }
 
 /// A gain-reduction bar (0 to -40 dB).
+/// The gate's line under its sliders, as the page words it: off, open,
+/// closed (all the way down) or by how much it is down.
+fn gate_text(on: bool, gr: f64) -> String {
+    if !on {
+        "off".into()
+    } else if gr > -1.0 {
+        "open".into()
+    } else if gr <= -79.5 {
+        "closed".into()
+    } else {
+        format!("{gr:.1} dB")
+    }
+}
+
+/// The compressor's line: its reduction, or off.
+fn comp_text(on: bool, gr: f64) -> String {
+    if on { format!("{gr:.1} dB") } else { "off".into() }
+}
+
 fn gr(ui: &mut Ui, label: &str, db: f64, text: String) {
     ui.horizontal(|ui| {
         ui.label(egui::RichText::new(label).size(10.5).color(col::DIM));
@@ -631,6 +649,16 @@ mod tests {
         assert!((band_db(&c, 100.0, 48000.0) + 3.01).abs() < 0.05);
         assert!(band_db(&c, 5000.0, 48000.0).abs() < 0.01);
         assert!(band_db(&c, 20.0, 48000.0) < -20.0);
+    }
+
+    #[test]
+    fn the_gate_and_compressor_lines_say_off_when_they_are_off() {
+        assert_eq!(gate_text(false, -30.0), "off", "not 'open' or a level of a gate that is off");
+        assert_eq!(gate_text(true, -0.3), "open");
+        assert_eq!(gate_text(true, -12.34), "-12.3 dB");
+        assert_eq!(gate_text(true, -80.0), "closed", "all the way down, as the page says");
+        assert_eq!(comp_text(false, -6.0), "off");
+        assert_eq!(comp_text(true, -6.0), "-6.0 dB");
     }
 
     #[test]
