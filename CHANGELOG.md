@@ -11,6 +11,12 @@ the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
 ## [Unreleased]
 
+* **A sixth round of ten fixes.** No new feature.
+  * **Windows**: the tray icon keeps its colours (the dark slate idle icon and the recording icon both came out white); an icon that Windows added after a timeout counts as shown (closing the window then hid it correctly instead of minimising it to the taskbar); a message that arrives while the tray waits for Explorer no longer aborts the window; "Start with Windows" honours the switch in Task Manager and Settings > Startup (the box said on while Windows never started it); a command line that is not valid Unicode no longer ends the program.
+  * **macOS**: a cable that is gone for a moment goes back to its own channel when a spare served it meanwhile; a device name with a trailing space matches its exact pattern; a device whose stereo pair is on its second stream gets its cycle (with the pair on a stream that is off at first, the mixer could stand still).
+  * **Linux**: a second launch while the first is still starting raises its window instead of showing an error.
+  * **Scenes**: at most 200; a new one past that is refused (a scene needs no token, and every save and look at the list read all the files).
+
 * **A fifth round of ten fixes.** No new feature.
   * **Recording and takes**: a take that changes its sample rate on one day and again on a later one no longer reuses a file name (two files played as one take); a new MP3 part read right after its first frame no longer plays the lead-in (1152 samples of the part before it); a file header rewritten within the same second as the scan is read again (a finished take's length could stay up to 2 s short).
   * **MIDI**: the middle of a 7-bit knob (64) is exactly the middle of the range, so a pan knob stops at the centre and a trim at 0 dB (it read +0.01 and +0.2 dB).
