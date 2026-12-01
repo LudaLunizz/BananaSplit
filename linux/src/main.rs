@@ -318,6 +318,19 @@ fn cleanup(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Sleep `total`, in short steps; true when `quit` was set (before or
+/// during), at once.
+fn nap_unless_quit(quit: &std::sync::atomic::AtomicBool, total: Duration) -> bool {
+    let t0 = Instant::now();
+    while t0.elapsed() < total {
+        if quit.load(SeqCst) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(50).min(total));
+    }
+    quit.load(SeqCst)
+}
+
 /// Ask `probe` up to `tries` times, `pause` apart, for the GUI port of a
 /// BananaSplit that is still starting.
 fn wait_for_running(mut probe: impl FnMut() -> Option<u16>, tries: u32, pause: Duration) -> Option<u16> {
@@ -424,7 +437,11 @@ fn run(args: Args) -> Result<(), String> {
             match jack::JackClient::open(&cfg.client_name) {
                 Ok(c) => break c,
                 Err(e) if args.hidden && t0.elapsed() < Duration::from_secs(30) && !e.contains("already exists") => {
-                    std::thread::sleep(Duration::from_secs(2));
+                    // (a SIGTERM at login or logout is answered now, not up
+                    // to 30 s later)
+                    if nap_unless_quit(&sys::QUIT, Duration::from_secs(2)) {
+                        return Ok(());
+                    }
                 }
                 // The first BananaSplit has the JACK name but is still starting
                 // (its cables, its port): this launch is a second one, not a
@@ -1710,6 +1727,29 @@ fn run_gui(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_wait_for_the_audio_server_ends_at_a_quit() {
+        let quit = std::sync::atomic::AtomicBool::new(false);
+        let t0 = Instant::now();
+        assert!(!nap_unless_quit(&quit, Duration::from_millis(120)), "slept it out");
+        assert!(t0.elapsed() >= Duration::from_millis(100));
+        quit.store(true, SeqCst);
+        let t0 = Instant::now();
+        assert!(nap_unless_quit(&quit, Duration::from_secs(10)), "a quit that is set");
+        assert!(t0.elapsed() < Duration::from_secs(1), "at once, not after the 10 s");
+        // set while it sleeps
+        quit.store(false, SeqCst);
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                std::thread::sleep(Duration::from_millis(100));
+                quit.store(true, SeqCst);
+            });
+            let t0 = Instant::now();
+            assert!(nap_unless_quit(&quit, Duration::from_secs(10)));
+            assert!(t0.elapsed() < Duration::from_secs(2));
+        });
+    }
 
     #[test]
     fn a_second_launch_waits_for_the_first_one_to_start() {
