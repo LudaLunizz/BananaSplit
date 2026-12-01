@@ -90,7 +90,14 @@ struct Args {
 }
 
 fn parse_args() -> Result<Args, String> {
-    let mut args = std::env::args().skip(1);
+    parse_args_from(std::env::args_os().skip(1))
+}
+
+/// The command line as the system gave it: a `--config` path that is not
+/// valid Unicode (an unpaired surrogate) is kept as it is; `std::env::args()`
+/// panicked on it, and a program without a console exits silently on a panic.
+fn parse_args_from(args: impl Iterator<Item = std::ffi::OsString>) -> Result<Args, String> {
+    let mut args = args;
     let mut a = Args {
         path: Config::default_path(),
         headless: false,
@@ -102,7 +109,8 @@ fn parse_args() -> Result<Args, String> {
         print_default: false,
         update: false,
     };
-    while let Some(s) = args.next() {
+    while let Some(os) = args.next() {
+        let s = os.to_string_lossy().into_owned();
         match s.as_str() {
             "-h" | "--help" => return Err(HELP.to_string()),
             "-V" | "--version" => return Err(format!("BananaSplit {VERSION} (Windows, WASAPI)\n")),
@@ -115,7 +123,7 @@ fn parse_args() -> Result<Args, String> {
             "--no-open" | "--hidden" => a.no_open = true,
             "--gui-port" => {
                 let p = args.next().ok_or("missing port after --gui-port")?;
-                a.port = p.parse().map_err(|_| "bad port")?;
+                a.port = p.to_string_lossy().parse().map_err(|_| "bad port")?;
                 a.explicit_port = true;
             }
             "--list-devices" => a.list = true,
@@ -663,7 +671,7 @@ fn main() -> ExitCode {
     // The mixer's window (a process of its own, started by the mixer).
     #[cfg(windows)]
     {
-        let argv: Vec<String> = std::env::args().collect();
+        let argv: Vec<String> = std::env::args_os().map(|a| a.to_string_lossy().into_owned()).collect();
         if argv.get(1).map(String::as_str) == Some(gui::WINDOW_FLAG) {
             return app_window::main(&argv[2..]);
         }
@@ -833,5 +841,36 @@ fn main() -> ExitCode {
         }
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => fail(&e, args.headless),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::OsString;
+
+    fn parse(args: &[&str]) -> Result<Args, String> {
+        parse_args_from(args.iter().map(OsString::from))
+    }
+
+    #[test]
+    fn the_command_line_is_read() {
+        let a = parse(&["--config", "C:\\studio.ini", "--gui-port", "9001", "--hidden"]).unwrap();
+        assert_eq!(a.path, PathBuf::from("C:\\studio.ini"));
+        assert!((a.port, a.explicit_port, a.no_open) == (9001, true, true));
+        assert!(parse(&["--config"]).is_err(), "no path");
+        assert!(parse(&["--gui-port", "x"]).is_err());
+        assert!(parse(&["--nonsense"]).err().is_some_and(|e| e.contains("unknown option")));
+    }
+
+    /// A path with an unpaired surrogate (Windows allows it in a name) is kept
+    /// as it is, not a panic and not another path.
+    #[cfg(windows)]
+    #[test]
+    fn a_config_path_that_is_not_unicode_is_kept() {
+        use std::os::windows::ffi::{OsStrExt, OsStringExt};
+        let odd = OsString::from_wide(&[u16::from(b'C'), u16::from(b':'), 0xD800, u16::from(b'x')]);
+        let a = parse_args_from([OsString::from("--config"), odd.clone()].into_iter()).unwrap();
+        assert!(a.path.as_os_str().encode_wide().eq(odd.encode_wide()));
     }
 }
