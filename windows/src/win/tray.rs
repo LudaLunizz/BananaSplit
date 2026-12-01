@@ -107,7 +107,8 @@ pub fn icon_bgra(set: &[(u32, &[u8])], size: u32) -> Vec<u8> {
             }
             let n = (N * N) as f32;
             let a = acc[0] / n;
-            let un = |c: f32| if a > 0.0 { (c / n / a * 255.0).round().clamp(0.0, 255.0) as u8 } else { 0 };
+            // (the colours are 0..255 already, times alpha: back to straight by alpha alone)
+            let un = |c: f32| if a > 0.0 { (c / n / a).round().clamp(0.0, 255.0) as u8 } else { 0 };
             // BGRA
             out.extend_from_slice(&[un(acc[3]), un(acc[2]), un(acc[1]), (a * 255.0).round() as u8]);
         }
@@ -376,5 +377,22 @@ mod tests {
         }
         // the recording icon differs from the idle one
         assert_ne!(icon_bgra(&IDLE, 32), icon_bgra(&REC, 32));
+    }
+
+    /// The colours come out as they went in (they were all 255 or 0), also at
+    /// half transparency and when scaled.
+    #[test]
+    fn icon_colours_are_kept() {
+        let slate = [255u8, 11, 17, 22]; // A R G B
+        let img: Vec<u8> = slate.iter().copied().cycle().take(2 * 2 * 4).collect();
+        for size in [1, 2, 4] {
+            for px in icon_bgra(&[(2, &img)], size).chunks(4) {
+                assert_eq!(px, [22, 17, 11, 255], "size {size}: BGRA of a dark slate, not white");
+            }
+        }
+        let half: Vec<u8> = [128u8, 200, 100, 50].iter().copied().cycle().take(2 * 2 * 4).collect();
+        for px in icon_bgra(&[(2, &half)], 2).chunks(4) {
+            assert_eq!(px, [50, 100, 200, 128], "straight colour under half alpha");
+        }
     }
 }
