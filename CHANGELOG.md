@@ -11,6 +11,12 @@ the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
 ## [Unreleased]
 
+* **A seventh round of ten fixes.** No new feature.
+  * **MIDI**: choosing another port while one is open opens the other (the first stayed open and the second never opened, while the page said it was open).
+  * **Page**: a take that is gone from the folder no longer leaves the take box on "No recordings yet"; a refused scene name (a slash) keeps the dialog and what was typed; a fresh page's MIDI dialog shows the relative mode of a binding on a gate or compressor setting; a band box that changes as the EQ dialog closes no longer sends a command for channel -1, and the last drag position is not dropped; a failed fetch of the update notes is asked for again.
+  * **Windows**: a second start while the first is still coming up raises its window instead of starting a second audio engine on the same devices (one mutex per client name and session).
+  * **Linux**: a window process that starts badly and goes on running is ended (the start waited for it for ever); a Flatpak started with `--config` autostarts that mixer; `--low-latency` puts its files where PipeWire reads them (a relative `XDG_CONFIG_HOME`, no home, and the Flatpak's own config folder were wrong).
+
 * **A sixth round of ten fixes.** No new feature.
   * **Windows**: the tray icon keeps its colours (the dark slate idle icon and the recording icon both came out white); an icon that Windows added after a timeout counts as shown (closing the window then hid it correctly instead of minimising it to the taskbar); a message that arrives while the tray waits for Explorer no longer aborts the window; "Start with Windows" honours the switch in Task Manager and Settings > Startup (the box said on while Windows never started it); a command line that is not valid Unicode no longer ends the program.
   * **macOS**: a cable that is gone for a moment goes back to its own channel when a spare served it meanwhile; a device name with a trailing space matches its exact pattern; a device whose stereo pair is on its second stream gets its cycle (with the pair on a stream that is off at first, the mixer could stand still).
