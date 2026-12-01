@@ -11,6 +11,12 @@ the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
 ## [2.9.24] - 2026-12-01
 
+* **An eighth round of ten fixes.** No new feature.
+  * **GUI window (Linux)**: the window's size as it quits is kept for the next start (it was written after the mixer stopped reading); a web page that keeps crashing is reloaded a few times and then given up on for the browser (it was reloaded every half second for ever); a quit signal ends the 30 s wait for the audio server of a `--hidden` start at once.
+  * **MIDI**: the mixer's own feedback coming back from an echoing port is not caught as the control that was moved; on macOS a controller replugged between two scans is connected again.
+  * **Windows**: the `app-strips` file read after a byte order mark or as UTF-16 no longer drops its first app, an unreadable one (locked by an editor or a scanner) is no longer read as empty and saved over, and it is saved through a temporary file; the leftovers of an update are found whatever the spelling of the program's name.
+  * **Docs and config**: the README's release steps are complete (lockfiles, metainfo, CHANGELOG section) and no longer claim the Flatpak is built in CI on every push; `ui/` is counted as the fifth crate (CONTRIBUTING, `deny.toml`) and watched by Dependabot; the README says MIDI controllers need the device permission in the Flatpak.
+
 * **A seventh round of ten fixes.** No new feature.
   * **MIDI**: choosing another port while one is open opens the other (the first stayed open and the second never opened, while the page said it was open).
   * **Page**: a take that is gone from the folder no longer leaves the take box on "No recordings yet"; a refused scene name (a slash) keeps the dialog and what was typed; a fresh page's MIDI dialog shows the relative mode of a binding on a gate or compressor setting; a band box that changes as the EQ dialog closes no longer sends a command for channel -1, and the last drag position is not dropped; a failed fetch of the update notes is asked for again.
