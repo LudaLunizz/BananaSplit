@@ -873,7 +873,7 @@ impl LatencyCheck {
             lat_in,
             lat_out,
             pipewire: cables::pactl(&["info"]).ok().map(|i| i.contains("PipeWire")),
-            state: lowlat::state(&lowlat::pw_dir()),
+            state: lowlat::pw_dir().map_or(lowlat::State::Missing, |d| lowlat::state(&d)),
         })
     }
 }
