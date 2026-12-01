@@ -11,6 +11,12 @@ the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
 ## [2.9.24] - 2026-12-01
 
+* **A fourth round of ten fixes.** No new feature.
+  * **Windows and macOS window**: the DYN editor's sliders that start at 0 (the noise suppressor's Amount, Knee, Make-up, the two hold times) are linear (they were on a log scale from 0, so the middle of Amount sent 0); with no virtual cable installed the channel menu's cable line opens the Virtual cables window (it was dead); "Restart now" asks a second time while recording, as the page does; the main menu offers an update that is already downloaded; resetting the EQ or the dynamics of one strip no longer drops another strip's reset sent just before.
+  * **Linux**: `app-strips` and `app-buses` are saved whole or not at all (a full disk emptied them); `--quit` with a `--config` that cannot be read quits nothing (it quit the default mixer).
+  * **Takes**: a file with no time stamp in a day folder is no longer joined with a file of the same name outside it (one take of twice the length).
+  * **Checks and docs**: the structure check sees dependencies written with single quotes, spaces round dots or a quoted `["dependencies"]`; the README and the scene files say a scene holds the hum remover and the noise suppressor.
+
 * **A third round of ten fixes.** No new feature.
   * **Page and deck**: the scene menu's Delete says Delete again once its 3 s for the second click are over (a third click deleted); the take box is no longer rewritten and redrawn while nothing in it changes; the deck shows a fader at the bottom as −60.0 dB, which it is (it said −∞ while the strip could still be heard).
   * **MIDI**: a controller that sends only the coarse byte of an NRPN or 14-bit value reaches the top (a fader stopped at +11.5 dB, a pan short of hard right).
