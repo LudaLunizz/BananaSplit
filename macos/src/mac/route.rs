@@ -93,7 +93,10 @@ pub fn resolve<'a>(pattern: &str, devs: &'a [DevInfo], default_id: Option<&str>)
     if p.is_empty() {
         return None;
     }
-    let lower: Vec<String> = devs.iter().map(|d| d.name.to_lowercase()).collect();
+    // (names as the pattern is: without the spaces some drivers leave round
+    // them, else "Loopback Audio" never matched a device named "Loopback Audio "
+    // exactly, and the prefix rule took the first "Loopback Audio 2" instead)
+    let lower: Vec<String> = devs.iter().map(|d| d.name.trim().to_lowercase()).collect();
     // exact name, then prefix, then anywhere in the name
     if let Some(i) = lower.iter().position(|n| *n == p) {
         return Some(&devs[i]);
@@ -188,6 +191,15 @@ mod tests {
                 virt: is_cable(n) || n.contains("Zoom"),
             })
             .collect()
+    }
+
+    #[test]
+    fn a_name_with_a_trailing_space_matches_exactly() {
+        let d = devs(&["Loopback Audio 2", "Loopback Audio ", "USB Mic"]);
+        assert_eq!(resolve("Loopback Audio", &d, None).unwrap().id, "uid1", "the exact one, not the first prefix");
+        assert_eq!(resolve("  loopback audio  ", &d, None).unwrap().id, "uid1");
+        assert_eq!(resolve("loopback audio 2", &d, None).unwrap().id, "uid0");
+        assert_eq!(resolve("usb", &d, None).unwrap().id, "uid2", "a prefix still works");
     }
 
     #[test]
