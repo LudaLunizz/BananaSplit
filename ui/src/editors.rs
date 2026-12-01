@@ -433,7 +433,7 @@ impl Mixer {
             card(&mut cols[1], "Noise suppressor", |ui| {
                 self.switch(ui, sink, now, &format!("dn{ch}"), d.dn, &[("op", "denoise"), ("ch", &chs)]);
                 self.fields(ui, sink, now, ch, &DENOISE, &d.d);
-                gr(ui, "Removed", if d.dn { d.dgr } else { 0.0 }, if d.dn { format!("{:.1} dB", d.dgr) } else { "off".into() });
+                gr(ui, "Removed", if d.dn { d.dgr } else { 0.0 }, 40.0, if d.dn { format!("{:.1} dB", d.dgr) } else { "off".into() });
                 note(ui, "RNNoise: tells voice from steady noise and turns the noise down. The strip runs 20 ms later while it is on.");
             });
         });
@@ -442,13 +442,13 @@ impl Mixer {
             card(&mut cols[0], "Gate", |ui| {
                 self.switch(ui, sink, now, &format!("gate{ch}"), d.gate, &[("op", "gate"), ("ch", &chs)]);
                 self.fields(ui, sink, now, ch, &GATE, &d.g);
-                gr(ui, "Gate", if d.gate { d.ggr } else { 0.0 }, gate_text(d.gate, d.ggr));
+                gr(ui, "Gate", if d.gate { d.ggr } else { 0.0 }, 40.0, gate_text(d.gate, d.ggr));
                 note(ui, "Mutes the strip while it is quieter than the threshold. Range: how far down it goes when closed (−80 dB = silent).");
             });
             card(&mut cols[1], "Compressor", |ui| {
                 self.switch(ui, sink, now, &format!("comp{ch}"), d.comp, &[("op", "comp"), ("ch", &chs)]);
                 self.fields(ui, sink, now, ch, &COMP, &d.c);
-                gr(ui, "Reduction", if d.comp { d.cgr } else { 0.0 }, comp_text(d.comp, d.cgr));
+                gr(ui, "Reduction", if d.comp { d.cgr } else { 0.0 }, 40.0, comp_text(d.comp, d.cgr));
                 note(ui, "Above the threshold the level rises only 1/ratio as fast. Make-up gain brings the whole strip back up.");
             });
         });
@@ -484,6 +484,7 @@ impl Mixer {
                     ui,
                     "Ducked",
                     down,
+                    40.0,
                     if !d.dk {
                         "off".into()
                     } else if down > -0.1 {
@@ -502,6 +503,7 @@ impl Mixer {
                     ui,
                     "Held",
                     -held,
+                    20.0, // as the page: the clip guard rarely holds more
                     if !d.cg {
                         "off".into()
                     } else if held < 0.1 {
@@ -614,18 +616,23 @@ fn gate_text(on: bool, gr: f64) -> String {
     }
 }
 
+/// How much of a reduction bar `db` fills when `full` dB fill all of it.
+fn bar_fraction(db: f64, full: f64) -> f32 {
+    (db.abs() / full).clamp(0.0, 1.0) as f32
+}
+
 /// The compressor's line: its reduction, or off.
 fn comp_text(on: bool, gr: f64) -> String {
     if on { format!("{gr:.1} dB") } else { "off".into() }
 }
 
-fn gr(ui: &mut Ui, label: &str, db: f64, text: String) {
+fn gr(ui: &mut Ui, label: &str, db: f64, full: f64, text: String) {
     ui.horizontal(|ui| {
         ui.label(egui::RichText::new(label).size(10.5).color(col::DIM));
         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width() - 60.0, 6.0), Sense::hover());
         let p = ui.painter();
         p.rect_filled(r, 3.0, col::BG);
-        let f = (db.abs() / 40.0).clamp(0.0, 1.0) as f32;
+        let f = bar_fraction(db, full);
         p.rect_filled(Rect::from_min_size(r.min, vec2(r.width() * f, r.height())), 3.0, col::AMBER);
         p.rect_stroke(r, 3.0, Stroke::new(1.0, col::EDGE), StrokeKind::Inside);
         ui.label(egui::RichText::new(text).size(10.5).color(col::TEXT));
@@ -659,6 +666,14 @@ mod tests {
         assert_eq!(gate_text(true, -80.0), "closed", "all the way down, as the page says");
         assert_eq!(comp_text(false, -6.0), "off");
         assert_eq!(comp_text(true, -6.0), "-6.0 dB");
+    }
+
+    #[test]
+    fn the_clip_guard_bar_is_as_full_as_the_pages() {
+        // the page: 0 to 20 dB across the bar for the clip guard, 0 to 40 for the rest
+        assert_eq!(bar_fraction(10.0, 20.0), 0.5);
+        assert_eq!(bar_fraction(-10.0, 40.0), 0.25, "a reduction is negative");
+        assert_eq!(bar_fraction(60.0, 40.0), 1.0, "never past the end");
     }
 
     #[test]
