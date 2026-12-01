@@ -838,10 +838,16 @@ pub fn scan(folder: &Path, cache: &mut ScanCache) -> Vec<TakeInfo> {
         }
         let mtime = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
         let size = meta.len();
+        // the header is read again when the file changed: by the nanosecond,
+        // not the second (a finished take's header is rewritten without a
+        // change of size, and a scan between the last data and that rewrite,
+        // in the same second, kept the stale header for good)
+        let stamp =
+            meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos() as u64);
         seen.insert(path.clone());
-        let fresh = cache.headers.get(&path).is_some_and(|(s, m, _)| *s == size && *m == mtime);
+        let fresh = cache.headers.get(&path).is_some_and(|(s, m, _)| *s == size && *m == stamp);
         if !fresh {
-            cache.headers.insert(path.clone(), (size, mtime, FileInfo::read(&path)));
+            cache.headers.insert(path.clone(), (size, stamp, FileInfo::read(&path)));
         }
         let Some((_, _, Ok(info))) = cache.headers.get(&path) else { continue };
         let stem = &name[..name.len() - 4];
@@ -1826,6 +1832,33 @@ mod tests {
 
     /// A file of its own (no time stamp) in a day folder and one of the same
     /// name in the folder itself are two takes, each its own length.
+    /// A file whose header is rewritten without a change of size, within the
+    /// same second (a take being finished), is read again.
+    #[test]
+    fn a_header_rewritten_in_the_same_second_is_read_again() {
+        let d = tmpdir("header-cache");
+        let p = d.join("2026-10-21_14-03-05_mix.wav");
+        write_wav(&p, Format::Wav16, 48000, 100, |_| (0.1, 0.1));
+        let mut cache = ScanCache::default();
+        assert_eq!(scan(&d, &mut cache)[0].frames, 100);
+        // the same size, the header now says 40 frames
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        let mut bytes = std::fs::read(&p).unwrap();
+        bytes[40..44].copy_from_slice(&(40u32 * 4).to_le_bytes());
+        std::fs::write(&p, &bytes).unwrap();
+        // (whole seconds alike, as in the race: put the old second back)
+        let t = std::fs::metadata(&p).unwrap().modified().unwrap();
+        let t = std::time::UNIX_EPOCH + std::time::Duration::from_secs(t.duration_since(UNIX_EPOCH).unwrap().as_secs());
+        std::fs::File::options()
+            .write(true)
+            .open(&p)
+            .unwrap()
+            .set_modified(t + std::time::Duration::from_millis(500))
+            .unwrap();
+        assert_eq!(scan(&d, &mut cache)[0].frames, 40, "the new header, not the cached one");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
     #[test]
     fn same_named_files_in_two_folders_are_two_takes() {
         let d = tmpdir("same-name");
