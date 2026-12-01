@@ -8,7 +8,7 @@ commands; [ARCHITECTURE.md](ARCHITECTURE.md) says where things live.
 You need a stable Rust toolchain, **1.95 or newer** (the `rust-version` of all
 five manifests; CI checks it), with `clippy` and `rustfmt`.
 
-The repository holds four Cargo projects with their own `Cargo.lock`, not one
+The repository holds five Cargo projects with their own `Cargo.lock`, not one
 workspace:
 
 | Directory | What |
@@ -17,6 +17,7 @@ workspace:
 | `linux/` | the Linux app |
 | `windows/` | the Windows app |
 | `macos/` | the macOS app |
+| `ui/` | the native window of the Windows and macOS apps (egui; no dependency on `core/`) |
 
 Work in the directory of the project you touch. A change in `core/` can break any
 of the three apps, so check all that use what you changed.
@@ -39,8 +40,8 @@ cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 ```
 
-Run `cargo fmt` in **every** project you touched (CI checks all four, and
-`macos/` and `windows/` are easy to forget). Dependencies are audited with
+Run `cargo fmt` in **every** project you touched (CI checks all five, and
+`macos/`, `windows/` and `ui/` are easy to forget). Dependencies are audited with
 `cargo deny --config ../deny.toml check` from each project directory.
 
 ### Linux
