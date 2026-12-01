@@ -64,6 +64,7 @@ Or JACK2 (`jackd2`) instead of PipeWire. The virtual cables need PipeWire; witho
 
 **Flatpak (any distribution):** `flatpak install --user bananasplit-<version>-x86_64.flatpak`, then start **BananaSplit** from the app menu. The Flatpak brings everything it needs (GNOME runtime 51, from Flathub). It may reach PipeWire and PulseAudio (for the cables), the network (VBAN, the window on localhost, update checks), the tray, your home folder and drives under `/media`, `/run/media` and `/mnt` (for recording folders), and `~/.config/autostart`. In the Flatpak:
 
+* MIDI controllers are not reachable (the sandbox has no `/dev/snd/seq`); give the Flatpak the device with `flatpak override --user --device=all io.github.LudaLunizz.BananaSplit` if you use one;
 * its settings are its own, in `~/.var/app/io.github.LudaLunizz.BananaSplit/config/bananasplit/bananasplit.ini`; copy your `~/.config/bananasplit/bananasplit.ini` there to take them along;
 * Flatpak adds the app-menu entry, so `--install` is not needed (and refuses);
 * "Start with the system" starts it with `flatpak run`;
