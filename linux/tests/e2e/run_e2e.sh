@@ -406,7 +406,8 @@ cp "$TMP/bin/bananasplit" "$TMP/bin/.new" && mv "$TMP/bin/.new" "$TMP/bin/banana
 readlink "/proc/$PID/exe" | grep -q "(deleted)" || fail "7: the update simulation did not replace the file"
 [ "$(curl -s -o "$TMP/resp" -w '%{http_code}' -H 'X-BananaSplit: 1' -H "X-BananaSplit-Token: $(cat "$TMP/run/bananasplit/BananaSplit.token")" --data 'op=autostart&v=1' "http://127.0.0.1:$P/api/cmd")" = 200 ] || fail "7: autostart: $(cat "$TMP/resp")"
 AUTO="$TMP/home/.config/autostart/bananasplit.desktop"
-grep -qx "Exec=$TMP/bin/bananasplit --gui --hidden" "$AUTO" || fail "7: autostart Exec after an update: $(grep Exec "$AUTO")"
+# this mixer was started with --config: the entry starts that one at the next login
+grep -qx "Exec=$TMP/bin/bananasplit --gui --hidden --config $TMP/bananasplit.ini" "$AUTO" || fail "7: autostart Exec after an update: $(grep Exec "$AUTO")"
 grep -qx "TryExec=$TMP/bin/bananasplit" "$AUTO" || fail "7: autostart TryExec"
 [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'X-BananaSplit: 1' -H "X-BananaSplit-Token: $(cat "$TMP/run/bananasplit/BananaSplit.token")" --data 'op=autostart&v=0' "http://127.0.0.1:$P/api/cmd")" = 200 ] || fail "7: autostart off"
 [ ! -e "$AUTO" ] || fail "7: autostart file not removed"
@@ -415,7 +416,7 @@ grep -qx "TryExec=$TMP/bin/bananasplit" "$AUTO" || fail "7: autostart TryExec"
 # whichever was clicked first.
 [ "$(curl -s -o "$TMP/resp" -w '%{http_code}' -H 'X-BananaSplit: 1' -H "X-BananaSplit-Token: $(cat "$TMP/run/bananasplit/BananaSplit.token")" --data 'op=install' "http://127.0.0.1:$P/api/cmd")" = 200 ] || fail "7: install: $(cat "$TMP/resp")"
 [ "$(curl -s -o "$TMP/resp" -w '%{http_code}' -H 'X-BananaSplit: 1' -H "X-BananaSplit-Token: $(cat "$TMP/run/bananasplit/BananaSplit.token")" --data 'op=autostart&v=1' "http://127.0.0.1:$P/api/cmd")" = 200 ] || fail "7: autostart after install: $(cat "$TMP/resp")"
-grep -qx "Exec=$TMP/home/.local/bin/bananasplit --gui --hidden" "$AUTO" || fail "7: autostart after Add to the app menu: $(grep Exec "$AUTO")"
+grep -qx "Exec=$TMP/home/.local/bin/bananasplit --gui --hidden --config $TMP/bananasplit.ini" "$AUTO" || fail "7: autostart after Add to the app menu: $(grep Exec "$AUTO")"
 env HOME="$TMP/home" XDG_CONFIG_HOME="$TMP/home/.config" "$TMP/home/.local/bin/bananasplit" --uninstall >/dev/null 2>&1 || fail "7: uninstall"
 [ ! -e "$AUTO" ] && [ ! -e "$TMP/home/.local/bin/bananasplit" ] || fail "7: uninstall left the autostart entry or the copy"
 (app --quit) || fail "7: --quit did not find the GUI on the noted port"
