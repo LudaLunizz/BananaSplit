@@ -28,14 +28,27 @@ pub const QUANTUM: u32 = 128;
 const LIVE: [(&str, &str); 3] = [("clock.min-quantum", "64"), ("clock.max-quantum", "128"), ("clock.quantum", "128")];
 pub const RESTART: &str = "systemctl --user restart pipewire pipewire-pulse wireplumber";
 
-/// `$XDG_CONFIG_HOME/pipewire` or `~/.config/pipewire`.
-pub fn pw_dir() -> PathBuf {
-    std::env::var_os("XDG_CONFIG_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("pipewire")
+/// `$XDG_CONFIG_HOME/pipewire` or `~/.config/pipewire`; none when there is
+/// no home to put it in.
+pub fn pw_dir() -> Option<PathBuf> {
+    pw_dir_from(std::env::var_os("XDG_CONFIG_HOME"), std::env::var_os("HOME"), crate::desktop::flatpak_id().is_some())
+}
+
+/// [`pw_dir`] from its inputs. Only an absolute path counts (a relative
+/// `XDG_CONFIG_HOME`, or `HOME=""`, put the files in the folder the program
+/// happened to run in); in a Flatpak the sound server is the host's, which
+/// reads `~/.config/pipewire`, not the sandbox's own `XDG_CONFIG_HOME`
+/// (`~/.var/app/<id>/config`): files there never took effect, and the
+/// advice to restart PipeWire went on for ever.
+pub fn pw_dir_from(
+    xdg: Option<std::ffi::OsString>,
+    home: Option<std::ffi::OsString>,
+    flatpak: bool,
+) -> Option<PathBuf> {
+    let home = home.map(PathBuf::from).filter(|h| h.is_absolute());
+    let xdg = xdg.map(PathBuf::from).filter(|p| p.is_absolute());
+    let base = if flatpak { home?.join(".config") } else { xdg.or_else(|| home.map(|h| h.join(".config")))? };
+    Some(base.join("pipewire"))
 }
 
 fn targets(dir: &Path) -> [(PathBuf, &'static str); 2] {
@@ -156,7 +169,7 @@ pub fn apply_live(on: bool) -> Result<(), String> {
 
 /// `bananasplit --low-latency [off]`.
 pub fn command(on: bool) -> Result<(), String> {
-    let dir = pw_dir();
+    let dir = pw_dir().ok_or("no home folder to put PipeWire's files in")?;
     let lines = if on { install(&dir)? } else { remove(&dir)? };
     for l in lines {
         println!("{l}");
@@ -227,6 +240,29 @@ pub fn advice(f: &Facts) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::ffi::OsString;
+
+    #[test]
+    fn the_pipewire_folder_is_one_that_exists_for_the_user() {
+        let o = |s: &str| Some(OsString::from(s));
+        let at = |p: Option<PathBuf>| p.map(|p| p.display().to_string());
+        // the usual
+        assert_eq!(at(pw_dir_from(None, o("/home/me"), false)).as_deref(), Some("/home/me/.config/pipewire"));
+        assert_eq!(at(pw_dir_from(o("/cfg"), o("/home/me"), false)).as_deref(), Some("/cfg/pipewire"));
+        // a relative or empty XDG_CONFIG_HOME is no folder to write to
+        assert_eq!(at(pw_dir_from(o("cfg"), o("/home/me"), false)).as_deref(), Some("/home/me/.config/pipewire"));
+        assert_eq!(at(pw_dir_from(o(""), o("/home/me"), false)).as_deref(), Some("/home/me/.config/pipewire"));
+        // no home to speak of: nothing, not the current folder
+        assert_eq!(pw_dir_from(None, o(""), false), None);
+        assert_eq!(pw_dir_from(None, None, false), None);
+        assert_eq!(pw_dir_from(None, o("relative"), false), None);
+        // in a Flatpak the host's PipeWire reads the real ~/.config, not the sandbox's
+        assert_eq!(
+            at(pw_dir_from(o("/home/me/.var/app/io.x.App/config"), o("/home/me"), true)).as_deref(),
+            Some("/home/me/.config/pipewire")
+        );
+        assert_eq!(pw_dir_from(o("/cfg"), None, true), None);
+    }
 
     #[test]
     fn a_file_that_is_not_text_is_never_overwritten() {
