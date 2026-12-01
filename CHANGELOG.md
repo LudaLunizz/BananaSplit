@@ -11,6 +11,12 @@ the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
 ## [Unreleased]
 
+* **A fifth round of ten fixes.** No new feature.
+  * **Recording and takes**: a take that changes its sample rate on one day and again on a later one no longer reuses a file name (two files played as one take); a new MP3 part read right after its first frame no longer plays the lead-in (1152 samples of the part before it); a file header rewritten within the same second as the scan is read again (a finished take's length could stay up to 2 s short).
+  * **MIDI**: the middle of a 7-bit knob (64) is exactly the middle of the range, so a pan knob stops at the centre and a trim at 0 dB (it read +0.01 and +0.2 dB).
+  * **Windows and macOS window**: the gate and compressor lines say "off" when they are off (and "closed" for a gate all the way down), the clip guard's bar is as full as the page's for the same level, and a reset shows its values at once (the sliders went on showing the dragged ones for a moment).
+  * **Linux**: "Start with the system" switched on in a mixer started with `--config` starts that mixer at the next login (it started the default one); `--install` makes the program executable before it takes its place; a sound server that does not answer no longer freezes startup, the main loop and the quit (every `pactl` call is given up on after 8 s).
+
 * **A fourth round of ten fixes.** No new feature.
   * **Windows and macOS window**: the DYN editor's sliders that start at 0 (the noise suppressor's Amount, Knee, Make-up, the two hold times) are linear (they were on a log scale from 0, so the middle of Amount sent 0); with no virtual cable installed the channel menu's cable line opens the Virtual cables window (it was dead); "Restart now" asks a second time while recording, as the page does; the main menu offers an update that is already downloaded; resetting the EQ or the dynamics of one strip no longer drops another strip's reset sent just before.
   * **Linux**: `app-strips` and `app-buses` are saved whole or not at all (a full disk emptied them); `--quit` with a `--config` that cannot be read quits nothing (it quit the default mixer).
