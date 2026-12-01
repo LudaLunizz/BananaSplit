@@ -699,6 +699,10 @@ struct Ports {
     outs: Vec<String>,
     open_in: bool,
     open_out: bool,
+    /// The names of the ports that are open (when they are): a port switched
+    /// to another one has to be closed, and `open_in` alone cannot say.
+    opened_in: String,
+    opened_out: String,
     error: Option<String>,
 }
 
@@ -1180,36 +1184,44 @@ fn rel_value(t: &Target, cur: f32, steps: i32) -> f32 {
 /// Open, close and list the ports as they should be. Called every [`SCAN`]
 /// and whenever a choice changed.
 fn reconcile(midi: &Midi, io: &mut dyn Io) {
-    let (want_in, want_out, open_in, open_out) = {
+    let (want_in, want_out, open_in, open_out, opened_in, opened_out) = {
         let i = lockm(&midi.inner);
-        (i.ports.want_in.clone(), i.ports.want_out.clone(), i.ports.open_in, i.ports.open_out)
+        let p = &i.ports;
+        (p.want_in.clone(), p.want_out.clone(), p.open_in, p.open_out, p.opened_in.clone(), p.opened_out.clone())
     };
     let (ins, outs) = (io.inputs(), io.outputs());
     let (in_ok, out_ok) = io.alive();
     let mut err = None;
     let mut now_in = open_in;
-    // a port that went away (or lost its connection) is closed; the wanted
-    // one is opened when it is there
-    if open_in && (want_in.is_empty() || !ins.contains(&want_in) || !in_ok) {
+    // a port that went away (or lost its connection), or that is not the
+    // one chosen now, is closed; the wanted one is opened when it is there
+    // (switching from A to B left A open and B never opened)
+    if open_in && (want_in.is_empty() || opened_in != want_in || !ins.contains(&want_in) || !in_ok) {
         io.close_input();
         now_in = false;
     }
+    let mut name_in = if now_in { opened_in } else { String::new() };
     if !now_in && !want_in.is_empty() && ins.contains(&want_in) {
         match io.open_input(&want_in, midi.inbox.clone()) {
-            Ok(()) => now_in = true,
+            Ok(()) => {
+                now_in = true;
+                name_in = want_in.clone();
+            }
             Err(e) => err = Some(e),
         }
     }
     let mut now_out = open_out;
-    if open_out && (want_out.is_empty() || !outs.contains(&want_out) || !out_ok) {
+    if open_out && (want_out.is_empty() || opened_out != want_out || !outs.contains(&want_out) || !out_ok) {
         io.close_output();
         now_out = false;
     }
+    let mut name_out = if now_out { opened_out } else { String::new() };
     let mut refeed = false;
     if !now_out && !want_out.is_empty() && outs.contains(&want_out) {
         match io.open_output(&want_out) {
             Ok(()) => {
                 now_out = true;
+                name_out = want_out.clone();
                 refeed = true;
             }
             Err(e) => err = err.or(Some(e)),
@@ -1218,6 +1230,7 @@ fn reconcile(midi: &Midi, io: &mut dyn Io) {
     let mut i = lockm(&midi.inner);
     let p = &mut i.ports;
     (p.ins, p.outs, p.open_in, p.open_out) = (ins, outs, now_in, now_out);
+    (p.opened_in, p.opened_out) = (name_in, name_out);
     // a chosen port that is not there is said, not an error
     if err.is_some() || p.error.as_ref().is_some_and(|_| now_in || want_in.is_empty()) {
         p.error = err;
@@ -1363,6 +1376,44 @@ pub mod fake {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Choosing another port while one is open closes it and opens the other,
+    /// for the input and the output (it kept the first one open and never
+    /// opened the second, and the page said it was open).
+    #[test]
+    fn switching_the_port_opens_the_other_one() {
+        use super::fake::Fake;
+        let file = std::env::temp_dir().join(format!("bs-midi-switch-{}.json", std::process::id()));
+        let midi = Midi::load(file.clone());
+        let dev = Fake::default();
+        {
+            let mut d = dev.0.lock().unwrap();
+            d.ins = vec!["A".into(), "B".into()];
+            d.outs = vec!["A".into(), "B".into()];
+        }
+        let mut io = dev.clone();
+        midi.set_ports(Some("A"), Some("A")).unwrap();
+        reconcile(&midi, &mut io);
+        assert_eq!(dev.0.lock().unwrap().open_in.as_deref(), Some("A"));
+        assert_eq!(dev.0.lock().unwrap().open_out.as_deref(), Some("A"));
+        midi.set_ports(Some("B"), Some("B")).unwrap();
+        reconcile(&midi, &mut io);
+        {
+            let d = dev.0.lock().unwrap();
+            assert_eq!((d.open_in.as_deref(), d.open_out.as_deref()), (Some("B"), Some("B")), "the other ports");
+            assert_eq!(d.opens, 2, "A, then B");
+        }
+        // the same choice again: nothing is opened again
+        reconcile(&midi, &mut io);
+        assert_eq!(dev.0.lock().unwrap().opens, 2);
+        // none: closed
+        midi.set_ports(Some(""), Some("")).unwrap();
+        reconcile(&midi, &mut io);
+        let d = dev.0.lock().unwrap();
+        assert_eq!((d.open_in.clone(), d.open_out.clone()), (None, None));
+        drop(d);
+        let _ = std::fs::remove_file(file);
+    }
 
     /// A hand-edited midi.json with one source twice loads one binding, so
     /// "unbind" really frees the control.
