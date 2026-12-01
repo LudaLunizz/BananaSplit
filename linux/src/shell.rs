@@ -27,6 +27,7 @@ use std::cell::RefCell;
 use std::ffi::{CStr, CString, c_char, c_int, c_uint, c_ulong, c_void};
 use std::io::Write;
 use std::process::ExitCode;
+use std::time::{Duration, Instant};
 
 type Ptr = *mut c_void;
 type FdFn = unsafe extern "C" fn(c_int, c_uint, Ptr) -> c_int;
@@ -347,6 +348,8 @@ struct App {
     watcher_present: bool,
     menu_rev: u32,
     stdin_buf: Vec<u8>,
+    /// Reloads of the page: queued, and how often it crashed lately.
+    reloads: ReloadGate,
 }
 
 thread_local! {
@@ -1252,7 +1255,65 @@ unsafe extern "C" fn on_context_menu(_v: Ptr, _menu: Ptr, _ev: Ptr, hit: Ptr, _d
     c_int::from(!editable)
 }
 
+/// When the page may be reloaded after WebKit's web process crashed or a load
+/// failed: one reload at a time (several signals queued several), and not
+/// for ever: a web process that crashes at every start was reloaded every
+/// 0.5 s without a word. Past [`MAX_CRASHES`] in [`CRASH_WINDOW`] the mixer
+/// is told to open the page in a browser instead.
+#[derive(Default)]
+struct ReloadGate {
+    pending: bool,
+    crashes: std::collections::VecDeque<Instant>,
+    gave_up: bool,
+}
+
+const MAX_CRASHES: usize = 5;
+const CRASH_WINDOW: Duration = Duration::from_secs(60);
+
+/// What a crash or a failed load leads to.
+#[derive(Debug, PartialEq, Eq)]
+enum Reload {
+    /// Queue a reload.
+    Queue,
+    /// One is queued already.
+    Wait,
+    /// Too many crashes: use the browser (said once), no more reloads.
+    GiveUp,
+    /// Given up before: nothing.
+    Nothing,
+}
+
+impl ReloadGate {
+    /// A load failed (`crash`: false) or the web process crashed (true).
+    fn on_event(&mut self, crash: bool, now: Instant) -> Reload {
+        if self.gave_up {
+            return Reload::Nothing;
+        }
+        if crash {
+            self.crashes.push_back(now);
+            while self.crashes.front().is_some_and(|t| now.duration_since(*t) > CRASH_WINDOW) {
+                self.crashes.pop_front();
+            }
+            if self.crashes.len() > MAX_CRASHES {
+                self.gave_up = true;
+                return Reload::GiveUp;
+            }
+        }
+        if self.pending {
+            return Reload::Wait;
+        }
+        self.pending = true;
+        Reload::Queue
+    }
+
+    /// The queued reload ran.
+    fn reloaded(&mut self) {
+        self.pending = false;
+    }
+}
+
 unsafe extern "C" fn reload_later(_d: Ptr) -> c_int {
+    with(|a| a.reloads.reloaded());
     if let Some((libs, view)) = with(|a| (a.libs, a.view))
         && let (Some((_, _, wk)), false) = (&libs.ui, view.is_null())
     {
@@ -1262,18 +1323,28 @@ unsafe extern "C" fn reload_later(_d: Ptr) -> c_int {
     0 // G_SOURCE_REMOVE
 }
 
-unsafe extern "C" fn on_crashed(_v: Ptr, _reason: c_int, _d: Ptr) {
-    if let Some(libs) = with(|a| a.libs) {
-        // SAFETY: valid callback; runs once.
-        unsafe { (libs.glib.g_timeout_add)(500, reload_later, std::ptr::null_mut()) };
+/// Do what the gate says after an event; `after` ms until the reload.
+fn reload_after(crash: bool, after: u32) {
+    let Some((libs, what)) = with(|a| (a.libs, a.reloads.on_event(crash, Instant::now()))) else { return };
+    match what {
+        Reload::Queue => {
+            // SAFETY: valid callback; runs once.
+            unsafe { (libs.glib.g_timeout_add)(after, reload_later, std::ptr::null_mut()) };
+        }
+        Reload::GiveUp => {
+            eprintln!("bananasplit: the window's web page keeps crashing; opening it in the browser instead");
+            say(FromWindow::Open);
+        }
+        Reload::Wait | Reload::Nothing => {}
     }
 }
 
+unsafe extern "C" fn on_crashed(_v: Ptr, _reason: c_int, _d: Ptr) {
+    reload_after(true, 500);
+}
+
 unsafe extern "C" fn on_load_failed(_v: Ptr, _ev: c_int, _uri: *const c_char, _err: Ptr, _d: Ptr) -> c_int {
-    if let Some(libs) = with(|a| a.libs) {
-        // SAFETY: valid callback; runs once.
-        unsafe { (libs.glib.g_timeout_add)(1000, reload_later, std::ptr::null_mut()) };
-    }
+    reload_after(false, 1000);
     1 // no WebKit error page: the mixer's page reconnects by itself
 }
 
@@ -1500,6 +1571,7 @@ pub fn main(args: &[String]) -> ExitCode {
             watcher_present: false,
             menu_rev: 1,
             stdin_buf: Vec::new(),
+            reloads: ReloadGate::default(),
         })
     });
     let conn = setup_tray(libs);
@@ -1623,6 +1695,30 @@ mod tests {
         std::fs::write(out.join("status"), "connected\n").unwrap();
         assert!(drives_screen(&node));
         std::fs::remove_dir_all(&node).unwrap();
+    }
+
+    /// A web page that crashes at every start is reloaded a few times, then
+    /// given up on (the browser opens); events while a reload is queued add
+    /// no second one.
+    #[test]
+    fn a_page_that_keeps_crashing_is_given_up_on() {
+        let t0 = Instant::now();
+        let mut g = ReloadGate::default();
+        assert_eq!(g.on_event(true, t0), Reload::Queue);
+        assert_eq!(g.on_event(false, t0), Reload::Wait, "a failed load while one is queued");
+        g.reloaded();
+        for k in 1..MAX_CRASHES {
+            assert_eq!(g.on_event(true, t0 + Duration::from_secs(k as u64)), Reload::Queue, "crash {}", k + 1);
+            g.reloaded();
+        }
+        assert_eq!(g.on_event(true, t0 + Duration::from_secs(10)), Reload::GiveUp, "the sixth inside a minute");
+        assert_eq!(g.on_event(true, t0 + Duration::from_secs(11)), Reload::Nothing, "said once");
+        // crashes that are far apart are no loop
+        let mut g = ReloadGate::default();
+        for k in 0..20 {
+            assert_eq!(g.on_event(true, t0 + Duration::from_secs(k * 90)), Reload::Queue);
+            g.reloaded();
+        }
     }
 
     /// GTK loaded but no display: no window was made, so Show opens the
