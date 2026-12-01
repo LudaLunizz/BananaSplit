@@ -117,9 +117,11 @@ pub fn to_hold(cfg: &Config, now: &Cables, held: &Cables, installed: &[String]) 
         if !cable_on(cfg, ch) {
             return None;
         }
-        now[ch]
-            .clone()
-            .or_else(|| held[ch].clone().filter(|h| !installed.contains(h) && !now.contains(&Some(h.clone()))))
+        // the cable it had that is not installed right now, and no other
+        // channel has, is kept even when a spare one serves it for the time
+        // being: it gets its own back when it is back
+        let gone = held[ch].clone().filter(|h| !installed.contains(h) && !now.contains(&Some(h.clone())));
+        gone.or_else(|| now[ch].clone())
     })
 }
 
@@ -489,6 +491,38 @@ mod tests {
         assert_eq!(held[1].as_deref(), Some("BlackHole 2ch"));
         // back: strip 2 gets it again, not strip 3
         assert_eq!(names(&plan(&cfg, &s.caps, &s.rens, &held)), [(0, "BlackHole 16ch"), (1, "BlackHole 2ch")]);
+    }
+
+    /// With a spare cable installed, a cable that is gone for a moment is still
+    /// its channel's when it is back (the spare served it meanwhile, and its
+    /// claim was overwritten by the spare's name).
+    #[test]
+    fn a_cable_gone_for_a_moment_is_kept_when_a_spare_serves_the_channel() {
+        let (caps, rens) = (
+            devs(&["MacBook Pro Microphone", "BlackHole 2ch", "BlackHole 16ch", "BlackHole 64ch"]),
+            devs(&["MacBook Pro Speakers", "BlackHole 2ch", "BlackHole 16ch", "BlackHole 64ch"]),
+        );
+        let mut cfg = Config::default();
+        for c in cfg.strips.iter_mut().skip(2) {
+            c.cable = false;
+        }
+        for b in &mut cfg.buses {
+            b.cable = false;
+        }
+        let c = plan(&cfg, &caps, &rens, &NONE);
+        assert_eq!(names(&c), [(0, "BlackHole 2ch"), (1, "BlackHole 16ch")], "64ch is the spare");
+        let held = to_hold(&cfg, &c, &NONE, &cables::installed(&caps, &rens));
+        // BlackHole 16ch is gone for a moment: strip 2 gets the spare
+        let (caps2, rens2) = (
+            devs(&["MacBook Pro Microphone", "BlackHole 2ch", "BlackHole 64ch"]),
+            devs(&["MacBook Pro Speakers", "BlackHole 2ch", "BlackHole 64ch"]),
+        );
+        let c2 = plan(&cfg, &caps2, &rens2, &held);
+        assert_eq!(names(&c2), [(0, "BlackHole 2ch"), (1, "BlackHole 64ch")]);
+        let held = to_hold(&cfg, &c2, &held, &cables::installed(&caps2, &rens2));
+        assert_eq!(held[1].as_deref(), Some("BlackHole 16ch"), "its own claim is not replaced by the spare");
+        // back: strip 2 has its own cable again, not the spare
+        assert_eq!(names(&plan(&cfg, &caps, &rens, &held)), [(0, "BlackHole 2ch"), (1, "BlackHole 16ch")]);
     }
 
     #[test]
