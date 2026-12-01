@@ -402,7 +402,7 @@ impl Cycle for Sink {
     unsafe fn cycle(&mut self, _: *const AudioBufferList, output: *mut AudioBufferList) {
         let st = self;
         // SAFETY: this cycle's output from the HAL (zeroed, 32-bit floats).
-        let n = unsafe { catypes::output_frames(output) };
+        let n = unsafe { catypes::output_frames(output, st.pair) };
         if n > 0 {
             // in MAX_BLOCK chunks: a device left at a bigger buffer size
             // (buffer_size = 0) still gets its whole cycle
@@ -535,7 +535,7 @@ impl Cycle for Master {
 /// `output` is this cycle's output list from the HAL.
 unsafe fn master_cycle(st: &mut Master, output: *mut AudioBufferList) {
     // SAFETY: this cycle's output from the HAL (zeroed, 32-bit floats).
-    let n = unsafe { catypes::output_frames(output) };
+    let n = unsafe { catypes::output_frames(output, st.pair) };
     if n > 0 {
         let t0 = Instant::now();
         let mixed = match &mut st.convert {

@@ -260,13 +260,17 @@ pub unsafe fn channel(list: *const AudioBufferList, ch: usize) -> Option<Chan> {
     None
 }
 
-/// Frames in a device's output buffers this cycle (0 if it has none).
+/// Frames in the output buffer that holds the stereo pair's left channel
+/// this cycle (0 if it has none). The pair, not channel 0: a device whose
+/// pair is on its second stream is handed a NULL first buffer when that
+/// stream is off, and the whole cycle (the mixer's, when this device is its
+/// clock) was skipped.
 ///
 /// # Safety
 /// As for [`buffers`].
-pub unsafe fn output_frames(list: *const AudioBufferList) -> usize {
+pub unsafe fn output_frames(list: *const AudioBufferList, pair: (usize, usize)) -> usize {
     // SAFETY: the caller's promise.
-    unsafe { channel(list, 0) }.map_or(0, |c| c.frames)
+    unsafe { channel(list, pair.0) }.map_or(0, |c| c.frames)
 }
 
 /// Push a device's input into a ring: its stereo pair (`pair`, see
@@ -545,6 +549,25 @@ mod tests {
         assert!(unsafe { buffers(std::ptr::null()) }.is_empty());
     }
 
+    /// A device whose stereo pair is on its second stream, the first handed
+    /// over without data: the cycle runs for the pair's frames.
+    #[test]
+    fn a_pair_on_the_second_stream_gives_the_cycle_its_frames() {
+        let mut second = [0.0f32; 8]; // 4 frames of 2 channels
+        let list = List2 {
+            n: 2,
+            b: [
+                AudioBuffer { mNumberChannels: 2, mDataByteSize: 16, mData: std::ptr::null_mut() },
+                buf(2, &mut second),
+            ],
+        };
+        let ptr = (&list as *const List2).cast::<AudioBufferList>();
+        // SAFETY: the list and its buffers are live locals of the sizes it states.
+        assert_eq!(unsafe { output_frames(ptr, (2, 3)) }, 4, "the pair's own stream");
+        // SAFETY: as above.
+        assert_eq!(unsafe { output_frames(ptr, (0, 1)) }, 0, "a pair on the stream that is off: nothing to do");
+    }
+
     #[test]
     fn output_into_stereo_mono_and_wider_devices() {
         let (l, r) = ([0.5f32, 0.25], [-0.5f32, 1.0]);
@@ -552,7 +575,7 @@ mod tests {
         let mut d = [0.0f32; 6];
         let mut list = AudioBufferList { mNumberBuffers: 1, mBuffers: [buf(2, &mut d)] };
         // SAFETY: the list and its buffers are live locals of the sizes it states.
-        assert_eq!(unsafe { output_frames(&list) }, 3);
+        assert_eq!(unsafe { output_frames(&list, (0, 1)) }, 3);
         // SAFETY: the list and its buffers are live locals of the sizes it states.
         unsafe { put_output(&mut list, (0, 1), 1, &l, &r) };
         assert_eq!(d, [0.0, 0.0, 0.5, -0.5, 0.25, 1.0]);
