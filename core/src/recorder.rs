@@ -1296,6 +1296,22 @@ impl Take {
                 dirs.push(d);
             }
         }
+        // every day folder since the stamp's day: a take that changed its
+        // rate on one day and again on a later one has files of the key in
+        // each (a key seen in only some was chosen again, and the two files
+        // of that name played as one take)
+        if let Some(from) = stamp_day(stamp) {
+            for e in std::fs::read_dir(root).into_iter().flatten().flatten() {
+                let n = e.file_name();
+                let d = e.path();
+                if n.to_str().is_some_and(|n| n.len() == 10 && stamp_day(n).is_some() && n >= from)
+                    && d.is_dir()
+                    && !dirs.contains(&d)
+                {
+                    dirs.push(d);
+                }
+            }
+        }
         let taken: Vec<String> = dirs
             .iter()
             .filter_map(|d| std::fs::read_dir(d).ok())
@@ -3043,6 +3059,28 @@ mod tests {
         assert_eq!(rec.status().error, None);
         rec.shutdown();
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A take that changes its rate on one day and again on a later one
+    /// does not get a key a middle day's file already has.
+    #[test]
+    fn a_rate_change_on_a_third_day_takes_a_new_key() {
+        fn day3() -> String {
+            "2026-12-03_10-00-00".into()
+        }
+        let dir = tmpdir("key-days");
+        let stamp = "2026-12-01_09-00-00";
+        for f in ["2026-12-01/2026-12-01_09-00-00_mix.wav", "2026-12-02/2026-12-01_09-00-00-2_mix.wav"] {
+            let p = dir.join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, b"").unwrap();
+        }
+        let labels = vec!["mix".to_string()];
+        let t = Take::create(&dir, stamp, &labels, spec(Format::Wav16, 48000, MAX_WAV_DATA_BYTES, 0), day3).unwrap();
+        let name = t.files()[0].file_name().unwrap().to_str().unwrap().to_string();
+        assert_eq!(name, "2026-12-01_09-00-00-3_mix.wav", "not the -2 the second day already has");
+        drop(t);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A start after the writer thread ended (a panic) says so and leaves
