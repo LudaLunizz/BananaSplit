@@ -256,7 +256,18 @@ async function until(pred, what, ms = 4000) {
   await page.mouse.up();
   await until((s) => s.ch[2].eq.b[2][3] > 3, "dragging band 3 up boosts it");
   check(await strip(2).locator(".pill", { hasText: "EQ" }).getAttribute("aria-pressed") === "true", "EQ pill lit");
-  await page.locator("#eqclose").click();
+  // a value typed into a band's box and the dialog closed with Esc: no
+  // command for channel -1 (the box's change came after the close)
+  const posts = [];
+  const onReq = (r) => { if (r.method() === "POST") posts.push(r.postData() || ""); };
+  page.on("request", onReq);
+  const fbox = page.locator("#eqbands label", { hasText: "Frequency" }).nth(2).locator("input");
+  await fbox.fill("2000");
+  await page.keyboard.press("Escape");
+  await sleep(600);
+  page.off("request", onReq);
+  check(!posts.some((b) => /(^|&)ch=-1(&|$)/.test(b)), "no command for channel -1 after Esc in a band box");
+  if (await page.locator("#eqdlg").evaluate((d) => d.open)) await page.locator("#eqclose").click();
 
   // ---- gate & compressor ----
   check(await strip(6).locator(".pill", { hasText: "DYN" }).count() === 0, "buses have no DYN pill");
@@ -375,6 +386,17 @@ async function until(pred, what, ms = 4000) {
   await page.locator("#scenemenu [role=menuitemradio]", { hasText: "Test Scene" }).click();
   await until((s) => s.ch[3].gain === -12, "loading the scene puts the fader back");
   check((await page.locator("#scenename").textContent()) === "Test Scene", "header shows the scene");
+  // a refused name (a slash) leaves the dialog open with what was typed
+  await page.locator("#scenebtn").click();
+  await page.locator("#scenemenu .mi", { hasText: "Save the mix" }).click();
+  await page.locator("#scenein").fill("a/b");
+  await page.locator("#sceneform button[type=submit]").click();
+  await sleep(600);
+  check(await page.locator("#scenedlg").evaluate((d) => d.open), "a refused scene name leaves the dialog open");
+  check((await page.locator("#scenein").inputValue()) === "a/b", "... with what was typed");
+  if (await page.locator("#scenedlg").evaluate((d) => d.open)) await page.locator("#scenecancel").click();
+  // (the browser logs the 400 of the refused name itself as a console error: expected)
+  for (let i = errors.length - 1; i >= 0; i--) if (/status of 400/.test(errors[i])) errors.splice(i, 1);
   // Delete asks for a second click within 3 s; after that its label is back
   await page.locator("#scenebtn").click();
   const del = page.locator("#scenemenu .mi.danger");
@@ -725,6 +747,28 @@ async function until(pred, what, ms = 4000) {
   await tab.close();
 
   check(errors.length === 0, "no errors in the page" + (errors.length ? ": " + errors.join(" | ") : ""));
+
+  // a binding of a relative encoder on a number the page did not know yet
+  // (a fresh page): its row says so, not "Button: press switches"
+  await post({ op: "midibind", src: "cc:1:21", target: "/strips/1/gate/threshold_db", mode: "rel2" });
+  const fresh = await browser.newPage({ viewport: { width: 1760, height: 960 } });
+  fresh.on("pageerror", (e) => errors.push(e.message));
+  await fresh.goto(URL);
+  await fresh.waitForSelector(".strip");
+  await sleep(400);
+  await fresh.locator("#menubtn").click();
+  await fresh.locator("#m-midi").click();
+  await untilPage(() => fresh.locator("#midibindings select").first().evaluate((e) => e.value === "rel2"),
+    "a fresh page's MIDI dialog shows the relative mode of a binding on a gate setting");
+  await fresh.close();
+  await post({ op: "midiunbind", src: "cc:1:21" });
+
+  // the loaded take is gone from the folder: the take box shows one that is there
+  fs.unlinkSync(path.join(rec, "2026-01-01_10-00-00_mix.wav"));
+  await until((s) => s.takes.count === 1, "the take deleted from the folder leaves the list", 9000);
+  await sleep(2500); // the page takes the new list
+  check(!(await page.locator("#taketitle").textContent()).includes("No recordings"),
+    "the take box shows a take that is there, not 'No recordings yet' for the one that was deleted");
 
   // ---- quit ----
   await page.locator("#menubtn").click();
