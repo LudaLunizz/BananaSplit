@@ -638,6 +638,40 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### What's new in 2.9.25
+
+Fifty more fixes from five more code reviews. No new feature.
+
+* **An eighth round of ten fixes** (#308). No new feature.
+  * **GUI window (Linux)**: the window's size as it quits is kept for the next start (it was written after the mixer stopped reading); a web page that keeps crashing is reloaded a few times and then given up on for the browser (it was reloaded every half second for ever); a quit signal ends the 30 s wait for the audio server of a `--hidden` start at once.
+  * **MIDI**: the mixer's own feedback coming back from an echoing port is not caught as the control that was moved; on macOS a controller replugged between two scans is connected again.
+  * **Windows**: the `app-strips` file read after a byte order mark or as UTF-16 no longer drops its first app, an unreadable one (locked by an editor or a scanner) is no longer read as empty and saved over, and it is saved through a temporary file; the leftovers of an update are found whatever the spelling of the program's name.
+  * **Docs and config**: the README's release steps are complete (lockfiles, metainfo, CHANGELOG section) and no longer claim the Flatpak is built in CI on every push; `ui/` is counted as the fifth crate (CONTRIBUTING, `deny.toml`) and watched by Dependabot; the README says MIDI controllers need the device permission in the Flatpak.
+
+* **A seventh round of ten fixes** (#306). No new feature.
+  * **MIDI**: choosing another port while one is open opens the other (the first stayed open and the second never opened, while the page said it was open).
+  * **Page**: a take that is gone from the folder no longer leaves the take box on "No recordings yet"; a refused scene name (a slash) keeps the dialog and what was typed; a fresh page's MIDI dialog shows the relative mode of a binding on a gate or compressor setting; a band box that changes as the EQ dialog closes no longer sends a command for channel -1, and the last drag position is not dropped; a failed fetch of the update notes is asked for again.
+  * **Windows**: a second start while the first is still coming up raises its window instead of starting a second audio engine on the same devices (one mutex per client name and session).
+  * **Linux**: a window process that starts badly and goes on running is ended (the start waited for it for ever); a Flatpak started with `--config` autostarts that mixer; `--low-latency` puts its files where PipeWire reads them (a relative `XDG_CONFIG_HOME`, no home, and the Flatpak's own config folder were wrong).
+
+* **A sixth round of ten fixes** (#304). No new feature.
+  * **Windows**: the tray icon keeps its colours (the dark slate idle icon and the recording icon both came out white); an icon that Windows added after a timeout counts as shown (closing the window then hid it correctly instead of minimising it to the taskbar); a message that arrives while the tray waits for Explorer no longer aborts the window; "Start with Windows" honours the switch in Task Manager and Settings > Startup (the box said on while Windows never started it); a command line that is not valid Unicode no longer ends the program.
+  * **macOS**: a cable that is gone for a moment goes back to its own channel when a spare served it meanwhile; a device name with a trailing space matches its exact pattern; a device whose stereo pair is on its second stream gets its cycle (with the pair on a stream that is off at first, the mixer could stand still).
+  * **Linux**: a second launch while the first is still starting raises its window instead of showing an error.
+  * **Scenes**: at most 200; a new one past that is refused (a scene needs no token, and every save and look at the list read all the files).
+
+* **A fifth round of ten fixes** (#302). No new feature.
+  * **Recording and takes**: a take that changes its sample rate on one day and again on a later one no longer reuses a file name (two files played as one take); a new MP3 part read right after its first frame no longer plays the lead-in (1152 samples of the part before it); a file header rewritten within the same second as the scan is read again (a finished take's length could stay up to 2 s short).
+  * **MIDI**: the middle of a 7-bit knob (64) is exactly the middle of the range, so a pan knob stops at the centre and a trim at 0 dB (it read +0.01 and +0.2 dB).
+  * **Windows and macOS window**: the gate and compressor lines say "off" when they are off (and "closed" for a gate all the way down), the clip guard's bar is as full as the page's for the same level, and a reset shows its values at once (the sliders went on showing the dragged ones for a moment).
+  * **Linux**: "Start with the system" switched on in a mixer started with `--config` starts that mixer at the next login (it started the default one); `--install` makes the program executable before it takes its place; a sound server that does not answer no longer freezes startup, the main loop and the quit (every `pactl` call is given up on after 8 s).
+
+* **A fourth round of ten fixes** (#300). No new feature.
+  * **Windows and macOS window**: the DYN editor's sliders that start at 0 (the noise suppressor's Amount, Knee, Make-up, the two hold times) are linear (they were on a log scale from 0, so the middle of Amount sent 0); with no virtual cable installed the channel menu's cable line opens the Virtual cables window (it was dead); "Restart now" asks a second time while recording, as the page does; the main menu offers an update that is already downloaded; resetting the EQ or the dynamics of one strip no longer drops another strip's reset sent just before.
+  * **Linux**: `app-strips` and `app-buses` are saved whole or not at all (a full disk emptied them); `--quit` with a `--config` that cannot be read quits nothing (it quit the default mixer).
+  * **Takes**: a file with no time stamp in a day folder is no longer joined with a file of the same name outside it (one take of twice the length).
+  * **Checks and docs**: the structure check sees dependencies written with single quotes, spaces round dots or a quoted `["dependencies"]`; the README and the scene files say a scene holds the hum remover and the noise suppressor.
+
 ### What's new in 2.9.24
 
 Fifty fixes from four code reviews. No new feature.

@@ -9,7 +9,7 @@ The text of each release is the "What's new" note of that release, kept in
 tag could not be found. Each release's files, checksums and signature are on
 the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
-## [2.9.24] - 2026-12-01
+## [2.9.25] - 2026-12-01
 
 * **An eighth round of ten fixes.** No new feature.
   * **GUI window (Linux)**: the window's size as it quits is kept for the next start (it was written after the mixer stopped reading); a web page that keeps crashing is reloaded a few times and then given up on for the browser (it was reloaded every half second for ever); a quit signal ends the 30 s wait for the audio server of a `--hidden` start at once.
@@ -40,6 +40,8 @@ the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
   * **Linux**: `app-strips` and `app-buses` are saved whole or not at all (a full disk emptied them); `--quit` with a `--config` that cannot be read quits nothing (it quit the default mixer).
   * **Takes**: a file with no time stamp in a day folder is no longer joined with a file of the same name outside it (one take of twice the length).
   * **Checks and docs**: the structure check sees dependencies written with single quotes, spaces round dots or a quoted `["dependencies"]`; the README and the scene files say a scene holds the hum remover and the noise suppressor.
+
+## [2.9.24] - 2026-12-01
 
 * **A third round of ten fixes.** No new feature.
   * **Page and deck**: the scene menu's Delete says Delete again once its 3 s for the second click are over (a third click deleted); the take box is no longer rewritten and redrawn while nothing in it changes; the deck shows a fader at the bottom as −60.0 dB, which it is (it said −∞ while the strip could still be heard).

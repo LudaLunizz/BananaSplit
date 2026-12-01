@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.25" date="2026-12-01">
+      <description>
+        <p>Fifty more fixes from five code reviews: the window keeps its size on quit, a second start raises the first window on Windows and Linux, the Windows tray icon keeps its colours, MIDI port switches and feedback echoes are handled, takes no longer share file names across sample-rate changes, a hung sound server no longer freezes startup, at most 200 scenes, and more. No new feature.</p>
+      </description>
+    </release>
     <release version="2.9.24" date="2026-12-01">
       <description>
         <p>Fifty fixes from four code reviews: a muted strip keeps its ducker, held keys on the page no longer repeat, sample-exact seeks in variable-bitrate MP3s, a restart after an update with a non-UTF-8 path, wide characters in the terminal mixer, a fader click that keeps its level, a recorder that no longer leaves empty files, and more. No new feature.</p>
