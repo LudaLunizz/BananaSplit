@@ -125,6 +125,11 @@ impl WindowProc {
         cmd.env_remove("DESKTOP_STARTUP_ID").env_remove("XDG_ACTIVATION_TOKEN");
         // Where its messages go besides `fail …` lines: the terminal, if any.
         cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(crate::gui_platform::window_stderr());
+        Self::launch(cmd)
+    }
+
+    /// Run `cmd` (its pipes set) and wait until it says what it can do.
+    fn launch(mut cmd: std::process::Command) -> Result<WindowProc, String> {
         let mut child = cmd.spawn().map_err(|e| format!("cannot start the window: {e}"))?;
         let stdout = child.stdout.take().ok_or("no pipe from the window")?;
         let (tx, rx) = mpsc::channel();
@@ -165,6 +170,10 @@ impl WindowProc {
         match ready_rx.recv_timeout(WINDOW_START) {
             Ok(Ok((mode, tray))) => Ok(WindowProc { child, stdin, mode, tray, rx, gone: false }),
             Ok(Err(why)) => {
+                // (killed first: a process that printed something else than a
+                // hello and goes on running was waited for for ever, with its
+                // window open)
+                let _ = child.kill();
                 let _ = child.wait();
                 Err(why)
             }
@@ -265,6 +274,19 @@ impl WindowStart {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A window process whose first line is no hello and that goes on running
+    /// is ended and reported, not waited for.
+    #[test]
+    fn a_start_that_fails_after_a_line_does_not_hang() {
+        use std::process::Command;
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "echo junk; exec sleep 30"]).stdin(Stdio::piped()).stdout(Stdio::piped());
+        let t0 = std::time::Instant::now();
+        let r = WindowProc::launch(cmd);
+        assert!(r.is_err(), "not a window");
+        assert!(t0.elapsed() < std::time::Duration::from_secs(5), "ended, not waited for: {:?}", t0.elapsed());
+    }
 
     /// The exact first lines on the wire, as the windows always printed them.
     #[test]
