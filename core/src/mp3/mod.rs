@@ -325,11 +325,15 @@ pub fn probe(path: &Path) -> Result<Info, String> {
     };
     let total = info.frames * u64::from(spf);
     match gapless {
-        Some((delay, padding)) if delay + padding <= total => {
+        // also when the tag says more delay and padding than the file holds
+        // yet (a recording's new part, read right after its first frame:
+        // the lead-in of the part before it is still more than the audio):
+        // nothing to play yet, not the lead-in
+        Some((delay, padding)) => {
             info.skip = delay + u64::from(enc::DECODER_DELAY);
-            info.samples = total - delay - padding;
+            info.samples = total.saturating_sub(delay + padding);
         }
-        _ => info.samples = total,
+        None => info.samples = total,
     }
     Ok(info)
 }
@@ -688,6 +692,28 @@ mod tests {
         let mut out = Vec::new();
         while r.read(777, &mut out).unwrap() > 0 {}
         (info, out)
+    }
+
+    /// A part of a recording, read right after its first frame was written:
+    /// the lead-in (the end of the part before it, which only warms the
+    /// encoder up) is longer than the audio so far, and is not played.
+    #[test]
+    fn a_new_part_read_after_its_first_frame_plays_no_lead_in() {
+        let d = tmpdir("lead-in");
+        let tone: Vec<f32> = (0..FRAME).flat_map(|i| [(i as f32 * 0.13).sin() * 0.9; 2]).collect();
+        let mut e = Encoder::new(48000, 320).unwrap();
+        let mut body = Vec::new();
+        e.preroll(&tone, &mut body);
+        e.encode(&vec![0.0f32; 2 * 1100], &mut body);
+        let mut f = e.info_frame();
+        f.extend_from_slice(&body);
+        let p = d.join("part.mp3");
+        std::fs::write(&p, &f).unwrap();
+        let (info, out) = read_all(&p);
+        assert!(info.exact && info.frames == 1, "one frame so far: {} frames", info.frames);
+        let loud = out.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!(loud < 0.01, "{} samples, the lead-in's tone ({loud}) is played", out.len() / 2);
+        let _ = std::fs::remove_dir_all(d);
     }
 
     #[test]
