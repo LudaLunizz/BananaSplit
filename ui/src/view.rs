@@ -216,6 +216,12 @@ impl Mixer {
         }
     }
 
+    /// Let go of every held value whose key starts with `prefix` (a reset:
+    /// the sliders show what the mixer says, not what was dragged to).
+    pub(crate) fn drop_holds(&mut self, prefix: &str) {
+        self.holds.retain(|k, _| !k.starts_with(prefix));
+    }
+
     pub(crate) fn hold(&mut self, key: &str, v: f64, now: f64) {
         self.holds.insert(key.to_string(), (v, now + HOLD));
     }
@@ -1121,6 +1127,18 @@ mod tests {
         for db in [-60.0, -42.5, -12.0, -3.4, 0.0, 6.2, 12.0] {
             assert_eq!(frac_to_db(db_to_frac(db)), db, "{db}");
         }
+    }
+
+    #[test]
+    fn a_reset_lets_go_of_the_held_values_of_that_strip_only() {
+        let mut m = Mixer::default();
+        m.hold("band1/0/g", 6.0, 0.0);
+        m.hold("band2/0/g", 3.0, 0.0);
+        m.hold("dyn1/comp_ratio", 4.0, 0.0);
+        m.drop_holds("band1/");
+        assert_eq!(m.held("band1/0/g", 0.0, 0.1), 0.0, "the mixer's value shows again");
+        assert_eq!(m.held("band2/0/g", 0.0, 0.1), 3.0, "another strip's stays");
+        assert_eq!(m.held("dyn1/comp_ratio", 1.0, 0.1), 4.0);
     }
 
     #[test]
