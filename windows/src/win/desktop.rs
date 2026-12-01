@@ -15,6 +15,11 @@ const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 const RUN_VALUE: &str = "BananaSplit";
 const REG_SZ: u32 = 1;
 const RRF_RT_REG_SZ: u32 = 0x0000_0002;
+const RRF_RT_REG_BINARY: u32 = 0x0000_0008;
+/// Where Task Manager and Settings > Startup apps keep their on/off switch
+/// for a `Run` entry: the value of the same name, whose first byte is even
+/// (02, 06) when it is on and odd (03, 07) when the user switched it off.
+const APPROVED_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run";
 const ERROR_FILE_NOT_FOUND: i32 = 2;
 /// For the console programs started here (PowerShell): no console window,
 /// also when BananaSplit runs in the background without one.
@@ -86,7 +91,15 @@ fn reg_set_run(enable: bool) -> Result<(), String> {
         let r = unsafe {
             RegSetKeyValueW(hkcu(), sub.as_ptr(), name.as_ptr(), REG_SZ, cmd.as_ptr().cast(), (cmd.len() * 2) as u32)
         };
-        if r == 0 { Ok(()) } else { Err(format!("failed to add BananaSplit to the Windows autostart (error {r})")) }
+        if r != 0 {
+            return Err(format!("failed to add BananaSplit to the Windows autostart (error {r})"));
+        }
+        // Ticking the box means on, also after the switch in Task Manager was
+        // turned off: Windows would else never start it (the entry is there).
+        let approved = wide(APPROVED_KEY);
+        // SAFETY: NUL-terminated UTF-16 strings; a missing value is fine.
+        unsafe { RegDeleteKeyValueW(hkcu(), approved.as_ptr(), name.as_ptr()) };
+        Ok(())
     } else {
         // SAFETY: NUL-terminated UTF-16 strings.
         let r = unsafe { RegDeleteKeyValueW(hkcu(), sub.as_ptr(), name.as_ptr()) };
@@ -168,7 +181,33 @@ pub fn run_targets(command: &str, exe: &Path) -> bool {
 /// One left behind by a copy elsewhere (an older version, before it was
 /// moved) does not count, so ticking the box points it here.
 pub fn autostart_enabled() -> bool {
-    run_value().is_some_and(|v| run_targets(&v, &exe_path()))
+    run_value().is_some_and(|v| run_targets(&v, &exe_path())) && startup_approved()
+}
+
+/// Is a `Run` entry's switch (`StartupApproved`) on? Odd first byte: off.
+pub fn approved(bytes: &[u8]) -> bool {
+    bytes.first().is_none_or(|b| b & 1 == 0)
+}
+
+/// The `StartupApproved` switch of the `BananaSplit` entry; on when there is
+/// none (nobody switched it).
+fn startup_approved() -> bool {
+    let (sub, name) = (wide(APPROVED_KEY), wide(RUN_VALUE));
+    let mut buf = [0u8; 64];
+    let mut size = buf.len() as u32;
+    // SAFETY: NUL-terminated UTF-16 strings; `buf` holds `size` bytes.
+    let r = unsafe {
+        RegGetValueW(
+            hkcu(),
+            sub.as_ptr(),
+            name.as_ptr(),
+            RRF_RT_REG_BINARY,
+            std::ptr::null_mut(),
+            buf.as_mut_ptr().cast(),
+            &mut size,
+        )
+    };
+    r != 0 || approved(&buf[..(size as usize).min(buf.len())])
 }
 
 /// Makes the shortcut `$env:BS_LNK` to `$env:BS_EXE --gui`.
@@ -271,6 +310,16 @@ pub fn error_dialog(text: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The switch Task Manager keeps for a Run entry: even first byte on, odd off.
+    #[test]
+    fn the_startup_apps_switch_is_read() {
+        assert!(approved(&[2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), "02: on");
+        assert!(approved(&[6, 0, 0, 0]), "06: on");
+        assert!(approved(&[]), "nothing there: on");
+        assert!(!approved(&[3, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8]), "03: switched off");
+        assert!(!approved(&[7, 0, 0, 0]), "07: off");
+    }
 
     #[test]
     fn run_entry_must_start_this_program() {
