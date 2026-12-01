@@ -512,6 +512,8 @@ unsafe extern "system" {
 #[cfg_attr(windows, link(name = "kernel32"))]
 unsafe extern "system" {
     pub fn CreateEventW(attrs: *mut c_void, manual_reset: BOOL, initial: BOOL, name: *const u16) -> HANDLE;
+    pub fn CreateMutexW(attrs: *mut c_void, initial_owner: BOOL, name: *const u16) -> HANDLE;
+    pub fn GetLastError() -> u32;
     pub fn WaitForSingleObject(h: HANDLE, ms: u32) -> u32;
     pub fn CloseHandle(h: HANDLE) -> BOOL;
     pub fn GetStdHandle(which: u32) -> HANDLE;
