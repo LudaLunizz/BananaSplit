@@ -848,7 +848,13 @@ pub fn scan(folder: &Path, cache: &mut ScanCache) -> Vec<TakeInfo> {
         let (base, part) = split_part(stem);
         let (key, label) = match split_stamp(base) {
             Some((k, l)) => (k.to_string(), l.to_string()),
-            None => (base.to_string(), base.to_string()),
+            // a file of its own: one in a day folder is not the same take as
+            // a file of that name in the folder itself (they played as one,
+            // one after the other, at twice the length)
+            None => match path.parent().filter(|p| *p != folder).and_then(|p| p.file_name()).and_then(|d| d.to_str()) {
+                Some(day) => (format!("{day}/{base}"), base.to_string()),
+                None => (base.to_string(), base.to_string()),
+            },
         };
         let when = split_stamp(base).and_then(|(k, _)| stamp_text(k));
         let g = groups.entry((key, ext)).or_insert_with(|| (when, HashMap::new(), 0, 0));
@@ -1815,6 +1821,24 @@ mod tests {
             ]
         );
         assert_eq!(t[1].frames, 150);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// A file of its own (no time stamp) in a day folder and one of the same
+    /// name in the folder itself are two takes, each its own length.
+    #[test]
+    fn same_named_files_in_two_folders_are_two_takes() {
+        let d = tmpdir("same-name");
+        for name in ["Song.wav", "2026-10-21/Song.wav"] {
+            let p = d.join(name);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            write_wav(&p, Format::Wav16, 48000, 10, |_| (0.1, 0.1));
+        }
+        let t = scan(&d, &mut ScanCache::default());
+        let mut keys: Vec<&str> = t.iter().map(|t| t.key.as_str()).collect();
+        keys.sort_unstable();
+        assert_eq!(keys, ["2026-10-21/Song", "Song"], "{t:?}");
+        assert!(t.iter().all(|t| t.frames == 10 && t.tracks[0].parts.len() == 1), "not one take twice as long");
         let _ = std::fs::remove_dir_all(d);
     }
 
