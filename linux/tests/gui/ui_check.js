@@ -719,6 +719,16 @@ async function until(pred, what, ms = 4000) {
   await until((s) => s.midi && s.midi.learn, "MIDI learning");
   await page.keyboard.press("Escape");
   await until((s) => !(s.midi && s.midi.learn), "Esc on the MIDI window stops learning");
+  // ... also when Esc comes before the page has heard that learning started (a slow
+  // machine): its commands reach the server 300 ms late here
+  await page.route("**/api/cmd", async (r) => { await sleep(300); await r.continue(); });
+  await page.locator("#menubtn").click();
+  await page.locator("#m-midi").click();
+  await page.locator("#midilearnbtn").click();
+  await page.keyboard.press("Escape");
+  await sleep(1500); // the delayed learn, then the stop that waits for it
+  await until((s) => !(s.midi && s.midi.learn), "Esc at once after Learn stops learning too");
+  await page.unroute("**/api/cmd");
 
   // ---- the deck: a fader at the bottom reads −60.0 dB (it still plays), not −∞ ----
   await post({ op: "gain", ch: 2, v: -60 });
