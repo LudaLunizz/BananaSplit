@@ -94,7 +94,7 @@ and install of a release, using `core::release` for every check).
 
 | | `linux/src/` | `windows/src/win/` | `macos/src/mac/` |
 |---|---|---|---|
-| audio backend | `backend.rs`, `jack.rs` (JACK, loaded with `dlopen`) | `wasapi.rs`, `mod.rs` | `coreaudio.rs`, `catypes.rs`, `mod.rs`; decisions without Core Audio in `pure.rs` |
+| audio backend | `backend.rs`, `jack.rs` (JACK, loaded with `dlopen`) | `wasapi.rs`, `mod.rs`; ASIO drivers in `asio/mod.rs`, without Windows calls in `asio/pure.rs` | `coreaudio.rs`, `catypes.rs`, `mod.rs`; decisions without Core Audio in `pure.rs` |
 | system calls | `sys.rs`, `dl.rs` | `ffi.rs` (hand-written declarations, no crates), `sys.rs` | `ffi.rs`, `sys.rs` |
 | virtual cables | `cables.rs` (PipeWire) | `cables.rs` (Splitter and others) | `cables.rs` (BlackHole and others) |
 | channel menus and routing | `chanmenu.rs`, `devices.rs` | `chanmenu.rs`, `route.rs` | `chanmenu.rs`, `route.rs` |

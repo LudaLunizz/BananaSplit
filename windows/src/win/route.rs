@@ -215,8 +215,16 @@ pub fn default_cable<'a>(devs: &'a [DevInfo], default_id: Option<&str>) -> Optio
     default_id.and_then(|id| devs.iter().find(|d| d.id == id)).filter(|d| is_cable(&d.name))
 }
 
+/// An ASIO driver's entry ("ASIO In 1+2 (…)", see `win::asio`), not a
+/// Windows sound device. `@default` and `@physical` never pick one: an ASIO
+/// driver is only opened when a `connect` entry names it.
+pub fn is_asio(d: &DevInfo) -> bool {
+    d.id.starts_with("asio:")
+}
+
 /// Find the device for one `connect` entry.
 pub fn resolve<'a>(pattern: &str, devs: &'a [DevInfo], default_id: Option<&str>) -> Option<&'a DevInfo> {
+    let windows = || devs.iter().filter(|d| !is_asio(d));
     if pattern == DEFAULT_DEVICE {
         // Whatever Windows uses by default, unless that is a virtual cable
         // (see `default_cable`): then the real device `@physical` picks.
@@ -224,14 +232,14 @@ pub fn resolve<'a>(pattern: &str, devs: &'a [DevInfo], default_id: Option<&str>)
             return resolve(PHYSICAL, devs, default_id);
         }
         return default_id
-            .and_then(|id| devs.iter().find(|d| d.id == id))
-            .or_else(|| devs.iter().find(|d| !is_cable(&d.name)));
+            .and_then(|id| windows().find(|d| d.id == id))
+            .or_else(|| windows().find(|d| !is_cable(&d.name)));
     }
     if pattern == PHYSICAL {
-        let default = default_id.and_then(|id| devs.iter().find(|d| d.id == id));
+        let default = default_id.and_then(|id| windows().find(|d| d.id == id));
         return match default {
             Some(d) if !is_virtual(&d.name) => Some(d),
-            _ => devs.iter().find(|d| !is_virtual(&d.name)),
+            _ => windows().find(|d| !is_virtual(&d.name)),
         };
     }
     let p = pattern.trim().to_lowercase();
@@ -263,6 +271,23 @@ mod tests {
 
     fn devs(names: &[&str]) -> Vec<DevInfo> {
         names.iter().enumerate().map(|(i, n)| DevInfo { name: n.to_string(), id: format!("id{i}") }).collect()
+    }
+
+    #[test]
+    fn defaults_never_pick_an_asio_entry() {
+        let asio = |name: &str| DevInfo { name: name.into(), id: format!("asio:X:out:0:1 {name}") };
+        // only ASIO entries: nothing to follow
+        let only = vec![asio("ASIO Out 1+2 (X)")];
+        assert!(resolve(DEFAULT_DEVICE, &only, None).is_none());
+        assert!(resolve(PHYSICAL, &only, None).is_none());
+        // an ASIO entry first, then a real device: the real one
+        let mut outs = vec![asio("ASIO Out 1+2 (X)")];
+        outs.extend(devs(&["Speakers (Realtek(R) Audio)"]));
+        assert_eq!(resolve(DEFAULT_DEVICE, &outs, None).unwrap().id, "id0");
+        assert_eq!(resolve(PHYSICAL, &outs, None).unwrap().id, "id0");
+        // named, it is found like any device
+        assert!(is_asio(resolve("ASIO Out 1+2 (X)", &outs, None).unwrap()));
+        assert!(is_asio(resolve("asio out 1+2", &outs, None).unwrap()));
     }
 
     #[test]

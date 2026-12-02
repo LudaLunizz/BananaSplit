@@ -17,7 +17,13 @@
 //! and every other device is connected through a lock-free ring read by a
 //! drift-correcting resampler (`bananasplit::ring`). Audio threads use MMCSS
 //! "Pro Audio" priority and never allocate, lock or block once running.
+//!
+//! When a strip or bus picks an ASIO entry ("ASIO In 1+2 (…)", see
+//! `super::asio`), that driver is opened and its buffer switch is the clock
+//! instead: the same [`Cycle`] runs in the driver's callback, and every
+//! WASAPI output goes through a ring.
 
+use super::asio;
 use super::ffi::*;
 use super::route::{self, DevInfo};
 use bananasplit::config::Config;
@@ -34,7 +40,7 @@ use std::time::{Duration, Instant};
 
 pub const RATE: u32 = 48_000;
 /// Largest block the master processes at once (WASAPI hands out ~10 ms).
-const MAX_BLOCK: usize = 8192;
+pub(crate) const MAX_BLOCK: usize = 8192;
 /// Ring capacity: one second.
 const RING_FRAMES: usize = RATE as usize;
 /// Extra frames of safety margin in each ring on top of the two periods.
@@ -130,6 +136,11 @@ impl Enumerator {
                 }
             }
             s.push_str(&self.default_id(cap).unwrap_or_default());
+            s.push('\n');
+        }
+        for d in asio::drivers() {
+            s.push_str("asio=");
+            s.push_str(&d.name);
             s.push('\n');
         }
         s
@@ -430,6 +441,8 @@ pub struct Stats {
 }
 
 pub struct Graph {
+    /// The ASIO driver, when one is the clock; stopped first on drop.
+    asio: Option<asio::Host>,
     stop: Arc<AtomicBool>,
     threads: Vec<JoinHandle<()>>,
     pub desc: Vec<String>,
@@ -439,6 +452,7 @@ pub struct Graph {
 
 impl Drop for Graph {
     fn drop(&mut self) {
+        self.asio = None;
         self.stop.store(true, Relaxed);
         for t in self.threads.drain(..) {
             let _ = t.join();
@@ -459,8 +473,23 @@ impl Graph {
     ) -> Result<Graph, String> {
         let caps = en.devices(true)?;
         let rens = en.devices(false)?;
-        let cap_info: Vec<DevInfo> = caps.iter().map(|d| d.info.clone()).collect();
-        let ren_info: Vec<DevInfo> = rens.iter().map(|d| d.info.clone()).collect();
+        // ASIO entries come after the WASAPI devices: index `caps.len() + k`
+        // is `asio_caps[k]` (the same for buses).
+        let drivers = asio::drivers();
+        let named: Vec<&str> = cfg
+            .strips
+            .iter()
+            .flat_map(|s| &s.connect)
+            .chain(cfg.buses.iter().flat_map(|b| &b.connect))
+            .map(String::as_str)
+            .collect();
+        let asio_notes = asio::learn(&drivers, &named);
+        let asio_caps = asio::entries(&drivers, true);
+        let asio_rens = asio::entries(&drivers, false);
+        let cap_info: Vec<DevInfo> =
+            caps.iter().map(|d| d.info.clone()).chain(asio_caps.iter().map(|e| e.info.clone())).collect();
+        let ren_info: Vec<DevInfo> =
+            rens.iter().map(|d| d.info.clone()).chain(asio_rens.iter().map(|e| e.info.clone())).collect();
         let def_cap = en.default_id(true);
         let def_ren = en.default_id(false);
         // Virtual cables switched on in the channel menus become ordinary
@@ -469,7 +498,7 @@ impl Graph {
         let (strip_cable, bus_cable) = crate::win::chanmenu::cable_extra(cfg, &cap_info, &ren_info);
 
         let mut desc = Vec::with_capacity(NUM_STRIPS + NUM_BUSES);
-        let mut errs = Vec::new();
+        let mut errs = asio_notes;
         let mut cables = std::collections::BTreeSet::new();
         let stop = Arc::new(AtomicBool::new(false));
         stats.invalidated.store(false, Relaxed);
@@ -534,19 +563,37 @@ impl Graph {
 
         errs.extend(route::splitter_feedback(&cap_info, &ren_info, &strip_devs, &bus_devs));
 
+        // ---- ASIO: one driver, opened first; it is then the clock -------------
+        let plan = asio::pure::plan(&strip_devs, &bus_devs, caps.len(), rens.len(), &asio_caps, &asio_rens);
+        errs.extend(plan.errs.iter().cloned());
+        let mut asio_host: Option<(asio::Host, asio::Opened)> = None;
+        if let Some(name) = &plan.driver {
+            let d = drivers.iter().find(|d| &d.name == name).expect("the plan's driver is one of `drivers`");
+            match asio::Host::open(d, plan.ins.clone(), plan.outs.clone(), stats.clone()) {
+                Ok(h) => asio_host = Some(h),
+                Err(e) => errs.push(e),
+            }
+        }
+        let asio_on = asio_host.is_some();
+
         // ---- open render streams: first one becomes the master clock ------
+        // (unless an ASIO driver is: then every one goes through a ring)
         let mut master: Option<(usize, Stream)> = None;
         let mut sink_streams: Vec<(usize, Stream)> = Vec::new();
         for (b, idx) in bus_devs.iter().enumerate() {
-            for &i in idx {
+            for &i in idx.iter().filter(|&&i| i < rens.len()) {
                 match open_stream(&rens[i], false) {
-                    Ok(s) if master.is_none() => master = Some((b, s)),
+                    Ok(s) if master.is_none() && !asio_on => master = Some((b, s)),
                     Ok(s) => sink_streams.push((b, s)),
                     Err(e) => errs.push(format!("bus {}: {e}", BUS_IDS[b])),
                 }
             }
         }
-        let master_period = master.as_ref().map_or(480, |(_, s)| s.period_frames as usize);
+        let master_period = match (&asio_host, &master) {
+            (Some((_, o)), _) => o.block,
+            (None, Some((_, s))) => s.period_frames as usize,
+            (None, None) => 480,
+        };
 
         let mut threads = Vec::new();
         // The loops below shadow `stop` with clones for their closures.
@@ -555,6 +602,9 @@ impl Graph {
         // ---- other sinks: master -> ring -> device ------------------------
         let mut sink_prods: Vec<(usize, Producer)> = Vec::new();
         let mut max_out_lat = master.as_ref().map_or(0, |(_, s)| s.buffer_frames + s.latency_frames);
+        if let Some((_, o)) = &asio_host {
+            max_out_lat = max_out_lat.max(o.block as u32 + o.lat_out);
+        }
         for (b, s) in sink_streams {
             let (prod, cons) = ring(RING_FRAMES);
             let target = master_period + s.period_frames as usize + RING_MARGIN;
@@ -567,9 +617,9 @@ impl Graph {
 
         // ---- capture: device -> ring -> master -----------------------------
         let mut readers: Vec<Vec<DriftReader>> = (0..NUM_STRIPS).map(|_| Vec::new()).collect();
-        let mut max_in_lat = 0u32;
+        let mut max_in_lat = asio_host.as_ref().map_or(0, |(_, o)| o.lat_in);
         for (st, idx) in strip_devs.iter().enumerate() {
-            for &i in idx {
+            for &i in idx.iter().filter(|&&i| i < caps.len()) {
                 match open_stream(&caps[i], true) {
                     Ok(s) => {
                         let (prod, cons) = ring(RING_FRAMES);
@@ -595,18 +645,27 @@ impl Graph {
         if let Some(t) = play_tap {
             engine.attach_player(t);
         }
-        let (master_bus, master_stream) = match master {
-            Some((b, s)) => (b, Some(s)),
-            None => (0, None),
+        let mut cycle = Cycle::new(engine, readers, sink_prods, stats.clone(), shared.clone());
+        let asio = match asio_host {
+            Some((host, _)) => {
+                cycle.asio_strips = plan.strip_pos;
+                host.run(Box::new(AsioMaster { cycle, outs: plan.bus_pos }));
+                Some(host)
+            }
+            None => {
+                let (master_bus, master_stream) = match master {
+                    Some((b, s)) => (b, Some(s)),
+                    None => (0, None),
+                };
+                let stop = stop.clone();
+                start(&mut threads, &halt, "vmix-mixer", move || {
+                    master_thread(master_stream, cycle, master_bus, &stop)
+                })?;
+                None
+            }
         };
-        {
-            let (stop, stats, shared) = (stop.clone(), stats.clone(), shared.clone());
-            start(&mut threads, &halt, "vmix-mixer", move || {
-                master_thread(master_stream, engine, readers, master_bus, sink_prods, &stop, &stats, &shared)
-            })?;
-        }
 
-        Ok(Graph { stop, threads, desc, errs, cables: cables.len() })
+        Ok(Graph { asio, stop, threads, desc, errs, cables: cables.len() })
     }
 }
 
@@ -770,17 +829,117 @@ fn sink_thread(s: Stream, mut rd: DriftReader, stop: &AtomicBool, stats: &Stats,
     s.stop();
 }
 
-#[expect(clippy::too_many_arguments, reason = "a thread body: what it owns or shares is moved in at spawn")]
-fn master_thread(
-    out: Option<Stream>,
-    mut eng: Engine,
-    mut strips: Vec<Vec<DriftReader>>,
-    master_bus: usize,
-    mut sinks: Vec<(usize, Producer)>,
-    stop: &AtomicBool,
-    stats: &Stats,
-    shared: &Shared,
-) {
+/// The mixer's side of one period: pull the strips' inputs, mix, push the
+/// buses to the other devices' rings. The WASAPI master thread runs it, or
+/// an ASIO driver's callback (see [`AsioMaster`]). Everything is allocated
+/// in [`Cycle::new`], before the audio starts.
+struct Cycle {
+    eng: Engine,
+    strips: Vec<Vec<DriftReader>>,
+    glitch_seen: Vec<Vec<u32>>,
+    /// per strip: the ASIO inputs it takes, as (left, right) places in the
+    /// `asio_in` list handed to [`Cycle::run`] (empty without ASIO)
+    asio_strips: Vec<Vec<(usize, usize)>>,
+    in_l: Vec<f32>,
+    in_r: Vec<f32>,
+    bus: [[Vec<f32>; 2]; NUM_BUSES],
+    sinks: Vec<(usize, Producer)>,
+    cpu_avg: f32,
+    stats: Arc<Stats>,
+    shared: Arc<Shared>,
+}
+
+impl Cycle {
+    fn new(
+        eng: Engine,
+        strips: Vec<Vec<DriftReader>>,
+        sinks: Vec<(usize, Producer)>,
+        stats: Arc<Stats>,
+        shared: Arc<Shared>,
+    ) -> Cycle {
+        Cycle {
+            glitch_seen: strips.iter().map(|v| vec![0; v.len()]).collect(),
+            asio_strips: vec![Vec::new(); NUM_STRIPS],
+            strips,
+            eng,
+            in_l: vec![0.0; MAX_BLOCK],
+            in_r: vec![0.0; MAX_BLOCK],
+            bus: std::array::from_fn(|_| [vec![0.0; MAX_BLOCK], vec![0.0; MAX_BLOCK]]),
+            sinks,
+            cpu_avg: 0.0,
+            stats,
+            shared,
+        }
+    }
+
+    /// One period of `n` frames (at most `MAX_BLOCK`); the buses' output is
+    /// then in `self.bus[..][..][..n]`.
+    fn run(&mut self, n: usize, asio_in: &[Vec<f32>]) {
+        let t0 = Instant::now();
+        let Cycle { eng, strips, glitch_seen, asio_strips, in_l, in_r, bus, shared, .. } = self;
+
+        // 1) + 2) behind `guard_cycle`: a panic in them is counted
+        // (`Shared::panics`), this block's buses are silenced, and the thread
+        // goes on with the same state (see `guard_cycle` for what is assumed
+        // about it). The caller then hands that silence to the devices, so
+        // the clock and the rings keep their pace.
+        let ran = guard_cycle(&shared.panics, || {
+            // 1) strips: pull every device feeding a strip, summed
+            for (s, readers) in strips.iter_mut().enumerate() {
+                let from_asio = &asio_strips[s];
+                if readers.is_empty() && from_asio.is_empty() {
+                    eng.clear_input(s, 0, n);
+                    eng.clear_input(s, 1, n);
+                    continue;
+                }
+                in_l[..n].fill(0.0);
+                in_r[..n].fill(0.0);
+                for (k, rd) in readers.iter_mut().enumerate() {
+                    rd.read(&mut in_l[..n], &mut in_r[..n], true);
+                    if rd.glitches != glitch_seen[s][k] {
+                        shared.xruns.fetch_add(rd.glitches - glitch_seen[s][k], Relaxed);
+                        glitch_seen[s][k] = rd.glitches;
+                    }
+                }
+                for &(l, r) in from_asio {
+                    for i in 0..n {
+                        in_l[i] += asio_in[l][i];
+                        in_r[i] += asio_in[r][i];
+                    }
+                }
+                eng.load_input(s, 0, &in_l[..n]);
+                eng.load_input(s, 1, &in_r[..n]);
+            }
+
+            // 2) mix (same engine as on Linux)
+            let mut outs = bus.each_mut().map(|pair| {
+                let [l, r] = pair;
+                [&mut l[..n], &mut r[..n]]
+            });
+            eng.process(&mut outs);
+        });
+        if !ran {
+            for ch in bus.iter_mut().flatten() {
+                ch[..n].fill(0.0);
+            }
+        }
+
+        // 3) every output device that is not the clock, through its ring
+        for (b, prod) in self.sinks.iter_mut() {
+            let [l, r] = &self.bus[*b];
+            prod.push_planar(&l[..n], &r[..n]);
+        }
+
+        // DSP load = processing time / block duration
+        let used = t0.elapsed().as_secs_f32() / (n as f32 / RATE as f32) * 100.0;
+        self.cpu_avg += 0.1 * (used - self.cpu_avg);
+        self.stats.cpu.store(self.cpu_avg);
+        self.stats.block.store(n as u32, Relaxed);
+    }
+}
+
+fn master_thread(out: Option<Stream>, mut cy: Cycle, master_bus: usize, stop: &AtomicBool) {
+    let stats = cy.stats.clone();
     let Ok(_com) = ComInit::mta() else {
         stats.invalidated.store(true, Relaxed);
         return;
@@ -789,11 +948,6 @@ fn master_thread(
     // (parameters are dropped after the function's locals).
     let out = out;
     let _mm = Mmcss::pro_audio();
-    // All buffers are allocated here, before the loop.
-    let mut in_l = vec![0.0f32; MAX_BLOCK];
-    let mut in_r = vec![0.0f32; MAX_BLOCK];
-    let mut bus: [[Vec<f32>; 2]; NUM_BUSES] = std::array::from_fn(|_| [vec![0.0; MAX_BLOCK], vec![0.0; MAX_BLOCK]]);
-    let mut glitch_seen: Vec<Vec<u32>> = strips.iter().map(|v| vec![0; v.len()]).collect();
 
     if let Some(s) = &out
         && s.start().is_err()
@@ -805,7 +959,6 @@ fn master_thread(
     // virtual-cable buses still work.
     let tick = Duration::from_millis(10);
     let mut next_tick = Instant::now() + tick;
-    let mut cpu_avg = 0.0f32;
 
     while !stop.load(Relaxed) {
         let n = match &out {
@@ -834,50 +987,11 @@ fn master_thread(
         if n == 0 {
             continue;
         }
-        let t0 = Instant::now();
+        cy.run(n, &[]);
 
-        // 1) + 2) behind `guard_cycle`: a panic in them is counted
-        // (`Shared::panics`), this block's buses are silenced, and the thread
-        // goes on with the same state (see `guard_cycle` for what is assumed
-        // about it). Steps 3 and 4 then hand that silence to the devices, so
-        // the master and the rings keep their pace.
-        let ran = guard_cycle(&shared.panics, || {
-            // 1) strips: pull every device feeding a strip, summed
-            for (s, readers) in strips.iter_mut().enumerate() {
-                if readers.is_empty() {
-                    eng.clear_input(s, 0, n);
-                    eng.clear_input(s, 1, n);
-                    continue;
-                }
-                in_l[..n].fill(0.0);
-                in_r[..n].fill(0.0);
-                for (k, rd) in readers.iter_mut().enumerate() {
-                    rd.read(&mut in_l[..n], &mut in_r[..n], true);
-                    if rd.glitches != glitch_seen[s][k] {
-                        shared.xruns.fetch_add(rd.glitches - glitch_seen[s][k], Relaxed);
-                        glitch_seen[s][k] = rd.glitches;
-                    }
-                }
-                eng.load_input(s, 0, &in_l[..n]);
-                eng.load_input(s, 1, &in_r[..n]);
-            }
-
-            // 2) mix (same engine as on Linux)
-            let mut outs = bus.each_mut().map(|pair| {
-                let [l, r] = pair;
-                [&mut l[..n], &mut r[..n]]
-            });
-            eng.process(&mut outs);
-        });
-        if !ran {
-            for ch in bus.iter_mut().flatten() {
-                ch[..n].fill(0.0);
-            }
-        }
-
-        // 3) master device, written directly
+        // the master device, written directly
         if let Some(s) = &out {
-            let [l, r] = &bus[master_bus];
+            let [l, r] = &cy.bus[master_bus];
             let res = s.write(n as u32, |buf| {
                 for i in 0..n {
                     buf[2 * i] = l[i];
@@ -889,21 +1003,37 @@ fn master_thread(
                 break;
             }
         }
-
-        // 4) every other output device through its ring
-        for (b, prod) in sinks.iter_mut() {
-            let [l, r] = &bus[*b];
-            prod.push_planar(&l[..n], &r[..n]);
-        }
-
-        // DSP load = processing time / block duration
-        let used = t0.elapsed().as_secs_f32() / (n as f32 / RATE as f32) * 100.0;
-        cpu_avg += 0.1 * (used - cpu_avg);
-        stats.cpu.store(cpu_avg);
-        stats.block.store(n as u32, Relaxed);
     }
     if let Some(s) = &out {
         s.stop();
+    }
+}
+
+/// The mixer run by an ASIO driver's buffer switch.
+struct AsioMaster {
+    cycle: Cycle,
+    /// per bus entry: (bus, left, right) places in the driver's output list;
+    /// left == right for a mono output (gets the bus's L+R at half level)
+    outs: Vec<(usize, usize, usize)>,
+}
+
+impl asio::Process for AsioMaster {
+    fn process(&mut self, n: usize, ins: &[Vec<f32>], outs: &mut [Vec<f32>]) {
+        let n = n.min(MAX_BLOCK);
+        self.cycle.run(n, ins);
+        for &(b, l, r) in &self.outs {
+            let [bl, br] = &self.cycle.bus[b];
+            if l == r {
+                for i in 0..n {
+                    outs[l][i] += 0.5 * (bl[i] + br[i]);
+                }
+            } else {
+                for i in 0..n {
+                    outs[l][i] += bl[i];
+                    outs[r][i] += br[i];
+                }
+            }
+        }
     }
 }
 

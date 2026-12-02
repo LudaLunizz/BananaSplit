@@ -120,3 +120,15 @@ licence:
 
 VST is a registered trademark of Steinberg Media Technologies GmbH.
 BananaSplit is not made or endorsed by Steinberg.
+
+The ASIO driver interface (Windows)
+-----------------------------------
+BananaSplit on Windows can use an audio interface's ASIO driver. The driver
+interface (the order of IASIO's methods, the callback, channel and buffer
+structures, the sample type, error and message numbers) is declared by hand
+in Rust (windows/src/win/asio/mod.rs and pure.rs), following the ASIO 2
+interface as Steinberg documents it in its ASIO SDK. No code of the ASIO SDK
+is in BananaSplit, and nothing of it is linked; drivers are found in the
+registry and loaded through COM, as every ASIO host does.
+
+ASIO is a trademark of Steinberg Media Technologies GmbH.

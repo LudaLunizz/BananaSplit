@@ -653,6 +653,10 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### Not released yet
+
+* **ASIO drivers on Windows.** An audio interface's ASIO driver can be picked in the strip and bus menus (`ASIO In 1+2 (…)`, `ASIO Out 1+2 (…)`); it then drives the mixer, and WASAPI devices and virtual cables keep working next to it. One driver at a time, at 48 kHz. See the Windows README's ASIO section. Tested with a stand-in driver in CI, not yet with a real interface.
+
 ### What's new in 2.9.26
 
 * **VST 3 effects on the input strips** (#312). Each input strip can run one VST 3 effect, after its EQ and before its fader: the new **FX** key next to MONO opens the strip's plug-in window (choose an effect, on/off, remove, every parameter as a slider with the plug-in's own value text). Effects are found in `~/.vst3`, `/usr/lib/vst3` and `/usr/local/lib/vst3`; each is tried in a helper process before the mixer loads it. The effect and its settings are kept per strip (`vst3/` next to the config) and come back at the next start; scenes do not hold them. See [VST 3 effects on the strips](#vst-3-effects-on-the-strips). Not yet: the plug-in's own window, buses, Windows and macOS.
