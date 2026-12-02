@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.27" date="2026-12-02">
+      <description>
+        <p>Windows only: an audio interface's ASIO driver can be used next to WASAPI, picked in the strip and bus menus. No change on Linux.</p>
+      </description>
+    </release>
     <release version="2.9.26" date="2026-12-02">
       <description>
         <p>VST 3 effects on the input strips: one plug-in per strip after its EQ, chosen and set in the strip's new FX window, kept per strip across restarts; each plug-in is tried in a separate process before it is loaded. Also: Esc right after Learn in the MIDI window stops learning on a slow machine too.</p>
