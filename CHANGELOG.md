@@ -9,6 +9,11 @@ The text of each release is the "What's new" note of that release, kept in
 tag could not be found. Each release's files, checksums and signature are on
 the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
+## [2.9.28] - 2026-12-02
+
+* **README and NOTICE: ASIO credit.** The README lists ASIO drivers on Windows under Features and credits the ASIO interface under Credits (declared by hand from Steinberg's documentation, no ASIO SDK code; ASIO is a trademark of Steinberg Media Technologies GmbH). README and NOTICE say BananaSplit is not made or endorsed by Steinberg (#320).
+* **pin-project-lite 0.2.19.** crates.io yanked every older version, so the macOS, Windows and window (`ui/`) builds now lock 0.2.19 (#322). No change in what the app does.
+
 ## [2.9.27] - 2026-12-02
 
 * **ASIO drivers on Windows.** An audio interface's own ASIO driver can be used next to WASAPI: every installed driver adds entries to the strip and bus menus (`ASIO In 1+2`, `ASIO In 1`, `ASIO Out 1+2`, … followed by the driver's name), which are ordinary `connect =` entries in the config. When a channel uses one, BananaSplit opens that driver at 48 kHz with the buffer size of its control panel and the driver's callback becomes the mixer's clock; WASAPI devices and virtual cables keep working through the drift-correcting rings. One driver at a time; a driver that asks to be reset (new buffer size or rate) is reopened by itself; inputs and outputs in 16, 24 and 32-bit integer and 32/64-bit float. The host is BananaSplit's own code (no ASIO SDK code, see NOTICE), tested on Windows in CI with a stand-in driver; not yet with a real interface. `--list-devices` lists the ASIO entries too.
