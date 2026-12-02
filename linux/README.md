@@ -653,9 +653,9 @@ New in 2.6:
 
 The changes in each version, newest first.
 
-### Not released yet
+### What's new in 2.9.27
 
-* **ASIO drivers on Windows.** An audio interface's ASIO driver can be picked in the strip and bus menus (`ASIO In 1+2 (…)`, `ASIO Out 1+2 (…)`); it then drives the mixer, and WASAPI devices and virtual cables keep working next to it. One driver at a time, at 48 kHz. See the Windows README's ASIO section. Tested with a stand-in driver in CI, not yet with a real interface.
+* **ASIO drivers on Windows** (#316). An audio interface's ASIO driver can be picked in the strip and bus menus (`ASIO In 1+2 (…)`, `ASIO In 1`, `ASIO Out 1+2 (…)`); it then drives the mixer at 48 kHz with the buffer size of its own control panel, and WASAPI devices and virtual cables keep working next to it. One driver at a time; no new config keys. See the Windows README's ASIO section. Tested on Windows with a stand-in driver, not yet with a real interface: please open an issue if yours does not work.
 
 ### What's new in 2.9.26
 
