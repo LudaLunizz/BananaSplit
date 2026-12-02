@@ -60,6 +60,13 @@ player workers; the window is a separate process that talks to the mixer). They 
 every setting and meter. Control threads write settings; the audio thread reads
 them once per cycle (`Engine` ramps the changes) and writes the meters.
 
+On Linux a strip's VST 3 effect has two halves: the audio half runs in the
+engine's cycle (handed over through `core::insert::InsertTap`), everything
+else (set-up, parameters, state, shut-down) on one plug-in host thread
+(`linux/src/vst3/mod.rs`). The plug-in's own code runs in the mixer's process;
+the no-allocation rule below covers BananaSplit's side of it, not what a
+plug-in does inside its `process`.
+
 ## Codemap: `core/src/`
 
 | File | What it owns |
@@ -68,6 +75,7 @@ them once per cycle (`Engine` ramps the changes) and writes the meters.
 | `eq.rs` | the 6-band EQ on every strip and bus |
 | `dynamics.rs` | gate and compressor on every input strip |
 | `limiter.rs` | the limiter, last stage of each bus |
+| `insert.rs` | the hand-over of a strip's plug-in effect (an `Insert`) to the audio thread and back, without allocating there |
 | `recorder.rs`, `mp3/` | recording to WAV or MP3, with the project's own MP3 encoder and decoder |
 | `player.rs` | playing recordings back into the mixer |
 | `ring.rs`, `vban/` | carrying audio between devices' clocks and rates; VBAN network audio compatible with Voicemeeter (`proto`, `tx`, `rx`, `resample`) |
@@ -91,6 +99,7 @@ and install of a release, using `core::release` for every check).
 | virtual cables | `cables.rs` (PipeWire) | `cables.rs` (Splitter and others) | `cables.rs` (BlackHole and others) |
 | channel menus and routing | `chanmenu.rs`, `devices.rs` | `chanmenu.rs`, `route.rs` | `chanmenu.rs`, `route.rs` |
 | MIDI | `midi.rs` (ALSA sequencer, `dlopen`) | `midi.rs` (WinMM) | `midi.rs` (CoreMIDI), plain parts in `pure/midi.rs` |
+| plug-in effects on the strips | `vst3/` (VST 3 host: `abi.rs` the interfaces, `host.rs` the host's objects, `module.rs` loading a bundle, `plugin.rs` one plug-in and its audio half, `scan.rs` the helper processes, `mod.rs` the host thread, saving and the API) | none | none |
 | window and tray | `shell.rs` | `window.rs`, `tray.rs` | `app.rs` |
 | desktop integration | `desktop.rs`, `lowlat.rs` | `desktop.rs`, `console.rs`, `endsession.rs` | `desktop.rs` |
 | apps keep their strip | `apphome.rs` | `apphome.rs`, `apppolicy.rs` | none |

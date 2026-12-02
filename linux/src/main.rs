@@ -18,10 +18,12 @@ mod shell;
 mod sys;
 use bananasplit::{clock, tui};
 mod update;
+mod vst3;
 
 use backend::{Backend, Wiring};
 use bananasplit::config::Config;
 use bananasplit::engine::{NUM_STRIPS, Shared};
+use bananasplit::insert::InsertTap;
 use bananasplit::player::{PlayTap, Player};
 use bananasplit::recorder::{self, RecTap, Recorder};
 use bananasplit::scenes::SceneStore;
@@ -217,6 +219,7 @@ fn main() -> ExitCode {
     match argv.first().map(String::as_str) {
         Some(cables::REAPER_FLAG) => return cables::reaper_main(argv.get(1).map_or("", String::as_str)),
         Some(gui::WINDOW_FLAG) => return shell::main(&argv[1..]),
+        Some(f @ (vst3::SCAN_FLAG | vst3::PROBE_FLAG)) => return vst3::helper_main(f, &argv[1..]),
         Some(ERROR_DIALOG_FLAG) => {
             shell::error_dialog(argv.get(1).map_or("", String::as_str));
             return ExitCode::SUCCESS;
@@ -507,9 +510,19 @@ fn run(args: Args) -> Result<(), String> {
     let vban_tap = VbanTap::new();
     // The player has a control only in the GUI.
     let play_tap = args.gui.then(PlayTap::new);
-    let backend = Backend::start(client, shared.clone(), tap.clone(), Some(vban_tap.clone()), play_tap.clone())?;
+    let insert_tap = InsertTap::new();
+    let backend = Backend::start(
+        client,
+        shared.clone(),
+        tap.clone(),
+        Some(vban_tap.clone()),
+        play_tap.clone(),
+        Some(insert_tap.clone()),
+    )?;
     // The rate the server really runs the mixer at (see Backend::start).
     let rate = backend.sample_rate();
+    // The strips' VST 3 effects, as they were left (kept next to the config).
+    vst3::start(insert_tap, shared.clone(), args.config.parent().unwrap_or(Path::new(".")).join("vst3"));
     let recorder = tap.map(|t| {
         Arc::new(
             Recorder::new(t, rate, cfg.recorder.settings())
@@ -556,6 +569,7 @@ fn run(args: Args) -> Result<(), String> {
     if let Some(rec) = &recorder {
         rec.shutdown(); // finish the files while the audio thread still runs
     }
+    vst3::shutdown(); // save the plug-ins and take them off while the engine runs
     drop(backend); // close JACK first...
     drop(cables); // ...then remove the cables
     result

@@ -9,6 +9,10 @@ The text of each release is the "What's new" note of that release, kept in
 tag could not be found. Each release's files, checksums and signature are on
 the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
+## [Unreleased]
+
+* **VST 3 effects on the input strips (Linux).** Each input strip can run one VST 3 effect, after its EQ and before its fader: the new **FX** key on the strip opens its window (choose an effect, on/off, remove, every parameter as a slider with the plug-in's own value text). Effects are found in `~/.vst3`, `/usr/lib/vst3` and `/usr/local/lib/vst3`; instruments are left out. Each plug-in is tried in a helper process before the mixer loads it, and one that was loading at start-up when BananaSplit stopped is not loaded again by itself. The plug-in and its settings are kept per strip (`vst3/` next to the config) and come back at the next start; scenes do not hold them. The GAIN knob works before the effect, its latency is added to its strip only, and putting it on, taking it off and bypassing fade over one cycle. The host is BananaSplit's own code: no Steinberg SDK and no crates (the interfaces are declared from Steinberg's MIT headers, see NOTICE). API: `GET /api/vst3`, `GET /api/vst3/<ch>` and `op=vst3` (with the token). Not yet: the plug-in's own window, Windows and macOS.
+
 ## [2.9.25] - 2026-12-01
 
 * **An eighth round of ten fixes.** No new feature.

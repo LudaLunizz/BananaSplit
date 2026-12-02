@@ -25,6 +25,7 @@
 - **Per-channel menus** to pick devices, apps and a virtual cable for every channel.
 - **Input gain, pan and a 6-band EQ** on every channel, with mute, solo and mono, a **gate and compressor** on every input strip, and a **limiter** on every bus.
 - **A ducker and a clip guard on every strip.** The music goes down smoothly while you talk (any strip can duck any other, read in the same cycle, no added latency), and a ceiling at the end of each strip keeps a shout or a hot gain from clipping, with any microphone.
+- **VST 3 effects on the input strips (Linux).** One plug-in per strip (a reverb, an LSP compressor, …), after its EQ and before its fader, with its parameters as sliders in the strip's FX window. Each plug-in is tried in a separate process before it is loaded, and comes back with its settings at the next start. The host is BananaSplit's own code (no SDK, no crates); the plug-in's own latency is added to its strip only.
 - **VBAN network audio**, compatible with Voicemeeter.
 - **Multitrack recorder (MP3 or WAV) and player**, plus saved **scenes**. The recorder stops cleanly, and won't start, when less than 1 GB is free on its disk.
 - **Borders that tell you at a glance what a channel does.** Green: the selected channel. Blue: the buses playing to the output you listen on. Red: the channels being recorded. Yellow: the buses an app (Discord, OBS) takes sound from (Linux). Several can stack as rings.
@@ -40,7 +41,7 @@
 
 ## Why BananaSplit
 
-As of November 2026, Linux has several good tools in this space. [PulseMeeter](https://github.com/theRealCarneiro/pulsemeeter) is a Voicemeeter-inspired routing mixer on PulseAudio or PipeWire. [PipeWeaver](https://github.com/pipeweaver/pipeweaver) builds virtual sources and matrix mixes on PipeWire, aimed at streaming. [EasyEffects](https://github.com/wwmm/easyeffects) puts chains of effects (many of them plugins) on the input and output of PipeWire apps. On Windows, [Voicemeeter](https://vb-audio.com/Voicemeeter/) is the long-standing virtual mixer this project takes its layout from. Newer Rust projects such as [Weir](https://github.com/Mourty/Weir) and [sink](https://github.com/NC1107/sink) do similar things on PipeWire, and on Windows and macOS Elgato's [Wave Link](https://www.elgato.com/us/en/s/wave-link) 3 is a free mixer that hosts VST3 and AU plugins and needs no Elgato hardware (BananaSplit hosts no plugins). On macOS, Rogue Amoeba's [Loopback](https://rogueamoeba.com/loopback/) and [SoundSource](https://rogueamoeba.com/soundsource/) are paid, and [BlackHole](https://github.com/ExistentialAudio/BlackHole) is a free virtual device with no mixer of its own. Each of them may suit you better; check what they offer today.
+As of November 2026, Linux has several good tools in this space. [PulseMeeter](https://github.com/theRealCarneiro/pulsemeeter) is a Voicemeeter-inspired routing mixer on PulseAudio or PipeWire. [PipeWeaver](https://github.com/pipeweaver/pipeweaver) builds virtual sources and matrix mixes on PipeWire, aimed at streaming. [EasyEffects](https://github.com/wwmm/easyeffects) puts chains of effects (many of them plugins) on the input and output of PipeWire apps. On Windows, [Voicemeeter](https://vb-audio.com/Voicemeeter/) is the long-standing virtual mixer this project takes its layout from. Newer Rust projects such as [Weir](https://github.com/Mourty/Weir) and [sink](https://github.com/NC1107/sink) do similar things on PipeWire, and on Windows and macOS Elgato's [Wave Link](https://www.elgato.com/us/en/s/wave-link) 3 is a free mixer that hosts VST3 and AU plugins and needs no Elgato hardware (BananaSplit hosts VST 3 effects on Linux only). On macOS, Rogue Amoeba's [Loopback](https://rogueamoeba.com/loopback/) and [SoundSource](https://rogueamoeba.com/soundsource/) are paid, and [BlackHole](https://github.com/ExistentialAudio/BlackHole) is a free virtual device with no mixer of its own. Each of them may suit you better; check what they offer today.
 
 What BananaSplit offers is one Voicemeeter Banana-style mixer, with the same strips, buses and window on Linux, Windows and macOS:
 
@@ -50,7 +51,7 @@ What BananaSplit offers is one Voicemeeter Banana-style mixer, with the same str
 - MIDI controllers (faders, levels, EQ bands, gate and compressor settings, the player and VBAN streams), a local HTTP API (API v1) and a touch deck page;
 - an updater that installs only releases signed with BananaSplit's release key.
 
-BananaSplit does not host VST, LV2 or AU plugins. Its EQ, gate, compressor and limiter are its own code.
+On Linux BananaSplit runs one VST 3 effect per input strip; it does not host LV2 or AU plugins, and on Windows and macOS no plugins yet. Its EQ, gate, compressor and limiter are its own code.
 
 Some design choices, and the reasons written down for them:
 
@@ -69,6 +70,7 @@ Some design choices, and the reasons written down for them:
 | Yellow app borders (which buses an app records) | Yes | No | No |
 | Updater | Installs the portable package or the .deb (password asked); the Flatpak only checks | Installs the new `bananasplit.exe` (in a folder it can write to) | Checks and opens the release page; you replace the app yourself |
 | MIDI backend | ALSA sequencer | WinMM | CoreMIDI |
+| VST 3 effects on the input strips | Yes, from `~/.vst3`, `/usr/lib/vst3` and `/usr/local/lib/vst3` (the Flatpak: `~/.vst3` only); parameters as sliders, not the plug-in's own window yet | No | No |
 | `buffer_size` setting | The period asked of PipeWire | Not used | The IO cycle asked of each device |
 | Latency documentation | Measured round trips and tuning ([Latency](linux/README.md#latency)) | How the buffers work, no measured figures ([Latency and buffers](windows/README.md#latency-and-buffers)) | The buffer setting, no measured figures ([Devices](macos/README.md#devices)) |
 | Local API answers only your own user | Yes (`/proc/net/tcp`) | Yes (Windows' TCP tables) | Yes (the kernel's TCP list; IPv4 only) |
@@ -312,3 +314,5 @@ Releases up to and including 2.8.22 were published under the MIT License and sta
 ### Credits
 
 The flashbang that plays when the page turns light is [Silvertree2010](https://github.com/Silvertree2010)'s, from [ApolloOffice](https://github.com/Silvertree2010/ApolloOffice) (AGPL-3.0). That part keeps its licence; see [NOTICE](NOTICE) and [LICENSE-AGPL-3.0](LICENSE-AGPL-3.0).
+
+The VST 3 interfaces the Linux app talks to plug-ins through are declared from Steinberg's [vst3_pluginterfaces](https://github.com/steinbergmedia/vst3_pluginterfaces) (MIT); see [NOTICE](NOTICE). VST is a registered trademark of Steinberg Media Technologies GmbH.

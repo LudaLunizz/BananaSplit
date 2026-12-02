@@ -107,7 +107,7 @@ page). Everything else works without it.
 
 | API | What |
 |---|---|
-| `POST /api/cmd` | `quit`, `update` (every `a`), `install`, `autoupdate`, `autostart`, `openfolder`, `deck`, `source`, `rec`, `recset` with a `folder`, `vban`, `vbanport`, `vbanin`, `vbanout`, `midibind` with a protected API v1 path as its `target` (from 2.9.22: a MIDI control would do it later without asking); on Windows and macOS `cables` with `a` = `page`, `splitter`, `sound` or `midi` |
+| `POST /api/cmd` | `quit`, `update` (every `a`), `install`, `autoupdate`, `autostart`, `openfolder`, `deck`, `source`, `rec`, `recset` with a `folder`, `vban`, `vbanport`, `vbanin`, `vbanout`, `midibind` with a protected API v1 path as its `target` (from 2.9.22: a MIDI control would do it later without asking); on Windows and macOS `cables` with `a` = `page`, `splitter`, `sound` or `midi`; on Linux `vst3` (every `a`: it loads and runs plug-in code) |
 | API v1 paths | `/recorder/recording` and everything under `/vban/`: `on`, `port`, `in/<n>/...` and `out/<n>/...` (every setting of an incoming or outgoing stream) |
 | API v1 shortcuts | `POST /api/v1/recorder/start`, `POST /api/v1/recorder/stop` |
 
@@ -159,6 +159,8 @@ header after each BananaSplit start, or run a small script that reads the file.
 | `GET /api/devices` | What each channel can be connected to: the lists behind the channel menus (JSON). |
 | `GET /api/update` | The updater's release page and notes (JSON). |
 | `GET /api/cables` | Windows and macOS only: the virtual cables found and the system's defaults (JSON). 404 on Linux. |
+| `GET /api/vst3` | Linux only: the VST 3 effects found and what each input strip runs (JSON, [below](#other-answers)). |
+| `GET /api/vst3/<ch>` | Linux only: strip `ch`'s (0 to 5) plug-in with its parameters (JSON). |
 | `POST /api/cmd` | One change, form-encoded: [the commands](#post-apicmd-the-commands). |
 | `GET /api/v1/state` | The state with the API's version and `rev`: [API v1](#api-v1). |
 | `GET /api/v1/paths` | Every value API v1 can change, with its range and value now. |
@@ -302,6 +304,20 @@ number.
 system's sound settings), `seen` (the first-start welcome was shown), and `splitter` (Windows) or
 `midi` (macOS, Audio MIDI Setup). Any other `op` is refused: *unknown op "zzz"*.
 
+**Linux only:** `vst3`, the VST 3 effect on an input strip (one per strip, after its EQ and
+before its fader), with the [token](#the-token) and an `a`:
+
+| `a` | Fields | What it does | Answers |
+|---|---|---|---|
+| `scan` | | Looks for effects in `~/.vst3`, `/usr/lib/vst3`, `/usr/local/lib/vst3` (and the multi-arch `/usr/lib/<arch>/vst3`), each bundle read in a helper process. Instruments are left out. | `found 12 effects` (`; 1 plug-in files could not be read`) |
+| `load` | `ch`, `path`, `class` (as `GET /api/vst3` lists them) | Tries the plug-in in a helper process, then runs it on strip `ch` (replacing the one there). Only a bundle the scan found is loaded. | `Dragonfly Hall Reverb on strip 1` |
+| `remove` | `ch` | Takes the strip's plug-in off. | `strip 1 has no plug-in` |
+| `bypass` | `ch`, `on` (`1`/`0`) | On: the strip passes as it is (the plug-in does not touch its sound; parameter changes still reach it). | `bypassed`, `on` |
+| `param` | `ch`, `id`, `value` (0 to 1) | Sets a parameter (normalized), as the plug-in sees it from its next block. Read-only parameters are refused. | the value as the plug-in writes it, e.g. `-12.0` |
+| `retry` | `ch` | Loads the saved plug-in again after it was left out at start-up. | `Dragonfly Hall Reverb on strip 1` |
+
+Refusals are 400 with the reason (`no plug-in running on this strip`, `not one of the effects found (scan again?)`, `... did not pass its check: the plug-in crashed (signal 11)` ...).
+
 ## The state
 
 `GET /api/state` returns it once, `GET /api/events` sends it again whenever it changes (about 30
@@ -368,6 +384,15 @@ main loop is busy.
 
 **`GET /api/update`.** `{"page", "notes", "manual", "rev"}`: the release's page and notes, `manual`
 (why it has to be installed by hand, or `null`). 404 without an updater.
+
+**`GET /api/vst3`** (Linux). `scanned` (false until the first `op=vst3&a=scan`: this request never
+scans), `plugins` [{`path`, `class`, `name`, `vendor`, `version`, `sub` (its categories, `Fx|Reverb`)}],
+`errors` (bundles that could not be read, with why) and `strips`: six objects {`ch`, and with a
+plug-in: `name`, `path`, `class`, `bypass`, `running`, and while it runs `latency` (samples), `rate`,
+`vendor`; `error` when it is not running}. **`GET /api/vst3/<ch>`**: the same object for one strip
+with `params` [{`id`, `title`, `units`, `steps` (0 continuous, 1 on/off, n: n + 1 steps), `value` and
+`default` (0 to 1), `ro` (read-only, e.g. a meter), `bypass` (the plug-in's own bypass), `text` (the
+value as the plug-in writes it)}]; hidden parameters are left out. Other paths under `/api/vst3/` are 404.
 
 **`GET /api/cables`** (Windows and macOS). Windows: `splitter` {`found`, `cables`, `missing`}, `pairs`
 (VB-Audio cables), `voicemeeter`, `output` and `input` (the system's defaults: `name`, `cable`).

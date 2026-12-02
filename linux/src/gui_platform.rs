@@ -82,14 +82,14 @@ pub fn write_private_file(path: &Path, text: &str) -> std::io::Result<()> {
     written
 }
 
-/// Linux has no extra `GET` endpoint.
-pub fn get(_path: &str) -> Option<Result<String, String>> {
-    None
+/// The strips' VST 3 effects: `GET /api/vst3` and `GET /api/vst3/<ch>`.
+pub fn get(path: &str) -> Option<Result<String, String>> {
+    crate::vst3::get(path)
 }
 
-/// Linux has no extra `op`.
-pub fn command(_hub: &Hub, _op: &str, _form: &Form) -> Option<Result<String, String>> {
-    None
+/// The strips' VST 3 effects: `op=vst3` (see `crate::vst3`).
+pub fn command(_hub: &Hub, op: &str, form: &Form) -> Option<Result<String, String>> {
+    (op == "vst3").then(|| crate::vst3::command(form.fields()))
 }
 
 /// argv[0] of the helper processes (also when started from /proc/self/exe).
