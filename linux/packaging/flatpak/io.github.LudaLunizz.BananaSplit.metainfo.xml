@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.26" date="2026-12-02">
+      <description>
+        <p>VST 3 effects on the input strips: one plug-in per strip after its EQ, chosen and set in the strip's new FX window, kept per strip across restarts; each plug-in is tried in a separate process before it is loaded. Also: Esc right after Learn in the MIDI window stops learning on a slow machine too.</p>
+      </description>
+    </release>
     <release version="2.9.25" date="2026-12-01">
       <description>
         <p>Fifty more fixes from five code reviews: the window keeps its size on quit, a second start raises the first window on Windows and Linux, the Windows tray icon keeps its colours, MIDI port switches and feedback echoes are handled, takes no longer share file names across sample-rate changes, a hung sound server no longer freezes startup, at most 200 scenes, and more. No new feature.</p>

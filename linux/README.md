@@ -653,6 +653,12 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### What's new in 2.9.26
+
+* **VST 3 effects on the input strips** (#312). Each input strip can run one VST 3 effect, after its EQ and before its fader: the new **FX** key next to MONO opens the strip's plug-in window (choose an effect, on/off, remove, every parameter as a slider with the plug-in's own value text). Effects are found in `~/.vst3`, `/usr/lib/vst3` and `/usr/local/lib/vst3`; each is tried in a helper process before the mixer loads it. The effect and its settings are kept per strip (`vst3/` next to the config) and come back at the next start; scenes do not hold them. See [VST 3 effects on the strips](#vst-3-effects-on-the-strips). Not yet: the plug-in's own window, buses, Windows and macOS.
+* **MIDI window**: Esc or Close right after *Learn a control* stops learning on a slow machine too (it stayed on for a minute when the page had not yet heard that learning started).
+* **macOS**: the menu bar icon library moved to tray-icon 0.27 (#311). No visible change.
+
 ### What's new in 2.9.25
 
 Fifty more fixes from five more code reviews. No new feature.
