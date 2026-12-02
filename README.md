@@ -26,6 +26,7 @@
 - **Input gain, pan and a 6-band EQ** on every channel, with mute, solo and mono, a **gate and compressor** on every input strip, and a **limiter** on every bus.
 - **A ducker and a clip guard on every strip.** The music goes down smoothly while you talk (any strip can duck any other, read in the same cycle, no added latency), and a ceiling at the end of each strip keeps a shout or a hot gain from clipping, with any microphone.
 - **VST 3 effects on the input strips (Linux).** One plug-in per strip (a reverb, an LSP compressor, …), after its EQ and before its fader, with its parameters as sliders in the strip's FX window. Each plug-in is tried in a separate process before it is loaded, and comes back with its settings at the next start. The host is BananaSplit's own code (no SDK, no crates); the plug-in's own latency is added to its strip only.
+- **ASIO drivers on Windows.** An audio interface's own ASIO driver can be used next to WASAPI: its inputs and outputs show up in the strip and bus menus, and when a channel uses one, that driver becomes the mixer's clock at 48 kHz (other devices go through drift-correcting rings). One driver at a time. The host is BananaSplit's own code (no ASIO SDK); tested in CI with a stand-in driver, not yet with a real interface.
 - **VBAN network audio**, compatible with Voicemeeter.
 - **Multitrack recorder (MP3 or WAV) and player**, plus saved **scenes**. The recorder stops cleanly, and won't start, when less than 1 GB is free on its disk.
 - **Borders that tell you at a glance what a channel does.** Green: the selected channel. Blue: the buses playing to the output you listen on. Red: the channels being recorded. Yellow: the buses an app (Discord, OBS) takes sound from (Linux). Several can stack as rings.
@@ -316,3 +317,7 @@ Releases up to and including 2.8.22 were published under the MIT License and sta
 The flashbang that plays when the page turns light is [Silvertree2010](https://github.com/Silvertree2010)'s, from [ApolloOffice](https://github.com/Silvertree2010/ApolloOffice) (AGPL-3.0). That part keeps its licence; see [NOTICE](NOTICE) and [LICENSE-AGPL-3.0](LICENSE-AGPL-3.0).
 
 The VST 3 interfaces the Linux app talks to plug-ins through are declared from Steinberg's [vst3_pluginterfaces](https://github.com/steinbergmedia/vst3_pluginterfaces) (MIT); see [NOTICE](NOTICE). VST is a registered trademark of Steinberg Media Technologies GmbH.
+
+The ASIO driver interface the Windows app uses is declared by hand from the ASIO 2 interface as Steinberg documents it; no ASIO SDK code is in BananaSplit or linked into it; see [NOTICE](NOTICE). ASIO is a trademark of Steinberg Media Technologies GmbH.
+
+BananaSplit is not made or endorsed by Steinberg.
