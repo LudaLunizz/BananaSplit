@@ -86,8 +86,16 @@ impl Devs {
 fn read_devs() -> Result<Devs, String> {
     let _com = ffi::ComInit::mta()?;
     let en = wasapi::Enumerator::new()?;
-    let info =
-        |capture| -> Result<Vec<DevInfo>, String> { Ok(en.devices(capture)?.into_iter().map(|d| d.info).collect()) };
+    // the Windows devices, then the installed ASIO drivers' entries
+    let drivers = super::asio::drivers();
+    let info = |capture| -> Result<Vec<DevInfo>, String> {
+        Ok(en
+            .devices(capture)?
+            .into_iter()
+            .map(|d| d.info)
+            .chain(super::asio::entries(&drivers, capture).into_iter().map(|e| e.info))
+            .collect())
+    };
     Ok(Devs { caps: info(true)?, rens: info(false)?, def_cap: en.default_id(true), def_ren: en.default_id(false) })
 }
 

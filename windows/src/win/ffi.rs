@@ -102,6 +102,7 @@ pub const eMultimedia: u32 = 1;
 pub const DEVICE_STATE_ACTIVE: u32 = 1;
 pub const STGM_READ: u32 = 0;
 pub const CLSCTX_ALL: u32 = 0x1 | 0x2 | 0x4 | 0x10;
+pub const CLSCTX_INPROC_SERVER: u32 = 0x1;
 pub const COINIT_MULTITHREADED: u32 = 0;
 pub const COINIT_APARTMENTTHREADED: u32 = 0x2;
 pub const COINIT_DISABLE_OLE1DDE: u32 = 0x4;
@@ -507,6 +508,7 @@ unsafe extern "system" {
     ) -> HRESULT;
     pub fn CoTaskMemFree(p: *mut c_void);
     pub fn PropVariantClear(p: *mut PROPVARIANT) -> HRESULT;
+    pub fn CLSIDFromString(s: *const u16, clsid: *mut GUID) -> HRESULT;
 }
 
 #[cfg_attr(windows, link(name = "kernel32"))]
@@ -590,6 +592,8 @@ unsafe extern "system" {
     pub fn DefWindowProcW(hwnd: HWND, msg: u32, w: usize, l: isize) -> isize;
     pub fn RegisterWindowMessageW(name: *const u16) -> u32;
     pub fn GetMessageW(msg: *mut Msg, hwnd: HWND, min: u32, max: u32) -> BOOL;
+    pub fn PeekMessageW(msg: *mut Msg, hwnd: HWND, min: u32, max: u32, remove: u32) -> BOOL;
+    pub fn GetDesktopWindow() -> HWND;
     pub fn TranslateMessage(msg: *const Msg) -> BOOL;
     pub fn DispatchMessageW(msg: *const Msg) -> isize;
     pub fn PostMessageW(hwnd: HWND, msg: u32, w: usize, l: isize) -> BOOL;
@@ -667,10 +671,32 @@ unsafe extern "system" {
         len: u32,
     ) -> i32;
     pub fn RegDeleteKeyValueW(key: HANDLE, sub: *const u16, value: *const u16) -> i32;
+    pub fn RegOpenKeyExW(key: HANDLE, sub: *const u16, options: u32, access: u32, out: *mut HANDLE) -> i32;
+    pub fn RegEnumKeyExW(
+        key: HANDLE,
+        index: u32,
+        name: *mut u16,
+        name_len: *mut u32,
+        reserved: *mut u32,
+        class: *mut u16,
+        class_len: *mut u32,
+        written: *mut c_void,
+    ) -> i32;
+    pub fn RegCloseKey(key: HANDLE) -> i32;
     pub fn OpenProcessToken(process: HANDLE, access: u32, token: *mut HANDLE) -> BOOL;
     pub fn GetTokenInformation(token: HANDLE, class: u32, info: *mut c_void, len: u32, ret: *mut u32) -> BOOL;
     pub fn EqualSid(a: *mut c_void, b: *mut c_void) -> BOOL;
 }
+
+/// `HKEY_LOCAL_MACHINE`: `(HKEY)(ULONG_PTR)(LONG)0x80000002`, sign-extended.
+pub fn hklm() -> HANDLE {
+    0x8000_0002u32 as i32 as isize as HANDLE
+}
+pub const KEY_READ: u32 = 0x0002_0019;
+pub const ERROR_NO_MORE_ITEMS: i32 = 259;
+pub const RRF_RT_REG_SZ: u32 = 0x0000_0002;
+/// `PeekMessageW`: take the message off the queue.
+pub const PM_REMOVE: u32 = 0x0001;
 
 /// `BCryptGenRandom` with no algorithm handle: the system's preferred RNG.
 pub const BCRYPT_USE_SYSTEM_PREFERRED_RNG: u32 = 0x0000_0002;

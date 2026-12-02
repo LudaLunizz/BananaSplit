@@ -7,9 +7,11 @@
 //! | PipeWire null-sink cables (pactl)  | Splitter or VB-Audio cables (drivers, optional)   |
 //! | JACK port regex in `connect`       | part of a device name in `connect`                |
 //! | termios raw mode, signals          | console raw mode, console control handler        |
+//! | (JACK is the low-latency path)     | an ASIO driver as the clock, when one is picked (`asio`) |
 
 pub mod apphome;
 pub mod apppolicy;
+pub mod asio;
 pub mod cables;
 pub mod chanmenu;
 pub mod console;
@@ -77,6 +79,16 @@ pub fn list_devices() -> Result<String, String> {
             let mark = if def.as_deref() == Some(d.info.id.as_str()) { format!("  [{hint}]") } else { String::new() };
             let virt = if route::is_virtual(&d.info.name) { "  (virtual)" } else { "" };
             o.push_str(&format!("    {}{mark}{virt}\n", d.info.name));
+        }
+        o.push('\n');
+    }
+    let drivers = asio::drivers();
+    if !drivers.is_empty() {
+        o.push_str("ASIO drivers (one at a time; its channels are listed in full once it has been opened)\n");
+        for capture in [true, false] {
+            for e in asio::entries(&drivers, capture) {
+                o.push_str(&format!("    {}\n", e.info.name));
+            }
         }
         o.push('\n');
     }
