@@ -36,7 +36,7 @@
 | Platform | Audio backend | Window |
 | --- | --- | --- |
 | Linux | JACK client on PipeWire's JACK layer or JACK2, PipeWire virtual cables | GTK 3 + WebKitGTK |
-| Windows | WASAPI shared mode, Splitter or VB-Audio cables | Its own (egui), no web view |
+| Windows | WASAPI shared mode or an ASIO driver, Splitter or VB-Audio cables | Its own (egui), no web view |
 | macOS (new) | Core Audio, BlackHole and other loopback cables | Its own (egui), no web view |
 
 ## Why BananaSplit
@@ -63,7 +63,7 @@ Some design choices, and the reasons written down for them:
 
 | | Linux | Windows | macOS |
 | --- | --- | --- | --- |
-| Audio | JACK client (JACK2 or PipeWire's JACK layer); the mixer runs at the server's rate | WASAPI shared mode, 48 kHz | Core Audio, 48 kHz (other device rates are converted) |
+| Audio | JACK client (JACK2 or PipeWire's JACK layer); the mixer runs at the server's rate | WASAPI shared mode, or an interface's ASIO driver as the clock; 48 kHz | Core Audio, 48 kHz (other device rates are converted) |
 | Clocks | One graph clock for every port | One device drives the mixer; the others go through drift-correcting rings | Same as Windows |
 | Virtual cables | Made by BananaSplit itself as PipeWire devices, removed on quit | [Splitter](https://github.com/LudaLunizz/Splitter) (BananaSplit's own driver, a test build) or VB-Audio cables, installed separately | BlackHole, VB-Cable, Loopback or Soundflower, installed separately |
 | Putting an app on a strip | Tick the app in the channel's menu | In Windows' Volume mixer or the app itself; BananaSplit puts apps back on their strip (`app-strips`) | In the app itself |
@@ -190,7 +190,7 @@ sh packaging/bundle.sh       # dist/BananaSplit.app, for Apple silicon and Intel
 │   ├── packaging/    .deb and portable package builder
 │   ├── contrib/      desktop entry, PipeWire snippets, systemd unit
 │   └── assets/
-├── windows/          Windows app (Rust crate, WASAPI, its window from ui/)
+├── windows/          Windows app (Rust crate, WASAPI + ASIO, its window from ui/)
 ├── macos/            macOS app (Rust crate, Core Audio, its window from ui/)
 ├── ui/               the native window of Windows and macOS (Rust crate, egui): the mixer
 │                     drawn without a web view, a client of the same local API as the page
