@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.28" date="2026-12-02">
+      <description>
+        <p>No change in what the app does: credits for Steinberg's ASIO interface in the README and NOTICE, and a dependency update for the macOS and Windows builds.</p>
+      </description>
+    </release>
     <release version="2.9.27" date="2026-12-02">
       <description>
         <p>Windows only: an audio interface's ASIO driver can be used next to WASAPI, picked in the strip and bus menus. No change on Linux.</p>

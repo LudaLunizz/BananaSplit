@@ -653,6 +653,11 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### What's new in 2.9.28
+
+* **Credits for ASIO** (#320). The README and NOTICE credit Steinberg's ASIO interface the Windows app uses (no ASIO SDK code) and say BananaSplit is not made or endorsed by Steinberg.
+* **A dependency update** (#322). The macOS and Windows builds use pin-project-lite 0.2.19, as the older versions were withdrawn from crates.io. No change in what the app does.
+
 ### What's new in 2.9.27
 
 * **ASIO drivers on Windows** (#316). An audio interface's ASIO driver can be picked in the strip and bus menus (`ASIO In 1+2 (…)`, `ASIO In 1`, `ASIO Out 1+2 (…)`); it then drives the mixer at 48 kHz with the buffer size of its own control panel, and WASAPI devices and virtual cables keep working next to it. One driver at a time; no new config keys. See the Windows README's ASIO section. Tested on Windows with a stand-in driver, not yet with a real interface: please open an issue if yours does not work.
