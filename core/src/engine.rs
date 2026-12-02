@@ -3,7 +3,7 @@
 //! Signal flow (identical topology to Voicemeeter Banana, but 6 input strips):
 //!
 //! ```text
-//!  strip input (L,R) + VBAN in ─► sanitize ─► [mono] ─► hum ─► denoise ─► gate ─► comp ─► EQ ─► gain × fader × pan, mute/solo ─► ducker ─► clip guard ─► meter ─┬─► route V1 ─┐
+//!  strip input (L,R) + VBAN in ─► sanitize ─► [mono] ─► hum ─► denoise ─► gate ─► comp ─► EQ ─► [insert] ─► gain × fader × pan, mute/solo ─► ducker ─► clip guard ─► meter ─┬─► route V1 ─┐
 //!                                                                                                                                                             ├─► route V2  │
 //!                                                                                                                                                             ├─► ...       ├─► bus sum ─►
 //!                                                                                                                                                             └─► route B2 ─┘
@@ -62,6 +62,12 @@
 //!   The noise suppressor works in 10 ms frames with a one-frame overlap: a
 //!   strip with it on is the one exception to "zero latency", it reaches the
 //!   buses 960 samples (20 ms) late.
+//! * **Insert.** With inserts attached ([`Engine::attach_inserts`]), a
+//!   strip can run one effect (a plug-in, see [`crate::insert`]) after its
+//!   EQ. Such a strip applies its input gain just before the effect instead
+//!   of with the fader; the effect's own latency is its own (the engine adds
+//!   none and does not delay the other strips to match). A strip without
+//!   one is bit for bit unchanged.
 //! * **VBAN.** With VBAN attached ([`Engine::attach_vban`]), incoming network
 //!   streams are added to their strips' inputs at the start of `process`
 //!   and outgoing streams are fed at the end, through preallocated
@@ -80,6 +86,7 @@
 use crate::cleanup::CleanRt;
 use crate::dynamics::{CG_CEILING, DuckRt, DynParams, DynRt, GUARD, K_KEY, duck_key_index};
 use crate::eq::{EqParams, EqRt};
+use crate::insert::{InsertTap, Slot};
 use crate::limiter::{LimitParams, LimitRt};
 use crate::player::{PlayRt, PlayTap};
 use crate::recorder::{RecRt, RecTap};
@@ -598,6 +605,14 @@ pub struct Engine {
     vban_rt: VbanRt,
     play: Option<Arc<PlayTap>>,
     play_rt: PlayRt,
+    inserts: Option<Arc<InsertTap>>,
+    /// Per strip: the insert it runs (see [`crate::insert`]).
+    insert_rt: [Slot; NUM_STRIPS],
+    /// Per strip: the input gain applied before the insert last cycle (1.0
+    /// without an insert; the fader carries the input gain then).
+    pre_gain: [f32; NUM_STRIPS],
+    /// Bit s set: strip s ran an insert last cycle.
+    had_insert: u8,
 }
 
 impl Engine {
@@ -625,6 +640,10 @@ impl Engine {
             vban_rt: VbanRt::default(),
             play: None,
             play_rt: PlayRt::default(),
+            inserts: None,
+            insert_rt: array::from_fn(|_| None),
+            pre_gain: [1.0; NUM_STRIPS],
+            had_insert: 0,
         }
     }
 
@@ -689,6 +708,12 @@ impl Engine {
     /// Play recordings into the buses (call before the engine goes live).
     pub fn attach_player(&mut self, tap: Arc<PlayTap>) {
         self.play = Some(tap);
+    }
+
+    /// Run the strips' inserts handed over through `tap` (call before the
+    /// engine goes live).
+    pub fn attach_inserts(&mut self, tap: Arc<InsertTap>) {
+        self.inserts = Some(tap);
     }
 
     /// The parameters this engine reads, as given to [`Engine::new`].
@@ -767,6 +792,11 @@ impl Engine {
             return;
         }
 
+        // ---- inserts: take what the control thread handed over -------------
+        if let Some(tap) = self.inserts.as_deref() {
+            tap.swap_in(&mut self.insert_rt);
+        }
+
         // ---- VBAN in: network streams join their strips' inputs ------------
         if let Some(tap) = self.vban.as_deref() {
             self.vban_rt.pull(tap, n, &mut self.scratch, std::time::Instant::now());
@@ -784,12 +814,27 @@ impl Engine {
             let p = &shared.strips[s];
             let silenced = p.mute.load(Relaxed) || (any_solo && !p.solo.load(Relaxed));
             let trim_db = p.trim_db.load();
-            let target = side_gains(silenced, p.gain_db.load(), trim_db, p.pan.load());
             let trim = db_to_gain(clamp_trim(trim_db));
+            // With an insert, the input gain goes before it (ramped like the
+            // fader) and the fader carries only itself and the pan.
+            let has_insert = self.insert_rt[s].is_some();
+            let mut pre0 = self.pre_gain[s];
+            let pre = if has_insert { trim } else { 1.0 };
+            self.pre_gain[s] = pre;
+            let target = side_gains(silenced, p.gain_db.load(), if has_insert { 0.0 } else { trim_db }, p.pan.load());
+            let mut g0 = self.strip_gain[s];
+            if has_insert != (self.had_insert & (1 << s) != 0) {
+                // The insert came or went: the input gain moves between the
+                // two at once, and the fader's ramp starts from the same
+                // total gain, so the cycle stays one straight ramp (two
+                // ramps going opposite ways would bulge in the middle).
+                g0 = g0.map(|g| g * pre0 / pre);
+                pre0 = pre;
+                self.had_insert ^= 1 << s;
+            }
             let routes = p.routes.load(Relaxed);
             let route_target: [f32; NUM_BUSES] = array::from_fn(|b| if routes & (1 << b) != 0 { 1.0 } else { 0.0 });
             route_targets[s] = route_target;
-            let g0 = self.strip_gain[s];
             self.strip_gain[s] = target;
             let mono = p.mono.load(Relaxed);
             let base = s * 2 * MAX_FRAMES;
@@ -810,6 +855,9 @@ impl Engine {
                 self.guards[s].forget();
                 p.dynamics.guard_gr.store(0.0);
                 self.clean[s].listen(&p.dynamics, &l[..n], &r[..n], mono);
+                if let Some(ins) = self.insert_rt[s].as_mut() {
+                    ins.idle(self.rate);
+                }
                 continue;
             }
             live |= 1 << s;
@@ -836,6 +884,21 @@ impl Engine {
             self.clean[s].process(&p.dynamics, l, r, mono);
             self.dynamics[s].process(&p.dynamics, l, r, trim);
             self.eq[s].process(&p.eq, l, r);
+            if pre0 != 1.0 || pre != 1.0 {
+                for i in 0..n {
+                    let g = ramp(pre0, pre, i, n);
+                    l[i] *= g;
+                    r[i] *= g;
+                }
+            }
+            if let Some(ins) = self.insert_rt[s].as_mut() {
+                ins.process(l, r, self.rate);
+                // a plug-in may hand back NaN, inf or absurd levels
+                for i in 0..n {
+                    l[i] = sanitize(l[i]);
+                    r[i] = sanitize(r[i]);
+                }
+            }
             for i in 0..n {
                 l[i] *= ramp(g0[0], target[0], i, n);
                 r[i] *= ramp(g0[1], target[1], i, n);
@@ -1944,5 +2007,136 @@ mod tests {
         rig.run(N, |_, _, _| 2.0);
         assert_eq!(sh.buses[2].limit.load(), LIMIT_OFF_DB);
         assert!(rig.bus(2, 0).iter().all(|&x| x > 2.0), "{}", rig.bus(2, 0)[0]);
+    }
+
+    /// An insert that halves the signal and remembers the largest sample it was given.
+    struct Probe(Arc<AtomicU32>, f32);
+    impl crate::insert::Insert for Probe {
+        fn process(&mut self, l: &mut [f32], r: &mut [f32], _rate: u32) {
+            let mut m = 0.0f32;
+            for x in l.iter_mut().chain(r.iter_mut()) {
+                m = m.max(x.abs());
+                *x *= self.1;
+            }
+            self.0.store(m.to_bits(), Relaxed);
+        }
+    }
+
+    #[test]
+    fn insert_runs_after_the_input_gain_and_before_the_fader() {
+        let (mut rig, sh) = Rig::new();
+        let tap = InsertTap::new();
+        rig.eng.attach_inserts(tap.clone());
+        sh.strips[0].routes.store(1, Relaxed);
+        sh.strips[0].trim_db.store(20.0 * 2f32.log10()); // input gain x2
+        sh.strips[0].gain_db.store(20.0 * 0.5f32.log10()); // fader x0.5
+        for _ in 0..3 {
+            rig.run(N, |s, _, _| if s == 0 { 0.25 } else { 0.0 });
+        }
+        assert!((rig.bus(0, 0)[N - 1] - 0.25).abs() < 1e-6, "{}", rig.bus(0, 0)[N - 1]);
+
+        let seen = Arc::new(AtomicU32::new(0));
+        assert!(tap.offer(0, Some(Box::new(Probe(seen.clone(), 0.5)))).is_ok());
+        rig.run(N, |s, _, _| if s == 0 { 0.25 } else { 0.0 });
+        // the hand-over cycle: input gain ramps in before the insert, out of the fader
+        let b = rig.bus(0, 0);
+        assert!(b.iter().all(|x| x.is_finite() && *x > 0.0), "no gap or jump to silence");
+        assert!(tap.take_retired(0).unwrap().is_none());
+        for _ in 0..2 {
+            rig.run(N, |s, _, _| if s == 0 { 0.25 } else { 0.0 });
+        }
+        // the insert sees the input gain (0.25 x 2) ...
+        assert!((f32::from_bits(seen.load(Relaxed)) - 0.5).abs() < 1e-6);
+        // ... and the fader comes after it: 0.5 halved, then x0.5
+        assert!(rig.bus(0, 0).iter().all(|x| (x - 0.125).abs() < 1e-6), "{}", rig.bus(0, 0)[0]);
+        // other strips' inserts: none, strip 2 unchanged
+        assert!(tap.take_retired(1).is_none());
+
+        // out again: back to the plain path
+        assert!(tap.offer(0, None).is_ok());
+        rig.run(N, |s, _, _| if s == 0 { 0.25 } else { 0.0 });
+        assert!(tap.take_retired(0).unwrap().is_some());
+        rig.run(N, |s, _, _| if s == 0 { 0.25 } else { 0.0 });
+        assert!(rig.bus(0, 0).iter().all(|x| (x - 0.25).abs() < 1e-6), "{}", rig.bus(0, 0)[0]);
+    }
+
+    #[test]
+    fn insert_hand_over_ramps_the_input_gain() {
+        // input gain x4 moving from the fader to before the insert: with a
+        // unity insert the output never leaves the line between the two ends
+        let (mut rig, sh) = Rig::new();
+        let tap = InsertTap::new();
+        rig.eng.attach_inserts(tap.clone());
+        sh.strips[1].routes.store(1, Relaxed);
+        sh.strips[1].trim_db.store(20.0 * 4f32.log10());
+        for _ in 0..3 {
+            rig.run(N, |s, _, _| if s == 1 { 0.1 } else { 0.0 });
+        }
+        let seen = Arc::new(AtomicU32::new(0));
+        assert!(tap.offer(1, Some(Box::new(Probe(seen, 1.0)))).is_ok());
+        rig.run(N, |s, _, _| if s == 1 { 0.1 } else { 0.0 });
+        assert!(rig.bus(0, 0).iter().all(|x| (x - 0.4).abs() < 1e-5), "{:?}", &rig.bus(0, 0)[..4]);
+        rig.run(N, |s, _, _| if s == 1 { 0.1 } else { 0.0 });
+        // and back out, the same
+        assert!(tap.take_retired(1).is_some());
+        assert!(tap.offer(1, None).is_ok());
+        rig.run(N, |s, _, _| if s == 1 { 0.1 } else { 0.0 });
+        assert!(rig.bus(0, 0).iter().all(|x| (x - 0.4).abs() < 1e-5), "{:?}", &rig.bus(0, 0)[..4]);
+        // an input gain move with the insert in: one ramp, no bulge
+        assert!(tap.take_retired(1).is_some());
+        assert!(tap.offer(1, Some(Box::new(Probe(Arc::new(AtomicU32::new(0)), 1.0)))).is_ok());
+        rig.run(N, |s, _, _| if s == 1 { 0.1 } else { 0.0 });
+        sh.strips[1].trim_db.store(0.0);
+        rig.run(N, |s, _, _| if s == 1 { 0.1 } else { 0.0 });
+        let b = rig.bus(0, 0);
+        assert!(b.windows(2).all(|w| w[1] <= w[0] + 1e-7), "falls steadily");
+        assert!((b[N - 1] - 0.1).abs() < 1e-6);
+    }
+
+    #[test]
+    fn insert_output_is_sanitized() {
+        struct Bad;
+        impl crate::insert::Insert for Bad {
+            fn process(&mut self, l: &mut [f32], r: &mut [f32], _rate: u32) {
+                l.fill(f32::NAN);
+                r.fill(1e30);
+            }
+        }
+        let (mut rig, sh) = Rig::new();
+        let tap = InsertTap::new();
+        rig.eng.attach_inserts(tap.clone());
+        sh.strips[0].routes.store(1, Relaxed);
+        assert!(tap.offer(0, Some(Box::new(Bad))).is_ok());
+        for _ in 0..3 {
+            rig.run(N, |_, _, _| 0.5);
+        }
+        assert!(rig.bus(0, 0).iter().all(|&x| x == 0.0));
+        assert!(rig.bus(0, 1).iter().all(|&x| x.is_finite() && x <= MAX_SAMPLE));
+    }
+
+    #[test]
+    fn insert_is_not_run_while_the_strip_is_silent() {
+        let (mut rig, sh) = Rig::new();
+        let tap = InsertTap::new();
+        rig.eng.attach_inserts(tap.clone());
+        sh.strips[0].routes.store(1, Relaxed);
+        sh.strips[0].mute.store(true, Relaxed);
+        struct Idle(Arc<AtomicU32>);
+        impl crate::insert::Insert for Idle {
+            fn process(&mut self, _l: &mut [f32], _r: &mut [f32], _rate: u32) {
+                panic!("run while the strip is silent");
+            }
+            fn idle(&mut self, _rate: u32) {
+                self.0.fetch_add(1, Relaxed);
+            }
+        }
+        let idles = Arc::new(AtomicU32::new(0));
+        assert!(tap.offer(0, Some(Box::new(Idle(idles.clone())))).is_ok());
+        for _ in 0..3 {
+            rig.run(N, |_, _, _| 0.5);
+        }
+        // not run, but told each silent cycle (to take in settings)
+        assert_eq!(idles.load(Relaxed), 3);
+        assert_eq!(sh.panics.load(Relaxed), 0);
     }
 }

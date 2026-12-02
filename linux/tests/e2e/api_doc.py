@@ -108,6 +108,23 @@ try:
     check('text/plain' in h and b == 'gain must be a number', '*/* gets text')
     h, b = req('GET', '/api/state', host='evil.example'); check(h.startswith('HTTP/1.1 403') and b == 'wrong Host', '403 wrong Host')
     h, b = req('POST', '/api/cmd', 'op=mute&ch=0&v=1'); check(h.startswith('HTTP/1.1 403') and b == 'forbidden', '403 without X-BananaSplit')
+    # --- the strips' VST 3 effects (Linux): the API with no plug-ins (CI has none; tests/e2e/vst3.py
+    # runs it with real ones)
+    h, b = req('GET', '/api/vst3'); v3 = json.loads(b)
+    check(h.startswith('HTTP/1.1 200') and v3['scanned'] is False and v3['plugins'] == [] and [s['ch'] for s in v3['strips']] == list(range(6)), f'GET /api/vst3 before a scan (got {b!r})')
+    for k in ('scanned', 'plugins', 'errors', 'strips', 'params', 'running', 'latency'): check(f'`{k}`' in doc, f'api.md names the /api/vst3 key {k}')
+    code, b = cmd('op=vst3&a=scan'); check(code == 403, f'op=vst3 without the token -> 403 (got {code})')
+    code, b = cmd('op=vst3&a=scan', T); check(code == 200 and b.startswith('found '), f'op=vst3&a=scan -> found ... (got {code} {b!r})')
+    check(json.loads(req('GET', '/api/vst3')[1])['scanned'] is True, '/api/vst3 scanned after a scan')
+    for body, want in [('op=vst3&a=load&ch=0&path=/usr/lib/x86_64-linux-gnu/libc.so.6&class=' + '0' * 32, 'not one of the effects found (scan again?)'),
+                       ('op=vst3&a=load&ch=6&path=/x.vst3&class=' + '0' * 32, 'bad channel (0..5)'),
+                       ('op=vst3&a=param&ch=0&id=1&value=0.5', 'no plug-in running on this strip'),
+                       ('op=vst3&a=bypass&ch=0&on=1', 'no plug-in on this strip'), ('op=vst3&a=zzz', 'unknown vst3 action "zzz"')]:
+        code, b = cmd(body, T); check((code, b) == (400, want), f'{body} -> 400 {want!r} (got {code} {b!r})')
+    code, b = cmd('op=vst3&a=remove&ch=0', T); check((code, b) == (200, 'strip 1 has no plug-in'), f'op=vst3&a=remove -> 200 (got {code} {b!r})')
+    h, b = req('GET', '/api/vst3/0'); check(h.startswith('HTTP/1.1 200') and json.loads(b) == {'ch': 0, 'params': []}, f'GET /api/vst3/0 (got {b!r})')
+    for wrong in ['/api/vst3/6', '/api/vst3/x', '/api/vst3/']:
+        check(req('GET', wrong)[0].startswith('HTTP/1.1 404'), f'GET {wrong} is 404')
     # --- the protected operations: refused without the token (saying where it is), done with it
     for body in ['op=quit', 'op=rec&v=1', 'op=vban&v=1', 'op=vbanport&v=6981', 'op=vbanin&slot=0&from=any', 'op=openfolder', 'op=recset&folder=/tmp']:
         code, b = cmd(body); check(code == 403 and 'X-BananaSplit-Token' in b and tokfile in b, f'{body} without the token -> 403 (got {code} {b!r})')

@@ -18,6 +18,14 @@ const RTLD_NOW: c_int = 2;
 #[derive(Clone, Copy)]
 pub struct Handle(NonNull<c_void>);
 
+impl Handle {
+    /// The handle as `dlopen` returned it (for a library's own entry point,
+    /// such as a VST 3 module's `ModuleEntry`).
+    pub fn as_ptr(self) -> *mut c_void {
+        self.0.as_ptr()
+    }
+}
+
 /// The loader's last error ("unknown error" if it has none).
 pub fn error() -> String {
     // SAFETY: dlerror takes no arguments and returns NULL or a C string.

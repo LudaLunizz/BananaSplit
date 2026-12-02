@@ -1,0 +1,130 @@
+{
+ "scanned": true,
+ "plugins": [
+  {
+   "path": "/usr/lib/vst3/lsp-plugins.vst3",
+   "class": "647370206B763136732020206B626272",
+   "name": "Artistic Delay Stereo",
+   "vendor": "LSP VST3",
+   "version": "1.0.31",
+   "sub": "Fx|Delay|Stereo"
+  },
+  {
+   "path": "/usr/lib/vst3/lsp-plugins.vst3",
+   "class": "647370206B31732020202020756E7363",
+   "name": "Compressor Stereo",
+   "vendor": "LSP VST3",
+   "version": "1.0.35",
+   "sub": "Fx|Dynamics|Stereo"
+  },
+  {
+   "path": "/usr/lib/vst3/DragonflyEarlyReflections.vst3",
+   "class": "2046504473616C637265666400000000",
+   "name": "Dragonfly Early Reflections",
+   "vendor": "Michael Willis",
+   "version": "3.2.10",
+   "sub": "Fx|Reverb|Stereo"
+  },
+  {
+   "path": "/usr/lib/vst3/DragonflyHallReverb.vst3",
+   "class": "2046504473616C633172666400000000",
+   "name": "Dragonfly Hall Reverb",
+   "vendor": "Michael Willis and Rob vd Berg",
+   "version": "3.2.10",
+   "sub": "Fx|Reverb|Stereo"
+  },
+  {
+   "path": "/usr/lib/vst3/DragonflyPlateReverb.vst3",
+   "class": "2046504473616C633370666400000000",
+   "name": "Dragonfly Plate Reverb",
+   "vendor": "Michael Willis",
+   "version": "3.2.10",
+   "sub": "Fx|Reverb|Stereo"
+  },
+  {
+   "path": "/usr/lib/vst3/DragonflyRoomReverb.vst3",
+   "class": "2046504473616C633272666400000000",
+   "name": "Dragonfly Room Reverb",
+   "vendor": "Michael Willis",
+   "version": "3.2.10",
+   "sub": "Fx|Reverb|Stereo"
+  },
+  {
+   "path": "/usr/lib/vst3/lsp-plugins.vst3",
+   "class": "6473702067317320202020207767346F",
+   "name": "Gate Stereo",
+   "vendor": "LSP VST3",
+   "version": "1.0.34",
+   "sub": "Fx|Dynamics|Stereo"
+  },
+  {
+   "path": "/usr/lib/vst3/lsp-plugins.vst3",
+   "class": "64737020623173202020202072667563",
+   "name": "Limiter Stereo",
+   "vendor": "LSP VST3",
+   "version": "1.0.32",
+   "sub": "Fx|Dynamics|Stereo"
+  },
+  {
+   "path": "/usr/lib/vst3/lsp-plugins.vst3",
+   "class": "647370206D626B3873202020676A736E",
+   "name": "Multiband Compressor Stereo x8",
+   "vendor": "LSP VST3",
+   "version": "1.0.32",
+   "sub": "Fx|Dynamics|Stereo"
+  },
+  {
+   "path": "/usr/lib/vst3/lsp-plugins.vst3",
+   "class": "64737020706531367320202061356572",
+   "name": "Parametric Equalizer x16 Stereo",
+   "vendor": "LSP VST3",
+   "version": "1.0.35",
+   "sub": "Fx|EQ|Stereo"
+  },
+  {
+   "path": "/usr/lib/vst3/lsp-plugins.vst3",
+   "class": "6473702073643136732020203078786A",
+   "name": "Slapback Delay Stereo",
+   "vendor": "LSP VST3",
+   "version": "1.0.31",
+   "sub": "Fx|Delay|Stereo"
+  }
+ ],
+ "errors": [],
+ "strips": [
+  {
+   "ch": 0,
+   "name": "Dragonfly Hall Reverb",
+   "path": "/usr/lib/vst3/DragonflyHallReverb.vst3",
+   "class": "2046504473616C633172666400000000",
+   "bypass": false,
+   "running": true,
+   "latency": 0,
+   "rate": 48000,
+   "vendor": "Michael Willis and Rob vd Berg"
+  },
+  {
+   "ch": 1
+  },
+  {
+   "ch": 2,
+   "name": "Compressor Stereo",
+   "path": "/usr/lib/vst3/lsp-plugins.vst3",
+   "class": "647370206B31732020202020756E7363",
+   "bypass": true,
+   "running": true,
+   "latency": 0,
+   "rate": 48000,
+   "vendor": "LSP VST3"
+  },
+  {
+   "ch": 3
+  },
+  {
+   "ch": 4
+  },
+  {
+   "ch": 5
+  }
+ ]
+}

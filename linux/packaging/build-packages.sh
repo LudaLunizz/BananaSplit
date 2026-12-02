@@ -85,6 +85,12 @@ install -D -m 0644 "$WORK/bananasplit.service" "$DOC/examples/bananasplit.servic
   echo "License: BSD-3-Clause"
   echo "Comment: RNNoise (nnnoiseless 0.5.2), the noise suppressor; the full licence text is in NOTICE."
   echo
+  echo "Files: linux/src/vst3/abi.rs"
+  echo "Copyright: 2026 the BananaSplit authors"
+  echo "           the VST 3 interface declarations in it: 2026 Steinberg Media Technologies GmbH"
+  echo "License: GPL-3+ and MIT"
+  echo "Comment: Declared by hand from Steinberg's vst3_pluginterfaces (MIT since SDK 3.8.0); the full licence text is in NOTICE. VST is a registered trademark of Steinberg Media Technologies GmbH."
+  echo
   echo "License: AGPL-3"
   echo " The GNU Affero General Public License, version 3; the full text is in"
   echo " /usr/share/doc/bananasplit/LICENSE-AGPL-3.0."

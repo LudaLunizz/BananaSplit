@@ -105,3 +105,58 @@ fn process_never_allocates() {
     ARMED.set(false);
     assert_eq!(EVENTS.load(SeqCst), 0, "heap was touched in the real-time path");
 }
+
+/// A stand-in for a plug-in: scales the strip (and allocates nothing itself).
+struct Scale(f32);
+impl bananasplit::insert::Insert for Scale {
+    fn process(&mut self, l: &mut [f32], r: &mut [f32], _rate: u32) {
+        for x in l.iter_mut().chain(r.iter_mut()) {
+            *x *= self.0;
+        }
+    }
+}
+
+#[test]
+fn inserts_come_and_go_without_the_audio_thread_allocating() {
+    use bananasplit::insert::InsertTap;
+    let sh = Shared::new();
+    let tap = InsertTap::new();
+    let mut eng = Engine::new(sh.clone());
+    eng.attach_inserts(tap.clone());
+    for s in 0..NUM_STRIPS {
+        sh.strips[s].routes.store(1, SeqCst);
+        sh.strips[s].trim_db.store(6.0);
+    }
+    let input = vec![0.25f32; 512];
+    let mut outs_store = vec![vec![0.0f32; 512]; NUM_BUSES * 2];
+    for cycle in 0..3000usize {
+        // the control thread's side (it may allocate): offer, take back, drop
+        let s = cycle % NUM_STRIPS;
+        if let Some(old) = tap.take_retired(s) {
+            drop(old);
+        }
+        if cycle % 3 == 0 {
+            let next: bananasplit::insert::Slot =
+                if cycle % 2 == 0 { Some(Box::new(Scale(0.5 + (cycle % 7) as f32 * 0.1))) } else { None };
+            let _ = tap.offer(s, next);
+        }
+        sh.strips[s].mute.store(cycle % 13 == 0, SeqCst);
+        // the audio thread's side: counted
+        ARMED.set(true);
+        let n = [64usize, 128, 512, 1][cycle % 4];
+        for st in 0..NUM_STRIPS {
+            eng.load_input(st, 0, &input[..n]);
+            eng.load_input(st, 1, &input[..n]);
+        }
+        let mut it = outs_store.iter_mut();
+        let mut outs: [[&mut [f32]; 2]; NUM_BUSES] = std::array::from_fn(|_| {
+            let l = &mut it.next().unwrap()[..n];
+            let r = &mut it.next().unwrap()[..n];
+            [l, r]
+        });
+        assert!(guard_cycle(&sh.panics, || eng.process(&mut outs)));
+        ARMED.set(false);
+        assert!(outs[0][0].iter().all(|x| x.is_finite()), "cycle {cycle}");
+    }
+    assert_eq!(EVENTS.load(SeqCst), 0, "heap was touched in the real-time path");
+}

@@ -111,6 +111,12 @@ class H(BaseHTTPRequestHandler):
         elif p == '/api/cables' and platform in CABLES: self.send(200, 'application/json', json.dumps(CABLES[platform]))
         elif p == '/api/ping': self.send(200, 'text/plain', 'bananasplit-gui')
         elif p == '/api/v1/paths': self.send(200, 'application/json', json.dumps({'api': 1, 'paths': PATHS}))
+        # the strips' VST 3 effects (Linux): a reverb on strip 1, a bypassed compressor on strip 3
+        elif p == '/api/vst3' and platform == 'linux': self.send(200, 'application/json', open(f'{HERE}/canned/vst3.json').read())
+        elif p.startswith('/api/vst3/') and platform == 'linux':
+            ch = p.rsplit('/', 1)[1]
+            body = open(f'{HERE}/canned/vst3-0.json').read() if ch == '0' else json.dumps({'ch': int(ch), 'params': []})
+            self.send(200, 'application/json', body)
         else: self.send(404, 'text/plain', 'not found')
 
 
@@ -165,6 +171,9 @@ def load(**m):
 
 
 def snap(name, selector=None):
+    # no scrollbars: an overlay scrollbar fades in and out on its own clock,
+    # which made a scenario differ between two runs of the same page
+    js('if(!document.getElementById("noscroll")){const st=document.createElement("style");st.id="noscroll";st.textContent="*{scrollbar-width:none!important}";document.head.append(st);}')
     time.sleep(0.5)
     open(f'{outdir}/{name}.png', 'wb').write(base64.b64decode(call('GET', f'{S}/screenshot')))
     text = js('const e = arguments[0] ? document.querySelector(arguments[0]) : document.body; return e ? e.innerText : "(none)"', selector)
@@ -184,6 +193,9 @@ try:
         js('document.getElementById("menubtn").click()'); js('document.getElementById("m-midi").click()')
         wait('document.querySelector("#midibindings tbody tr td")', 'the MIDI bindings'); snap('midi', '#mididlg')
         js('document.getElementById("midiclose").click()')
+    if platform == 'linux' and js('return !!document.getElementById("fxdlg")'):  # pages with plug-ins
+        load(); js('openFx(0)'); wait('document.querySelector("#fxparams .fxrow")', 'the plug-in parameters'); snap('fx', '#fxdlg')
+        js('document.getElementById("fxclose").click()')
     load(); js('toggleChanMenu(0)'); wait('document.querySelector("#cmenu .ci")', 'the strip menu'); snap('chanmenu-strip', '#cmenu')
     load(); js('toggleChanMenu(7)'); wait('document.querySelector("#cmenu .ci")', 'the bus menu'); snap('chanmenu-bus', '#cmenu')
     if platform != 'linux':

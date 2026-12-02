@@ -3,7 +3,8 @@
 //! Everything that touches audio samples (`engine`, the 6-band `eq` on
 //! every strip and bus, the gate and compressor (`dynamics`) on every strip,
 //! the hum remover and noise suppressor (`cleanup`, with the copy of RNNoise
-//! in `rnnoise`) in front of them, the brickwall `limiter` at the end of every
+//! in `rnnoise`) in front of them, the hand-over of a strip's plug-in
+//! effect to the audio thread (`insert`), the brickwall `limiter` at the end of every
 //! bus, the `recorder` that captures them to MP3 or WAV, its own `mp3` encoder and
 //! decoder, the `player` that plays recordings back, `ring`, which carries
 //! audio between devices' clocks and rates on Windows and macOS, and `vban`,
@@ -28,6 +29,7 @@ pub mod dynamics;
 pub mod engine;
 pub mod eq;
 pub mod error;
+pub mod insert;
 pub mod limiter;
 pub mod mp3;
 pub mod player;

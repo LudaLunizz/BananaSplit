@@ -11,6 +11,7 @@ use crate::devices::{self, Resolver, Side, client_of};
 use crate::jack::{JackClient, LATENCY_CAPTURE, LATENCY_PLAYBACK, Port, regex_escape};
 use bananasplit::config::{Config, DEFAULT_DEVICE, PHYSICAL};
 use bananasplit::engine::{BUS_IDS, Engine, LEGACY_BUS_IDS, MAX_FRAMES, NUM_BUSES, NUM_STRIPS, Shared, guard_cycle};
+use bananasplit::insert::InsertTap;
 use bananasplit::player::PlayTap;
 use bananasplit::recorder::RecTap;
 use bananasplit::vban::VbanTap;
@@ -234,13 +235,15 @@ fn keyword(pattern: &str) -> Option<&'static str> {
 impl Backend {
     /// `rec`: recorder tap fed from the process callback (see `bananasplit::recorder`);
     /// `vban`: the network streams' rings (see `bananasplit::vban`);
-    /// `play`: recordings played back into the buses (see `bananasplit::player`).
+    /// `play`: recordings played back into the buses (see `bananasplit::player`);
+    /// `inserts`: the strips' plug-in effects (see `bananasplit::insert`).
     pub fn start(
         client: JackClient,
         shared: Arc<Shared>,
         rec: Option<Arc<RecTap>>,
         vban: Option<Arc<VbanTap>>,
         play: Option<Arc<PlayTap>>,
+        inserts: Option<Arc<InsertTap>>,
     ) -> Result<Backend, String> {
         let pair = |name: &str, input: bool| -> Result<[Port; 2], String> {
             Ok([
@@ -280,6 +283,9 @@ impl Backend {
         }
         if let Some(tap) = play {
             engine.attach_player(tap);
+        }
+        if let Some(tap) = inserts {
+            engine.attach_inserts(tap);
         }
         let shared = engine.shared().clone();
         let rt = Box::into_raw(Box::new(RtCtx { lib: client.lib, shared, engine, ins: in_ports, outs: out_ports }));

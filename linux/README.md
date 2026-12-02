@@ -29,7 +29,7 @@ ASIO and WASAPI are **Windows-only** driver APIs and do not exist on Linux. What
 
 ## Sync and latency
 
-* **Sample-synchronous by design.** The whole mixer (all 11 channels: the 6 strips and the 5 buses, each a stereo pair of JACK ports) is computed inside **one** JACK process callback for the same block of frames. A sample entering any strip at frame *k* leaves every bus at frame *k* of the same cycle. The mixer itself adds **0 samples** of latency.
+* **Sample-synchronous by design.** The whole mixer (all 11 channels: the 6 strips and the 5 buses, each a stereo pair of JACK ports) is computed inside **one** JACK process callback for the same block of frames. A sample entering any strip at frame *k* leaves every bus at frame *k* of the same cycle. The mixer itself adds **0 samples** of latency (a strip's noise suppressor or [VST 3 effect](#vst-3-effects-on-the-strips) adds its own, to that strip only).
 * **Virtual cables add no buffering.** They are nodes in the same PipeWire graph, driven by the same clock, and processed in the same cycle.
 * **Sub-10 ms** depends on the server's period. Use 48 kHz with 128 frames: 2.67 ms per period, which gives about 6–8 ms hardware round-trip including driver headroom. Run `bananasplit --low-latency` once to pin this (see [Latency](#latency)). The UI shows the measured round-trip from JACK's latency API and turns red if it reaches 10 ms or more.
 * **Real-time safe.** The audio callback does no allocation, no locks and no syscalls. If a bug makes the mixer panic in a cycle, that cycle plays silence and the next one runs as usual, instead of the program stopping; the terminal UI shows the count in red and the state has it as `panics` (on all three systems). Every gain, mute, solo, or routing change is ramped over one period, so changes don't click.
@@ -275,6 +275,18 @@ Every input strip has a ducker and a clip guard, in that order, after its fader 
 **Clip guard** (`clipguard = on`, `clipguard_ceiling` −24 to 0 dBFS, default −1): a ceiling at the very end of the strip. A sudden shout, a hot GAIN knob or a fader at +12 never leaves the strip above it, so nothing the strip sends clips on its way to the buses, the stream or a recording. It is the same brickwall as the [bus limiter](#bus-limiter) (no look-ahead, no added latency, a 5 ms hold and an 80 ms release, one gain for left and right), placed on the strip, so it works with any microphone. Below the ceiling the strip is unchanged. It cannot repair sound that clipped before it reached BananaSplit (in the microphone or the sound card): keep the sound card's input level below its top.
 
 The DYN editor shows how far the ducker turns the strip down now and how far the clip guard held it down lately. In the API: `op=duck`, `op=clipguard`, `dynset` with the keys above, and `/strips/{1-6}/duck/...`, `/strips/{1-6}/clipguard/...` in API v1, which MIDI controllers can learn as well.
+
+## VST 3 effects on the strips
+
+Each input strip can run one **VST 3 effect**, after its EQ and before its fader. The **FX** key next to MONO opens the strip's plug-in window: choose an effect, switch it on or off (off = bypassed: the strip passes as it is), remove it, and set every parameter it shows with a slider (double-click: its default; the plug-in's own text for the value: dB, ms, Hz …). Read-only parameters (meters) are shown in amber. The FX key is lit while an effect runs on the strip and has a red edge when the saved one could not be loaded.
+
+* **Where they come from:** `~/.vst3`, `/usr/lib/vst3`, `/usr/local/lib/vst3` and `/usr/lib/<arch>-linux-gnu/vst3`, vendor folders included (the Flatpak sees `~/.vst3` only). Instruments are left out. **Rescan** after installing one.
+* **Tried first:** each bundle is read in a helper process (`bananasplit --vst3-scan`), and each effect is set up and run on a second of silence in another (`--vst3-probe`) before the mixer loads it, so a plug-in that crashes is refused with the reason instead of stopping the mixer. A plug-in that was being loaded at start-up when BananaSplit stopped is not loaded again by itself; the FX window says so and **Load** tries it again.
+* **Where it sits:** strip input → clean-up, gate, compressor, EQ → GAIN knob → **effect** → fader, pan, mute → ducker, clip guard → buses. The GAIN knob moves in front of the effect while one is on the strip (the effect sees the level the meter shows); a strip without one is unchanged bit for bit. Putting one on, taking it off and bypassing fade over one period.
+* **Latency:** the effect's own latency (shown in the window) is added to its strip only; the other strips are not delayed to match. Most effects report 0.
+* **Kept per strip:** `vst3/strips.ini` and `vst3/strip<N>.state` next to the config (the plug-in's own state, as it saves it). They come back at the next start, and follow a change of the server's sample rate. Scenes do not hold them.
+* **Not yet:** the plug-in's own window (its knobs and graphs), effects on the buses, side-chain inputs (a side-chain plug-in gets silence there), MIDI to plug-ins, Windows and macOS.
+* Plug-ins run inside BananaSplit's process, as in any audio program: one that crashes or stalls later takes the mixer with it, and its own code is not held to BananaSplit's no-allocation rule. The host is BananaSplit's own code (no SDK, no crates; the interfaces are declared from Steinberg's MIT headers, see `NOTICE`). It was tested with Ubuntu's `lsp-plugins-vst3` and `dragonfly-reverb-vst3` (26 effects through the audio path, 190 found by a scan).
 
 ## Bus limiter
 
@@ -568,6 +580,9 @@ tests/e2e/run_e2e.sh             # runs the real binary against a mock libjack (
 node tests/gui/ui_check.js       # clicks every control of the app in Chromium (needs Node.js + Playwright)
 node tests/gui/fixes_check.js    # the 2.7.1 fixes that show in the page, in Chromium
 tests/window/run_window_test.sh  # the app window and the tray icon on Xvfb (needs GTK 3, Xvfb, dbus-python)
+# with real VST 3 plug-ins in ~/.vst3 (CI has none; run these in a sandbox):
+BS_VST3_TEST=~/.vst3 cargo test --bin bananasplit -- --ignored real_
+python3 tests/e2e/vst3.py target/release/bananasplit tests/e2e   # after run_e2e.sh built libjack.so.0 there
 ```
 
 The end-to-end test drives BananaSplit's real process callback through a mock JACK server. It checks that impulses fed to two different strips come out on V1 and B1 at the **exact same frame and cycle** they went in, with the correct mix values. It also checks that every output buffer is fully written each cycle, that 8 cables are created, wired and removed, that a stale cable from a crash is cleaned up, and that SIGINT/SIGTERM shut down cleanly. A third phase starts `bananasplit --gui`, drives it over HTTP exactly like the page does (including the security checks and a second `--gui` launch), records strip 1 and V1 in multi mode, and checks that both WAV files hold the impulse on the **same sample** with the correct values.

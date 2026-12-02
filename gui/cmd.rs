@@ -73,6 +73,12 @@ impl Form {
     pub fn get(&self, k: &str) -> Option<&str> {
         self.0.iter().find(|(key, _)| key == k).map(|(_, v)| v.as_str())
     }
+    /// Every field, in order (for an op only one system has).
+    #[allow(dead_code, reason = "only Linux reads its op's fields this way")]
+    pub fn fields(&self) -> Vec<(String, String)> {
+        self.0.clone()
+    }
+
     pub fn req(&self, k: &str) -> Result<&str, String> {
         self.get(k).ok_or_else(|| format!("missing {k:?}"))
     }
@@ -639,8 +645,9 @@ impl Cmd {
             Cmd::RecSet { folder, .. } => folder.is_some(),
             // a control bound to a protected value would change it later, with no token asked
             Cmd::MidiBind(b) => matches!(&b.action, super::midi::Action::Value(t) if t.needs_token()),
-            // the "Virtual cables" window's buttons open pages and the system's settings
-            Cmd::Platform { op, form } => op == "cables" && form.get("a") != Some("seen"),
+            // the "Virtual cables" window's buttons open pages and the system's settings;
+            // the plug-in commands load and run code from the plug-in folders
+            Cmd::Platform { op, form } => (op == "cables" && form.get("a") != Some("seen")) || op == "vst3",
             _ => false,
         }
     }
@@ -880,6 +887,11 @@ mod tests {
             "op=cables&a=splitter",
             "op=cables&a=sound",
             "op=cables&a=midi",
+            "op=vst3&a=scan",
+            "op=vst3&a=load&ch=0&path=%2Fusr%2Flib%2Fvst3%2FX.vst3&class=00",
+            "op=vst3&a=param&ch=0&id=1&value=0.5",
+            "op=vst3&a=bypass&ch=0&on=1",
+            "op=vst3&a=remove&ch=0",
             "op=midibind&src=note:1:5&target=%2Fvban%2Fon",
             "op=midibind&src=note:1:6&target=%2Frecorder%2Frecording",
         ] {

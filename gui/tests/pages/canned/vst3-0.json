@@ -1,0 +1,211 @@
+{
+ "ch": 0,
+ "name": "Dragonfly Hall Reverb",
+ "path": "/usr/lib/vst3/DragonflyHallReverb.vst3",
+ "class": "2046504473616C633172666400000000",
+ "bypass": false,
+ "running": true,
+ "latency": 0,
+ "rate": 48000,
+ "vendor": "Michael Willis and Rob vd Berg",
+ "params": [
+  {
+   "id": 2,
+   "title": "Dry Level",
+   "units": "%",
+   "steps": 0,
+   "value": 0.8,
+   "default": 0.8,
+   "ro": false,
+   "bypass": false,
+   "text": "80.000000"
+  },
+  {
+   "id": 3,
+   "title": "Early Level",
+   "units": "%",
+   "steps": 0,
+   "value": 0.1,
+   "default": 0.1,
+   "ro": false,
+   "bypass": false,
+   "text": "10.000000"
+  },
+  {
+   "id": 4,
+   "title": "Late Level",
+   "units": "%",
+   "steps": 0,
+   "value": 0.2,
+   "default": 0.2,
+   "ro": false,
+   "bypass": false,
+   "text": "20.000000"
+  },
+  {
+   "id": 5,
+   "title": "Size",
+   "units": "m",
+   "steps": 0,
+   "value": 0.28,
+   "default": 0.28,
+   "ro": false,
+   "bypass": false,
+   "text": "24.000000"
+  },
+  {
+   "id": 6,
+   "title": "Width",
+   "units": "%",
+   "steps": 0,
+   "value": 0.5,
+   "default": 0.5,
+   "ro": false,
+   "bypass": false,
+   "text": "100.000000"
+  },
+  {
+   "id": 7,
+   "title": "Predelay",
+   "units": "ms",
+   "steps": 0,
+   "value": 0.04,
+   "default": 0.04,
+   "ro": false,
+   "bypass": false,
+   "text": "4.000000"
+  },
+  {
+   "id": 8,
+   "title": "Diffuse",
+   "units": "%",
+   "steps": 0,
+   "value": 0.9,
+   "default": 0.9,
+   "ro": false,
+   "bypass": false,
+   "text": "90.000000"
+  },
+  {
+   "id": 9,
+   "title": "Low Cut",
+   "units": "Hz",
+   "steps": 0,
+   "value": 0.02,
+   "default": 0.02,
+   "ro": false,
+   "bypass": false,
+   "text": "4.000000"
+  },
+  {
+   "id": 10,
+   "title": "Low Cross",
+   "units": "Hz",
+   "steps": 0,
+   "value": 0.3,
+   "default": 0.3,
+   "ro": false,
+   "bypass": false,
+   "text": "500.000000"
+  },
+  {
+   "id": 11,
+   "title": "Low Mult",
+   "units": "X",
+   "steps": 0,
+   "value": 0.4,
+   "default": 0.4,
+   "ro": false,
+   "bypass": false,
+   "text": "1.300000"
+  },
+  {
+   "id": 12,
+   "title": "High Cut",
+   "units": "Hz",
+   "steps": 0,
+   "value": 0.44,
+   "default": 0.44,
+   "ro": false,
+   "bypass": false,
+   "text": "7600.000000"
+  },
+  {
+   "id": 13,
+   "title": "High Cross",
+   "units": "Hz",
+   "steps": 0,
+   "value": 0.3,
+   "default": 0.3,
+   "ro": false,
+   "bypass": false,
+   "text": "5500.000000"
+  },
+  {
+   "id": 14,
+   "title": "High Mult",
+   "units": "X",
+   "steps": 0,
+   "value": 0.3,
+   "default": 0.3,
+   "ro": false,
+   "bypass": false,
+   "text": "0.500000"
+  },
+  {
+   "id": 15,
+   "title": "Spin",
+   "units": "Hz",
+   "steps": 0,
+   "value": 0.33,
+   "default": 0.33,
+   "ro": false,
+   "bypass": false,
+   "text": "3.300000"
+  },
+  {
+   "id": 16,
+   "title": "Wander",
+   "units": "ms",
+   "steps": 0,
+   "value": 0.375,
+   "default": 0.375,
+   "ro": false,
+   "bypass": false,
+   "text": "15.000000"
+  },
+  {
+   "id": 17,
+   "title": "Decay",
+   "units": "s",
+   "steps": 0,
+   "value": 0.121212,
+   "default": 0.121212,
+   "ro": false,
+   "bypass": false,
+   "text": "1.300000"
+  },
+  {
+   "id": 18,
+   "title": "Early Send",
+   "units": "%",
+   "steps": 0,
+   "value": 0.2,
+   "default": 0.2,
+   "ro": false,
+   "bypass": false,
+   "text": "20.000000"
+  },
+  {
+   "id": 19,
+   "title": "Modulation",
+   "units": "%",
+   "steps": 0,
+   "value": 0.15,
+   "default": 0.15,
+   "ro": false,
+   "bypass": false,
+   "text": "15.000000"
+  }
+ ]
+}
