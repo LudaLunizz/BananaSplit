@@ -4978,11 +4978,23 @@ function renderMidi(S) {
 }
 $("m-midi").addEventListener("click", () => { closeMenus(); midiSig = ""; $("mididlg").showModal(); loadMidiPaths(); if (last) renderMidi(last); });
 $("midiclose").addEventListener("click", () => $("mididlg").close());
-// however it closes (Close, Esc): learning stops, else the controller drives nothing for a minute
-$("mididlg").addEventListener("close", () => { if (last && last.midi && last.midi.learn) send({ op: "midi", a: "stop" }, true); });
+// however it closes (Close, Esc): learning stops, else the controller drives nothing for a minute.
+// Also right after Learn was clicked, before the state says it is learning: the stop goes out
+// once the learn request has been answered, so the two cannot arrive the other way round.
+let midiLearnReq = null;
+$("mididlg").addEventListener("close", () => {
+  const asked = midiLearnReq;
+  midiLearnReq = null;
+  if (asked || (last && last.midi && last.midi.learn)) Promise.resolve(asked).then(() => send({ op: "midi", a: "stop" }, true));
+});
 $("midiin").addEventListener("change", (e) => { hold("midimidiin", 1500); send({ op: "midiport", in: e.target.value }, true); });
 $("midiout").addEventListener("change", (e) => { hold("midimidiout", 1500); send({ op: "midiport", out: e.target.value }, true); });
-$("midilearnbtn").addEventListener("click", () => { delete $("midimode").dataset.user; send({ op: "midi", a: last && last.midi && last.midi.learn ? "stop" : "learn" }, true); });
+$("midilearnbtn").addEventListener("click", () => {
+  delete $("midimode").dataset.user;
+  const a = last && last.midi && last.midi.learn ? "stop" : "learn";
+  const r = send({ op: "midi", a }, true);
+  midiLearnReq = a === "learn" ? r : null;
+});
 $("midicancel").addEventListener("click", () => send({ op: "midi", a: "stop" }, true));
 $("miditarget").addEventListener("change", () => { delete $("midimode").dataset.user; if (last) renderMidi(last); });
 $("midimode").addEventListener("change", (e) => { e.target.dataset.user = e.target.value; });
