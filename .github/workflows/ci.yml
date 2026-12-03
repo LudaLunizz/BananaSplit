@@ -145,6 +145,13 @@ jobs:
         if: runner.os == 'Linux'
         run: sh packaging/build-packages.sh
 
+      # Apple silicon and Intel in one app, signed ad hoc, as in the release.
+      - name: The macOS app built, started and closed
+        if: runner.os == 'macOS'
+        run: |
+          sh packaging/bundle-macos.sh
+          sh tests/launch/smoke.sh "dist/BananaSplit Soundboard.app"
+
       - name: Format
         run: cargo fmt --check
 

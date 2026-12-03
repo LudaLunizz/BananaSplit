@@ -1620,6 +1620,10 @@ mod tests {
         assert_eq!(Package::Tarball.version_of("bananasplit_2.7.tar.gz"), None);
         assert_eq!(Package::MacZip.version_of("bananasplit-2.9.0-macos.zip").as_deref(), Some("2.9.0"));
         assert_eq!(Package::MacZip.version_of("bananasplit-2.9.0-windows-x64.zip"), None);
+        // the soundboard's files are never taken for the mixer's
+        assert_eq!(Package::MacZip.version_of("bananasplit-soundboard-2.9.30-macos.zip"), None);
+        assert_eq!(Package::Tarball.version_of("bananasplit-soundboard-2.9.30-linux-x86_64.tar.gz"), None);
+        assert_eq!(Package::Deb.version_of("bananasplit-soundboard_2.9.30_amd64.deb"), None);
         for p in [Package::Tarball, Package::Deb, Package::WindowsExe, Package::MacZip] {
             assert_eq!(p.version_of(&p.file_name("10.0.1")).as_deref(), Some("10.0.1"));
         }
