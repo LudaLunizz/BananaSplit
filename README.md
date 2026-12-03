@@ -179,7 +179,7 @@ sh packaging/bundle.sh       # dist/BananaSplit.app, for Apple silicon and Intel
 
 ### Soundboard
 
-[BananaSplit Soundboard](soundboard/README.md) is a companion app: a grid of pads that play sound files (WAV, FLAC, MP3, Ogg, M4A and more; Opus, WMA and the rest through FFmpeg) into a strip of the mixer over VBAN, triggered by mouse, MIDI, global shortcuts or `bananasplit-soundboard --play N`. Its **Set up in BananaSplit** button prepares the mixer's VBAN input. Releases have it for Linux (`bananasplit-soundboard_<version>_amd64.deb` and a portable `.tar.gz`) and Windows (`bananasplit-soundboard-<version>-windows-x64.zip`); macOS comes later (build it from `soundboard/`).
+[BananaSplit Soundboard](soundboard/README.md) is a companion app: a grid of pads that play sound files (WAV, FLAC, MP3, Ogg, M4A and more; Opus, WMA and the rest through FFmpeg) into a strip of the mixer over VBAN, triggered by mouse, MIDI, global shortcuts or `bananasplit-soundboard --play N`. Its **Set up in BananaSplit** button prepares the mixer's VBAN input. Releases have it for Linux (`bananasplit-soundboard_<version>_amd64.deb` and a portable `.tar.gz`), Windows (`bananasplit-soundboard-<version>-windows-x64.zip`) and macOS (`bananasplit-soundboard-<version>-macos.zip`, Apple silicon and Intel).
 
 ## Repository layout
 

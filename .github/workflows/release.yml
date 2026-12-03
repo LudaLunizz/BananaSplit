@@ -141,8 +141,9 @@ jobs:
           path: windows/dist/*
           if-no-files-found: error
 
-  # The soundboard (soundboard/), a companion app: Linux and Windows only for
-  # now. Its version is the app's, so the same tag check applies.
+  # The soundboard (soundboard/), a companion app. Its version is the app's,
+  # so the same tag check applies. Its macOS app is built in the macos job
+  # below, which has the signing keychain.
   soundboard-linux:
     name: Soundboard (Linux packages)
     runs-on: ubuntu-24.04
@@ -321,6 +322,24 @@ jobs:
         with:
           name: release-macos
           path: macos/dist/bananasplit-*-macos.zip
+          if-no-files-found: error
+
+      # The soundboard's app, signed (and notarized) the same way.
+      - name: Build the soundboard app
+        working-directory: soundboard
+        run: |
+          version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml | head -n 1)
+          if [ "v$version" != "$TAG" ] && [ "0.$version" != "$TAG" ]; then
+            echo "::error::Tag $TAG does not match soundboard/Cargo.toml version $version (v$version or 0.$version)"
+            exit 1
+          fi
+          sh packaging/bundle-macos.sh
+          test -f "dist/bananasplit-soundboard-$version-macos.zip"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-soundboard-macos
+          path: soundboard/dist/bananasplit-soundboard-*-macos.zip
           if-no-files-found: error
 
       - name: Remove the signing keychain

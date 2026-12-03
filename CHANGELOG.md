@@ -9,6 +9,11 @@ The text of each release is the "What's new" note of that release, kept in
 tag could not be found. Each release's files, checksums and signature are on
 the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
+## [Unreleased]
+
+* **BananaSplit Soundboard for macOS.** The soundboard now comes as a Mac app too: `bananasplit-soundboard-<version>-macos.zip`, one app for Apple silicon and Intel, macOS 11 and newer, signed the same way as the mixer's app (ad hoc: open it the first time with **Open Anyway**). Global shortcuts, MIDI and `--play N` work as on the other systems. CI builds the app and starts it on GitHub's macOS runners for every change.
+* **Soundboard: FFmpeg from Homebrew or MacPorts is found** when it is not on the PATH (a Mac app opened from the Finder only sees `/usr/bin:/bin:/usr/sbin:/sbin`): `/opt/homebrew/bin`, `/usr/local/bin` and `/opt/local/bin` are tried. `BANANASPLIT_FFMPEG` still wins.
+
 ## [2.9.29] - 2026-12-03
 
 * **BananaSplit Soundboard, a new companion app** (#325). A grid of pads that play sound files into a strip of the mixer over VBAN: WAV, AIFF, FLAC, MP3, Ogg Vorbis, M4A (AAC, ALAC) and more built in, and everything else FFmpeg reads when it is installed. Each pad has its own volume, loop and outputs (an output is a VBAN stream into one strip, so that strip's routes pick the buses). Pads are played with the mouse, keys 1 to 0, MIDI (learn), global shortcuts (Windows, X11) or `bananasplit-soundboard --play N` from a desktop shortcut (Wayland). **Set up in BananaSplit** turns VBAN on in the running mixer. Separate downloads for Linux (`.deb`, `.tar.gz`, glibc 2.35 and newer) and Windows (`.zip`); macOS comes later. New, so please open an issue for anything that does not work. The mixer itself has not changed.

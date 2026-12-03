@@ -273,9 +273,35 @@ fn ffmpeg_load(path: &Path) -> Result<Vec<f32>, FfFail> {
     Ok(frames.into_iter().map(|s| if s.is_finite() { s } else { 0.0 }).collect())
 }
 
-/// The FFmpeg program: `BANANASPLIT_FFMPEG` if set, else `ffmpeg` on the PATH.
+/// The FFmpeg program: `BANANASPLIT_FFMPEG` if set, else `ffmpeg` on the
+/// PATH, else (macOS) where Homebrew or MacPorts put it: an app started from
+/// the Finder or the Dock gets only /usr/bin:/bin:/usr/sbin:/sbin as its PATH.
 fn ffmpeg_program() -> std::ffi::OsString {
-    std::env::var_os("BANANASPLIT_FFMPEG").filter(|v| !v.is_empty()).unwrap_or_else(|| "ffmpeg".into())
+    pick_ffmpeg(std::env::var_os("BANANASPLIT_FFMPEG"), std::env::var_os("PATH"), FFMPEG_ELSEWHERE, |p| p.is_file())
+}
+
+/// Where FFmpeg is looked for when it is not on the PATH.
+#[cfg(target_os = "macos")]
+const FFMPEG_ELSEWHERE: &[&str] = &["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/opt/local/bin/ffmpeg"];
+#[cfg(not(target_os = "macos"))]
+const FFMPEG_ELSEWHERE: &[&str] = &[];
+
+/// `ffmpeg_program`'s choice, with the environment and the file test passed in.
+fn pick_ffmpeg(
+    set: Option<std::ffi::OsString>,
+    path: Option<std::ffi::OsString>,
+    elsewhere: &[&str],
+    is_file: impl Fn(&Path) -> bool,
+) -> std::ffi::OsString {
+    if let Some(p) = set.filter(|v| !v.is_empty()) {
+        return p;
+    }
+    let exe = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
+    let on_path = path.is_some_and(|p| std::env::split_paths(&p).any(|d| is_file(&d.join(exe))));
+    if !on_path && let Some(found) = elsewhere.iter().find(|c| is_file(Path::new(c))) {
+        return (*found).into();
+    }
+    "ffmpeg".into()
 }
 
 /// Whether `ffmpeg` can be started, for the window's status line.
@@ -302,6 +328,28 @@ pub fn is_audio(path: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn ffmpeg_is_found_off_the_path() {
+        use std::ffi::OsString;
+        let brew = "/opt/homebrew/bin/ffmpeg";
+        let only_brew = |p: &Path| p == Path::new(brew);
+        let finder_path = Some(OsString::from("/usr/bin:/bin:/usr/sbin:/sbin"));
+        // the variable wins
+        assert_eq!(pick_ffmpeg(Some("/x/ff".into()), finder_path.clone(), &[brew], only_brew), "/x/ff");
+        // an empty variable is no variable
+        assert_eq!(pick_ffmpeg(Some("".into()), finder_path.clone(), &[brew], only_brew), brew);
+        // not on the PATH: the first place that has it
+        assert_eq!(pick_ffmpeg(None, finder_path.clone(), &["/nope/ffmpeg", brew], only_brew), brew);
+        // on the PATH: the PATH's, by name
+        let on_path = |p: &Path| p.parent() == Some(Path::new("/usr/bin")) || p == Path::new(brew);
+        if !cfg!(windows) {
+            assert_eq!(pick_ffmpeg(None, finder_path.clone(), &[brew], on_path), "ffmpeg");
+        }
+        // nowhere: the name, so the error says FFmpeg is not installed
+        assert_eq!(pick_ffmpeg(None, finder_path, &[brew], |_| false), "ffmpeg");
+        assert_eq!(pick_ffmpeg(None, None, &[], |_| false), "ffmpeg");
+    }
     use super::*;
     use std::io::Write;
 

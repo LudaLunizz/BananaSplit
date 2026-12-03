@@ -90,7 +90,22 @@ From the [releases page](https://github.com/LudaLunizz/BananaSplit/releases):
   it and run `bananasplit-soundboard` (it needs ALSA's libasound for MIDI).
 - **Windows**: `bananasplit-soundboard-<version>-windows-x64.zip`; unpack it and
   run `bananasplit-soundboard.exe`.
-- **macOS**: not in the releases yet; build it from source.
+- **macOS** (11 or newer, Apple silicon and Intel): `bananasplit-soundboard-<version>-macos.zip`;
+  unpack it and drag *BananaSplit Soundboard* into Applications. It is signed
+  ad hoc, like the mixer, so the first time macOS refuses to open it: in
+  **System Settings › Privacy & Security** click **Open Anyway** next to the
+  message about it, then open it again (or in the Terminal:
+  `xattr -dr com.apple.quarantine "/Applications/BananaSplit Soundboard.app"`).
+  It asks for no microphone. When an output points at another computer,
+  macOS 15 and newer ask about the **local network**: allow it.
+
+### macOS notes
+
+- From the Terminal, a shortcut app or a Stream Deck the program is
+  `"/Applications/BananaSplit Soundboard.app/Contents/MacOS/bananasplit-soundboard" --play 3`.
+- FFmpeg from Homebrew (`brew install ffmpeg`) or MacPorts is found even
+  though apps opened from the Finder don't see the Terminal's PATH.
+- The board is `~/Library/Application Support/bananasplit/soundboard.json`.
 
 ## Building
 
@@ -99,6 +114,11 @@ cd soundboard
 cargo build --release      # Linux needs ALSA's headers (libasound2-dev) for MIDI
 cargo test                 # SB_SHOTS=<folder> saves a picture of the window
 ```
+
+On a Mac, `sh packaging/bundle-macos.sh` builds the app (Apple silicon and
+Intel in one) and the release zip in `dist/`, signed as the mixer's app is
+(`../macos/packaging/SIGNING.md`); `sh tests/launch/smoke.sh "dist/BananaSplit Soundboard.app"`
+starts it, checks that it answers `--play`/`--stop`, and closes it.
 
 The VBAN packets are built with `bananasplit-core`'s own VBAN code, so the
 soundboard and the mixer agree on the format by construction.
