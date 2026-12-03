@@ -9,10 +9,9 @@ The text of each release is the "What's new" note of that release, kept in
 tag could not be found. Each release's files, checksums and signature are on
 the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
-## [Unreleased]
+## [2.9.30] - 2026-12-04
 
-* **BananaSplit Soundboard for macOS.** The soundboard now comes as a Mac app too: `bananasplit-soundboard-<version>-macos.zip`, one app for Apple silicon and Intel, macOS 11 and newer, signed the same way as the mixer's app (ad hoc: open it the first time with **Open Anyway**). Global shortcuts, MIDI and `--play N` work as on the other systems. CI builds the app and starts it on GitHub's macOS runners for every change.
-* **Soundboard: FFmpeg from Homebrew or MacPorts is found** when it is not on the PATH (a Mac app opened from the Finder only sees `/usr/bin:/bin:/usr/sbin:/sbin`): `/opt/homebrew/bin`, `/usr/local/bin` and `/opt/local/bin` are tried. `BANANASPLIT_FFMPEG` still wins.
+* **BananaSplit Soundboard for macOS** (#329). The Soundboard now comes as a Mac app too: `bananasplit-soundboard-2.9.30-macos.zip`, one app for Apple silicon and Intel, macOS 11 and newer, signed the same way as the mixer's app (open it the first time with **Open Anyway**). Global shortcuts, MIDI and `--play N` work as on Linux and Windows. FFmpeg from Homebrew or MacPorts is now found when the app is opened from the Finder. The mixer itself has not changed.
 
 ## [2.9.29] - 2026-12-03
 
