@@ -782,9 +782,9 @@ impl App {
             .changed();
         ui.add_space(4.0);
         ui.label("Plays into");
-        for o in 0..n_out {
+        for (o, out) in self.board.outputs.iter().enumerate().take(n_out) {
             let mut on = p.outputs.contains(&o);
-            if ui.checkbox(&mut on, self.board.outputs[o].name.as_str()).changed() {
+            if ui.checkbox(&mut on, out.name.as_str()).changed() {
                 if on {
                     p.outputs.push(o);
                 } else {
@@ -1129,7 +1129,9 @@ mod tests {
             std::fs::write(d.join(f), b"x").unwrap();
         }
         let (files, more) = audio_files_in(&d);
-        let names: Vec<_> = files.iter().map(|p| p.strip_prefix(&d).unwrap().to_string_lossy().into_owned()).collect();
+        // (with / on every system: Windows gives sub\c.opus)
+        let names: Vec<_> =
+            files.iter().map(|p| p.strip_prefix(&d).unwrap().to_string_lossy().replace('\\', "/")).collect();
         assert_eq!(names, ["a.WAV", "b.mp3", "sub/c.opus"]);
         assert!(!more);
         std::fs::remove_dir_all(&d).unwrap();
