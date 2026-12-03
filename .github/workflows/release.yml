@@ -141,6 +141,100 @@ jobs:
           path: windows/dist/*
           if-no-files-found: error
 
+  # The soundboard (soundboard/), a companion app: Linux and Windows only for
+  # now. Its version is the app's, so the same tag check applies.
+  soundboard-linux:
+    name: Soundboard (Linux packages)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: soundboard
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+          fetch-depth: 0
+
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch, toolchain stable
+
+      - name: Check tag matches crate version
+        run: |
+          version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml | head -n 1)
+          if [ "v$version" != "$TAG" ] && [ "0.$version" != "$TAG" ]; then
+            echo "::error::Tag $TAG does not match soundboard/Cargo.toml version $version (v$version or 0.$version)"
+            exit 1
+          fi
+
+      - name: ALSA headers (MIDI)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev desktop-file-utils
+
+      - name: Build and check packages
+        run: sh packaging/build-packages.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-soundboard-linux
+          path: soundboard/dist/*
+          if-no-files-found: error
+
+  soundboard-windows:
+    name: Soundboard (Windows)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: soundboard
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch, toolchain stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Check tag matches crate version
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          if ("v$version" -ne $env:TAG -and "0.$version" -ne $env:TAG) {
+            Write-Output "::error::Tag $env:TAG does not match soundboard/Cargo.toml version $version (v$version or 0.$version)"
+            exit 1
+          }
+
+      - name: Build
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo build --locked --release --target x86_64-pc-windows-msvc
+
+      - name: Package
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          $name = "bananasplit-soundboard-$version-windows-x64"
+          $stage = Join-Path $env:RUNNER_TEMP $name
+          New-Item -ItemType Directory -Force -Path $stage, dist | Out-Null
+          Copy-Item target/x86_64-pc-windows-msvc/release/bananasplit-soundboard.exe $stage
+          Copy-Item README.md, ../LICENSE, ../NOTICE $stage
+          foreach ($f in 'bananasplit-soundboard.exe', 'README.md', 'LICENSE', 'NOTICE') {
+            if (-not (Test-Path (Join-Path $stage $f))) { throw "the soundboard package lacks $f" }
+          }
+          Compress-Archive -Path "$stage/*" -DestinationPath "dist/$name.zip" -Force
+
+      - name: Check the program runs and has the version
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          $said = (& "target/x86_64-pc-windows-msvc/release/bananasplit-soundboard.exe" --version 2>&1 | Out-String).Trim()
+          Write-Output $said
+          if ($LASTEXITCODE -ne 0 -or $said -ne "bananasplit-soundboard $version") {
+            Write-Output "::error::the soundboard says `"$said`", not bananasplit-soundboard $version"
+            exit 1
+          }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-soundboard-windows
+          path: soundboard/dist/*
+          if-no-files-found: error
+
   macos:
     name: macOS app
     runs-on: macos-15
@@ -239,7 +333,7 @@ jobs:
   # own GitHub account.
   files:
     name: Release files
-    needs: [linux, flatpak, windows, macos]
+    needs: [linux, flatpak, windows, macos, soundboard-linux, soundboard-windows]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

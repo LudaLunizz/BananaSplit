@@ -141,6 +141,10 @@ jobs:
         if: runner.os == 'Linux'
         run: cargo test --locked --test shots
 
+      - name: The release packages (.deb, .tar.gz) built and checked
+        if: runner.os == 'Linux'
+        run: sh packaging/build-packages.sh
+
       - name: Format
         run: cargo fmt --check
 

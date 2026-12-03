@@ -79,6 +79,19 @@ runtime folder (readable by that user only), like the mixer's own token.
 
 The board is saved in BananaSplit's config folder as `soundboard.json`.
 
+## Installing
+
+From the [releases page](https://github.com/LudaLunizz/BananaSplit/releases):
+
+- **Debian, Ubuntu, Mint, Pop!_OS**: `bananasplit-soundboard_<version>_amd64.deb`
+  (`sudo apt install ./bananasplit-soundboard_<version>_amd64.deb`); it is in
+  the app menu as *BananaSplit Soundboard*. Needs glibc 2.35 or newer.
+- **Other Linux**: `bananasplit-soundboard-<version>-linux-x86_64.tar.gz`; unpack
+  it and run `bananasplit-soundboard` (it needs ALSA's libasound for MIDI).
+- **Windows**: `bananasplit-soundboard-<version>-windows-x64.zip`; unpack it and
+  run `bananasplit-soundboard.exe`.
+- **macOS**: not in the releases yet; build it from source.
+
 ## Building
 
 ```sh
