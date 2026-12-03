@@ -2,12 +2,16 @@
 
 All notable changes to BananaSplit, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions are the
-app releases (`linux/`, `windows/` and `macos/` share one version number).
+app releases (`linux/`, `windows/`, `macos/` and, since 2.9.29, `soundboard/` share one version number).
 
 The text of each release is the "What's new" note of that release, kept in
 [`linux/README.md`](linux/README.md); a release without a date is one whose
 tag could not be found. Each release's files, checksums and signature are on
 the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
+
+## [2.9.29] - 2026-12-03
+
+* **BananaSplit Soundboard, a new companion app** (#325). A grid of pads that play sound files into a strip of the mixer over VBAN: WAV, AIFF, FLAC, MP3, Ogg Vorbis, M4A (AAC, ALAC) and more built in, and everything else FFmpeg reads when it is installed. Each pad has its own volume, loop and outputs (an output is a VBAN stream into one strip, so that strip's routes pick the buses). Pads are played with the mouse, keys 1 to 0, MIDI (learn), global shortcuts (Windows, X11) or `bananasplit-soundboard --play N` from a desktop shortcut (Wayland). **Set up in BananaSplit** turns VBAN on in the running mixer. Separate downloads for Linux (`.deb`, `.tar.gz`, glibc 2.35 and newer) and Windows (`.zip`); macOS comes later. New, so please open an issue for anything that does not work. The mixer itself has not changed.
 
 ## [2.9.28] - 2026-12-02
 
