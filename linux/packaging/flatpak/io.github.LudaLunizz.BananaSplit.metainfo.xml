@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.30" date="2026-12-04">
+      <description>
+        <p>No change in the mixer: the companion app BananaSplit Soundboard now also comes for macOS (a separate download).</p>
+      </description>
+    </release>
     <release version="2.9.29" date="2026-12-03">
       <description>
         <p>No change in the mixer: a new companion app, BananaSplit Soundboard, plays sound files into a strip over VBAN (a separate download).</p>
