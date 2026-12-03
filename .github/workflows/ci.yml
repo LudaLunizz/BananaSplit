@@ -101,6 +101,52 @@ jobs:
       - name: Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
 
+  # The soundboard (soundboard/): a companion app that plays sound files
+  # into BananaSplit over VBAN. Tests on every system it is for; on Linux
+  # also the window drawn off screen. midir needs ALSA's headers on Linux.
+  soundboard:
+    name: Soundboard (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: soundboard
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch, toolchain stable
+        with:
+          components: clippy, rustfmt
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: soundboard
+
+      - name: ALSA headers, software Vulkan (lavapipe), a font, FFmpeg
+        if: runner.os == 'Linux'
+        run: >-
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          libasound2-dev mesa-vulkan-drivers fonts-dejavu-core ffmpeg
+
+      - name: Build
+        run: cargo build --locked
+
+      - name: Unit tests
+        run: cargo test --locked --lib
+
+      - name: The window drawn off screen
+        if: runner.os == 'Linux'
+        run: cargo test --locked --test shots
+
+      - name: Format
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
   # Dependencies: known vulnerabilities (RustSec), unmaintained or yanked
   # crates, licences that don't fit GPL-3.0-or-later, and crates from
   # anywhere but crates.io. Rules in deny.toml; each crate is checked for the
@@ -123,6 +169,10 @@ jobs:
           - { crate: ui, target: x86_64-pc-windows-msvc }
           - { crate: ui, target: aarch64-apple-darwin }
           - { crate: ui, target: x86_64-apple-darwin }
+          - { crate: soundboard, target: x86_64-unknown-linux-gnu }
+          - { crate: soundboard, target: x86_64-pc-windows-msvc }
+          - { crate: soundboard, target: aarch64-apple-darwin }
+          - { crate: soundboard, target: x86_64-apple-darwin }
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -149,7 +199,7 @@ jobs:
         id: msrv
         run: |
           v=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' core/Cargo.toml)
-          for c in linux windows macos ui; do
+          for c in linux windows macos ui soundboard; do
             w=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' $c/Cargo.toml)
             [ "$w" = "$v" ] || { echo "::error::$c/Cargo.toml says rust-version $w, core says $v"; exit 1; }
           done
@@ -160,6 +210,9 @@ jobs:
           rustup toolchain install ${{ steps.msrv.outputs.version }} --profile minimal \
             --target x86_64-pc-windows-gnu --target aarch64-apple-darwin
 
+      - name: ALSA headers (the soundboard's MIDI)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev
+
       - name: Check every crate
         env:
           RUSTUP_TOOLCHAIN: ${{ steps.msrv.outputs.version }}
@@ -167,6 +220,7 @@ jobs:
           (cd core && cargo check --locked --all-targets)
           (cd linux && cargo check --locked --all-targets)
           (cd ui && cargo check --locked --lib)
+          (cd soundboard && cargo check --locked --lib --bins)
           (cd windows && cargo check --locked --target x86_64-pc-windows-gnu)
           # DOCS_RS: some macOS dependencies skip their Mac-only build steps off a Mac.
           (cd macos && DOCS_RS=1 cargo check --locked --target aarch64-apple-darwin)

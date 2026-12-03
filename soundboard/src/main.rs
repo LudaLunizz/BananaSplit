@@ -1,0 +1,87 @@
+//! `bananasplit-soundboard`: the window, or a command for the running one.
+
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+use bananasplit_soundboard::{app, board, trigger};
+
+const HELP: &str = "\
+BananaSplit Soundboard: pads that play sound files into BananaSplit over VBAN.
+
+Usage:
+  bananasplit-soundboard              open the soundboard
+  bananasplit-soundboard --play N     press pad N (1 = first) or the pad named N
+                                      in the running soundboard
+  bananasplit-soundboard --stop       stop every pad
+  bananasplit-soundboard --version
+
+--play works from a desktop shortcut, a Stream Deck button or a script.
+The board is saved in BananaSplit's config folder as soundboard.json.";
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let remote = match args.first().map(String::as_str) {
+        None => None,
+        Some("--play") => {
+            let what = args[1..].join(" ");
+            if what.trim().is_empty() {
+                exit_with("--play needs a pad number or name", 2);
+            }
+            Some(trigger::Remote::Play(what.trim().to_string()))
+        }
+        Some("--stop") => Some(trigger::Remote::Stop),
+        Some("--help" | "-h") => {
+            println!("{HELP}");
+            return;
+        }
+        Some("--version" | "-V") => {
+            println!("bananasplit-soundboard {}", env!("CARGO_PKG_VERSION"));
+            return;
+        }
+        Some(other) => exit_with(&format!("unknown argument {other:?} (see --help)"), 2),
+    };
+    if let Some(cmd) = remote {
+        if let Err(e) = trigger::send_remote(&cmd) {
+            exit_with(&e, 1);
+        }
+        return;
+    }
+    if trigger::send_remote(&trigger::Remote::Ping).is_ok() {
+        exit_with("the soundboard is already open", 1);
+    }
+
+    let path = board::board_path();
+    let (b, load_error) = match board::load(&path) {
+        Ok(b) => (b, None),
+        Err(e) => {
+            // Keep the unreadable file for the user; start empty.
+            let _ = std::fs::copy(&path, path.with_extension("json.unreadable"));
+            (board::Board::default(), Some(e))
+        }
+    };
+    let options = eframe::NativeOptions {
+        viewport: eframe::egui::ViewportBuilder::default()
+            .with_title("BananaSplit Soundboard")
+            .with_app_id("bananasplit-soundboard")
+            .with_inner_size([1000.0, 640.0])
+            .with_min_inner_size([520.0, 360.0])
+            .with_drag_and_drop(true),
+        ..Default::default()
+    };
+    let r = eframe::run_native(
+        "BananaSplit Soundboard",
+        options,
+        Box::new(move |cc| {
+            app::setup(&cc.egui_ctx);
+            Ok(Box::new(app::App::new(&cc.egui_ctx, b, path, load_error)))
+        }),
+    );
+    trigger::remove_note();
+    if let Err(e) = r {
+        exit_with(&format!("could not open the window: {e}"), 1);
+    }
+}
+
+fn exit_with(msg: &str, code: i32) -> ! {
+    eprintln!("bananasplit-soundboard: {msg}");
+    std::process::exit(code)
+}

@@ -1,0 +1,30 @@
+[package]
+name = "bananasplit-soundboard"
+version = "0.1.0"
+edition = "2024"
+description = "BananaSplit Soundboard: a pad grid that plays audio clips into BananaSplit over VBAN"
+license = "GPL-3.0-or-later"
+rust-version = "1.95"
+publish = false
+
+[dependencies]
+bananasplit-core = { version = "0.1.0", path = "../core" }
+eframe = { version = "0.37", default-features = false, features = ["system_fonts", "glow", "x11", "wayland"] }
+global-hotkey = "0.11.0"
+midir = "0.11.2"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+symphonia = { version = "0.6.1", features = ["all"] }
+
+[lints.rust]
+missing_docs = "warn"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+rfd = "0.18.0"
+
+[dev-dependencies]
+egui_kittest = { version = "0.37", features = ["wgpu", "snapshot"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
