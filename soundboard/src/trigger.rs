@@ -1,0 +1,518 @@
+//! Everything that presses pads besides the mouse: MIDI controllers, global
+//! shortcuts and the command line (`bananasplit-soundboard --play 3`).
+//!
+//! Each runs on its own thread and goes straight to the player, so pads
+//! play while the window is minimised or hidden.
+
+use crate::board::{Board, MidiBind};
+use crate::mix::Player;
+use std::io::{BufRead, BufReader, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+/// What the trigger threads share with the window.
+pub struct Shared {
+    /// The board as the window last saved it.
+    pub board: Mutex<Board>,
+    /// The player.
+    pub player: Arc<Mutex<Player>>,
+    /// While set, the next MIDI press is bound to this pad instead of playing.
+    pub learn: Mutex<Option<usize>>,
+    /// The last MIDI press seen (for the window), with the port name.
+    pub last_midi: Mutex<Option<(MidiBind, String)>>,
+    /// Set when a trigger thread changed the board (MIDI learn).
+    pub board_changed: std::sync::atomic::AtomicBool,
+    /// The window asks to be redrawn.
+    pub repaint: Mutex<Option<Box<dyn Fn() + Send>>>,
+}
+
+impl Shared {
+    /// Shared state for `board` and `player`.
+    pub fn new(board: Board, player: Arc<Mutex<Player>>) -> Arc<Shared> {
+        Arc::new(Shared {
+            board: Mutex::new(board),
+            player,
+            learn: Mutex::new(None),
+            last_midi: Mutex::new(None),
+            board_changed: Default::default(),
+            repaint: Mutex::new(None),
+        })
+    }
+
+    fn repaint(&self) {
+        if let Some(f) = &*lock(&self.repaint) {
+            f();
+        }
+    }
+
+    /// Press pad `pad`.
+    pub fn press(&self, pad: usize) {
+        lock(&self.player).trigger(pad);
+        self.repaint();
+    }
+
+    /// Stop every pad.
+    pub fn stop_all(&self) {
+        lock(&self.player).stop_all();
+        self.repaint();
+    }
+
+    /// A MIDI message arrived from `port`.
+    pub fn midi(&self, port: &str, msg: &[u8]) {
+        let Some(bind) = MidiBind::from_message(msg) else { return };
+        *lock(&self.last_midi) = Some((bind, port.to_string()));
+        let learning = lock(&self.learn).take();
+        if let Some(pad) = learning {
+            let mut b = lock(&self.board);
+            // One message, one pad: take it off any other pad first.
+            for p in &mut b.pads {
+                if p.midi == Some(bind) {
+                    p.midi = None;
+                }
+            }
+            if let Some(p) = b.pads.get_mut(pad) {
+                p.midi = Some(bind);
+            }
+            self.board_changed.store(true, std::sync::atomic::Ordering::SeqCst);
+        } else {
+            let pad = lock(&self.board).pad_for_midi(bind);
+            if let Some(pad) = pad {
+                lock(&self.player).trigger(pad);
+            }
+        }
+        self.repaint();
+    }
+}
+
+/// Lock a mutex, also after a panic in another thread.
+pub fn lock<T: ?Sized>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+// ---------------------------------------------------------------------------
+// MIDI
+// ---------------------------------------------------------------------------
+
+/// Open MIDI inputs. Dropping it closes them.
+pub struct Midi {
+    conns: Vec<midir::MidiInputConnection<()>>,
+    /// The ports listened to, by name.
+    pub ports: Vec<String>,
+}
+
+impl Midi {
+    /// Listen to every MIDI input there is now.
+    ///
+    /// # Errors
+    /// The system's MIDI service cannot be opened.
+    pub fn open_all(shared: &Arc<Shared>) -> Result<Midi, String> {
+        let probe = midir::MidiInput::new("BananaSplit Soundboard").map_err(|e| e.to_string())?;
+        let ports = probe.ports();
+        let mut m = Midi { conns: Vec::new(), ports: Vec::new() };
+        for port in &ports {
+            let Ok(name) = probe.port_name(port) else { continue };
+            // Our own ALSA "Midi Through" port echoes nothing useful.
+            if name.contains("Midi Through") {
+                continue;
+            }
+            let Ok(mut input) = midir::MidiInput::new("BananaSplit Soundboard") else { continue };
+            input.ignore(midir::Ignore::All);
+            let (s, n) = (shared.clone(), name.clone());
+            if let Ok(c) = input.connect(port, "soundboard-in", move |_, msg, _| s.midi(&n, msg), ()) {
+                m.conns.push(c);
+                m.ports.push(name);
+            }
+        }
+        Ok(m)
+    }
+
+    /// Number of open inputs.
+    pub fn len(&self) -> usize {
+        self.conns.len()
+    }
+
+    /// Whether no input is open.
+    pub fn is_empty(&self) -> bool {
+        self.conns.is_empty()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Global shortcuts
+// ---------------------------------------------------------------------------
+
+/// The registered global shortcuts.
+///
+/// On Linux these work in an X11 session; under Wayland the desktop does
+/// not let programs take keys, so use a desktop shortcut that runs
+/// `bananasplit-soundboard --play N` instead.
+pub struct Hotkeys {
+    manager: Option<global_hotkey::GlobalHotKeyManager>,
+    registered: Vec<(global_hotkey::hotkey::HotKey, usize)>,
+    map: Arc<Mutex<Vec<(u32, usize)>>>,
+    /// Why shortcuts are not available, if they are not.
+    pub unavailable: Option<String>,
+}
+
+impl Hotkeys {
+    /// No shortcuts at all (the window drawn in a test).
+    pub fn off(why: &str) -> Hotkeys {
+        Hotkeys { manager: None, registered: Vec::new(), map: Arc::default(), unavailable: Some(why.into()) }
+    }
+
+    /// The manager, and a thread that presses pads on shortcut events.
+    /// Must be called on the thread that runs the window's event loop.
+    pub fn new(shared: &Arc<Shared>) -> Hotkeys {
+        let map: Arc<Mutex<Vec<(u32, usize)>>> = Arc::default();
+        if wayland_only() {
+            return Hotkeys {
+                manager: None,
+                registered: Vec::new(),
+                map,
+                unavailable: Some("global shortcuts need an X11 session; under Wayland add a desktop shortcut that runs bananasplit-soundboard --play N".into()),
+            };
+        }
+        let manager = match global_hotkey::GlobalHotKeyManager::new() {
+            Ok(m) => m,
+            Err(e) => {
+                return Hotkeys { manager: None, registered: Vec::new(), map, unavailable: Some(e.to_string()) };
+            }
+        };
+        let (s, m) = (shared.clone(), map.clone());
+        global_hotkey::GlobalHotKeyEvent::set_event_handler(Some(move |ev: global_hotkey::GlobalHotKeyEvent| {
+            if ev.state != global_hotkey::HotKeyState::Pressed {
+                return;
+            }
+            let pad = lock(&m).iter().find(|(id, _)| *id == ev.id).map(|&(_, p)| p);
+            if let Some(pad) = pad {
+                s.press(pad);
+            }
+        }));
+        Hotkeys { manager: Some(manager), registered: Vec::new(), map, unavailable: None }
+    }
+
+    /// Register the board's shortcuts (replacing the old ones). Returns
+    /// one message per shortcut that could not be taken.
+    pub fn apply(&mut self, board: &Board) -> Vec<String> {
+        let Some(mgr) = &self.manager else { return Vec::new() };
+        for (hk, _) in self.registered.drain(..) {
+            let _ = mgr.unregister(hk);
+        }
+        let mut errors = Vec::new();
+        let mut map = Vec::new();
+        for (i, p) in board.pads.iter().enumerate() {
+            let Some(text) = p.hotkey.as_deref() else { continue };
+            match parse_hotkey(text) {
+                Ok(hk) => match mgr.register(hk) {
+                    Ok(()) => {
+                        self.registered.push((hk, i));
+                        map.push((hk.id(), i));
+                    }
+                    Err(e) => errors.push(format!("{}: {text}: {e}", p.name)),
+                },
+                Err(e) => errors.push(format!("{}: {e}", p.name)),
+            }
+        }
+        *lock(&self.map) = map;
+        errors
+    }
+}
+
+/// A shortcut from text like `ctrl+alt+F1` or `shift+KeyQ`.
+///
+/// # Errors
+/// The text is not a shortcut.
+pub fn parse_hotkey(text: &str) -> Result<global_hotkey::hotkey::HotKey, String> {
+    text.trim().parse::<global_hotkey::hotkey::HotKey>().map_err(|e| format!("{text:?} is not a shortcut ({e})"))
+}
+
+#[cfg(target_os = "linux")]
+fn wayland_only() -> bool {
+    let set = |v: &str| std::env::var_os(v).is_some_and(|d| !d.is_empty());
+    // Under Wayland, X11 shortcuts only fire while an X11 window has the focus.
+    set("WAYLAND_DISPLAY") || !set("DISPLAY")
+}
+
+#[cfg(not(target_os = "linux"))]
+fn wayland_only() -> bool {
+    false
+}
+
+// ---------------------------------------------------------------------------
+// The command line: a running board takes --play / --stop from another start
+// ---------------------------------------------------------------------------
+
+/// The note a running board leaves for `--play`: `port token` on one line,
+/// readable by this user only.
+pub fn remote_note() -> PathBuf {
+    runtime_dir().join("bananasplit").join("soundboard.remote")
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn runtime_dir() -> PathBuf {
+    std::env::var_os("XDG_RUNTIME_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
+        .unwrap_or_else(std::env::temp_dir)
+}
+
+#[cfg(windows)]
+fn runtime_dir() -> PathBuf {
+    std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(std::env::temp_dir)
+}
+
+#[cfg(target_os = "macos")]
+fn runtime_dir() -> PathBuf {
+    std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library").join("Caches")).unwrap_or_else(std::env::temp_dir)
+}
+
+/// A command from the command line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Remote {
+    /// Press the pad with this number (1 = first) or name.
+    Play(String),
+    /// Stop every pad.
+    Stop,
+    /// Is a board running?
+    Ping,
+}
+
+impl Remote {
+    fn line(&self) -> String {
+        match self {
+            Remote::Play(p) => format!("play {p}"),
+            Remote::Stop => "stop".into(),
+            Remote::Ping => "ping".into(),
+        }
+    }
+}
+
+/// The pad a `--play` argument means: a number from 1, else a pad name
+/// (without regard to case).
+pub fn find_pad(board: &Board, what: &str) -> Option<usize> {
+    let what = what.trim();
+    if let Ok(n) = what.parse::<usize>() {
+        return (1..=board.pads.len()).contains(&n).then(|| n - 1);
+    }
+    board.pads.iter().position(|p| p.name.eq_ignore_ascii_case(what))
+}
+
+/// Listen for commands on 127.0.0.1 and leave the note. The listener
+/// thread runs until the program ends.
+///
+/// # Errors
+/// No port could be opened or the note could not be written.
+pub fn serve(shared: Arc<Shared>) -> Result<(), String> {
+    let l = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
+    let port = l.local_addr().map_err(|e| e.to_string())?.port();
+    let token = random_token();
+    write_private(&remote_note(), &format!("{port} {token}\n"))?;
+    std::thread::Builder::new()
+        .name("remote".into())
+        .spawn(move || {
+            for conn in l.incoming().flatten() {
+                let _ = conn.set_read_timeout(Some(Duration::from_secs(2)));
+                let mut line = String::new();
+                let mut r = BufReader::new(&conn);
+                if r.read_line(&mut line).is_err() {
+                    continue;
+                }
+                let answer = handle(&shared, &token, line.trim());
+                let _ = (&conn).write_all(format!("{answer}\n").as_bytes());
+            }
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn handle(shared: &Shared, token: &str, line: &str) -> String {
+    let Some((t, cmd)) = line.split_once(' ') else { return "error: bad request".into() };
+    if !same(t, token) {
+        return "error: wrong token".into();
+    }
+    if cmd == "ping" {
+        return "ok".into();
+    }
+    if cmd == "stop" {
+        shared.stop_all();
+        return "ok".into();
+    }
+    if let Some(what) = cmd.strip_prefix("play ") {
+        let pad = find_pad(&lock(&shared.board), what);
+        return match pad {
+            Some(p) => {
+                shared.press(p);
+                "ok".into()
+            }
+            None => format!("error: no pad {what:?}"),
+        };
+    }
+    "error: unknown command".into()
+}
+
+/// Compare two tokens in time that does not depend on where they differ.
+fn same(a: &str, b: &str) -> bool {
+    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+/// Send `cmd` to the running board.
+///
+/// # Errors
+/// No board runs, or it refused the command.
+pub fn send_remote(cmd: &Remote) -> Result<(), String> {
+    let note = remote_note();
+    let text = std::fs::read_to_string(&note).map_err(|_| "the soundboard is not running".to_string())?;
+    let (port, token) = text.trim().split_once(' ').ok_or("the soundboard's note is damaged")?;
+    let port: u16 = port.parse().map_err(|_| "the soundboard's note is damaged")?;
+    let mut s = TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_secs(2))
+        .map_err(|_| "the soundboard is not running".to_string())?;
+    let _ = s.set_read_timeout(Some(Duration::from_secs(3)));
+    s.write_all(format!("{token} {}\n", cmd.line()).as_bytes()).map_err(|e| e.to_string())?;
+    let mut answer = String::new();
+    BufReader::new(s).read_line(&mut answer).map_err(|e| e.to_string())?;
+    match answer.trim() {
+        "ok" => Ok(()),
+        a => Err(a.strip_prefix("error: ").unwrap_or(a).to_string()),
+    }
+}
+
+/// Remove the note (at quit).
+pub fn remove_note() {
+    let _ = std::fs::remove_file(remote_note());
+}
+
+/// 32 random bytes as hex, from the system's random source.
+fn random_token() -> String {
+    let mut bytes = [0u8; 32];
+    fill_random(&mut bytes);
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[cfg(unix)]
+fn fill_random(buf: &mut [u8]) {
+    use std::io::Read;
+    if let Ok(mut f) = std::fs::File::open("/dev/urandom")
+        && f.read_exact(buf).is_ok()
+    {
+        return;
+    }
+    fallback_random(buf);
+}
+
+#[cfg(not(unix))]
+fn fill_random(buf: &mut [u8]) {
+    fallback_random(buf);
+}
+
+/// Random bytes from std's randomly seeded hasher (SipHash keys come from
+/// the system's random source), when /dev/urandom is not there.
+fn fallback_random(buf: &mut [u8]) {
+    use std::hash::{BuildHasher, Hasher};
+    for chunk in buf.chunks_mut(8) {
+        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+        h.write_u64(chunk.len() as u64);
+        let v = h.finish().to_le_bytes();
+        chunk.copy_from_slice(&v[..chunk.len()]);
+    }
+}
+
+/// Write `text` to `path`, readable by this user only.
+fn write_private(path: &std::path::Path, text: &str) -> Result<(), String> {
+    let err = |e: std::io::Error| format!("{}: {e}", path.display());
+    if let Some(d) = path.parent() {
+        std::fs::create_dir_all(d).map_err(err)?;
+    }
+    let _ = std::fs::remove_file(path);
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    let mut f = o.open(path).map_err(err)?;
+    f.write_all(text.as_bytes()).map_err(err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::board::Pad;
+    use std::path::Path;
+
+    fn shared(pads: &[&str]) -> Arc<Shared> {
+        let mut b = Board::default();
+        for p in pads {
+            b.pads.push(Pad::for_file(Path::new(&format!("{p}.wav"))));
+        }
+        let player = Arc::new(Mutex::new(Player::new(&b)));
+        for i in 0..pads.len() {
+            lock(&player).set_clip(
+                i,
+                Some(Arc::new(crate::decode::Clip { frames: vec![0.1; 20_000], via: crate::decode::Via::Symphonia })),
+            );
+        }
+        Shared::new(b, player)
+    }
+
+    #[test]
+    fn pads_are_found_by_number_or_name() {
+        let s = shared(&["Air horn", "Boo"]);
+        let b = lock(&s.board);
+        assert_eq!(find_pad(&b, "1"), Some(0));
+        assert_eq!(find_pad(&b, " 2 "), Some(1));
+        assert_eq!(find_pad(&b, "3"), None);
+        assert_eq!(find_pad(&b, "0"), None);
+        assert_eq!(find_pad(&b, "air HORN"), Some(0));
+        assert_eq!(find_pad(&b, "nope"), None);
+    }
+
+    #[test]
+    fn midi_learn_binds_then_plays() {
+        let s = shared(&["a", "b"]);
+        *lock(&s.learn) = Some(1);
+        s.midi("pad", &[0x99, 36, 100]);
+        assert_eq!(lock(&s.board).pads[1].midi, Some(MidiBind::Note { channel: 9, note: 36 }));
+        assert!(lock(&s.player).progress(1).is_none(), "learning does not play");
+        // Learn the same note on pad 0: pad 1 loses it.
+        *lock(&s.learn) = Some(0);
+        s.midi("pad", &[0x99, 36, 90]);
+        assert_eq!(lock(&s.board).pads[1].midi, None);
+        s.midi("pad", &[0x99, 36, 90]);
+        assert!(lock(&s.player).progress(0).is_some());
+        s.midi("pad", &[0x89, 36, 0]);
+        assert!(lock(&s.player).progress(0).is_some(), "note-off does nothing");
+    }
+
+    #[test]
+    fn remote_commands_need_the_token() {
+        let s = shared(&["a"]);
+        let t = "ab".repeat(32);
+        assert_eq!(handle(&s, &t, "ping"), "error: bad request");
+        assert_eq!(handle(&s, &t, "play 1"), "error: wrong token");
+        assert_eq!(handle(&s, &t, &format!("{} play 1", "cd".repeat(32))), "error: wrong token");
+        assert_eq!(handle(&s, &t, &format!("{t} play 1")), "ok");
+        assert!(lock(&s.player).progress(0).is_some());
+        assert_eq!(handle(&s, &t, &format!("{t} play 9")), "error: no pad \"9\"");
+        assert_eq!(handle(&s, &t, &format!("{t} stop")), "ok");
+        assert_eq!(handle(&s, &t, &format!("{t} dance")), "error: unknown command");
+    }
+
+    #[test]
+    fn tokens_are_64_hex_digits_and_differ() {
+        let (a, b) = (random_token(), random_token());
+        assert_eq!(a.len(), 64);
+        assert!(a.bytes().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(a, b);
+        assert!(same(&a, &a.clone()));
+        assert!(!same(&a, &b));
+    }
+
+    #[test]
+    fn hotkey_text_is_checked() {
+        assert!(parse_hotkey("ctrl+alt+F1").is_ok());
+        assert!(parse_hotkey("shift+KeyQ").is_ok());
+        assert!(parse_hotkey("ctrl+").is_err());
+        assert!(parse_hotkey("banana").is_err());
+    }
+}

@@ -177,6 +177,10 @@ cd macos
 sh packaging/bundle.sh       # dist/BananaSplit.app, for Apple silicon and Intel
 ```
 
+### Soundboard
+
+[BananaSplit Soundboard](soundboard/README.md) is a companion app: a grid of pads that play sound files (WAV, FLAC, MP3, Ogg, M4A and more; Opus, WMA and the rest through FFmpeg) into a strip of the mixer over VBAN, triggered by mouse, MIDI, global shortcuts or `bananasplit-soundboard --play N`. Its **Set up in BananaSplit** button prepares the mixer's VBAN input. It is in the repository but not yet in the release packages: build it from `soundboard/`.
+
 ## Repository layout
 
 ```
@@ -195,6 +199,8 @@ sh packaging/bundle.sh       # dist/BananaSplit.app, for Apple silicon and Intel
 ├── macos/            macOS app (Rust crate, Core Audio, its window from ui/)
 ├── ui/               the native window of Windows and macOS (Rust crate, egui): the mixer
 │                     drawn without a web view, a client of the same local API as the page
+├── soundboard/       BananaSplit Soundboard (Rust crate, egui): pads that play sound files
+│                     into the mixer over VBAN, a separate companion app
 ├── docs/
 │   ├── api.md        the local HTTP API (checked against the real server by the e2e tests)
 │   ├── midi.md       MIDI controllers: bindings, modes, learning, midi.json

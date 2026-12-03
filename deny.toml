@@ -1,4 +1,4 @@
-# cargo-deny settings for all five crates (core, linux, windows, macos, ui).
+# cargo-deny settings for all six crates (core, linux, windows, macos, ui, soundboard).
 # CI runs `cargo deny check` in each crate folder with this file
 # (`--config ../deny.toml`). Issue #115.
 

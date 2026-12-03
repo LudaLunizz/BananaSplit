@@ -52,6 +52,15 @@ them. For what the program does, read the [README](README.md); for the HTTP API,
   bar icon). It loads the system's fonts at start and builds none in. Linux
   keeps the page in WebKitGTK.
 
+- **`soundboard/`** is BananaSplit Soundboard, a separate program and not part
+  of the mixer: pads that play sound files into a strip over VBAN. It uses
+  `core::vban` to build its packets and `core::vban::resample` to bring files
+  to 48 kHz, and talks to the running mixer only through the documented API
+  (`POST /api/cmd`, `vban` and `vbanin`, with the token) when asked to set it
+  up. Its own threads (decoding, the VBAN sender, MIDI, shortcuts, the
+  `--play` listener) never touch the mixer's audio thread; see
+  [soundboard/README.md](soundboard/README.md).
+
 ### Threads
 
 A running mixer has one **audio thread** (the backend's real-time callback) and
