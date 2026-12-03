@@ -191,6 +191,12 @@ mod tests {
             }
         }
         assert!(heard, "the pad's sound arrived");
+        // The sender counts a packet after send_to returns, so the count can
+        // lag the packet just received by a moment: wait up to a second.
+        let t = std::time::Instant::now();
+        while s.stats.sent.load(Ordering::Relaxed) < 2 && t.elapsed() < std::time::Duration::from_secs(1) {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
         assert!(s.stats.sent.load(Ordering::Relaxed) > 1);
         drop(s);
     }
