@@ -42,7 +42,7 @@ pub enum OnClose {
 pub struct Seen {
     /// Shown (not hidden in the tray).
     pub visible: bool,
-    /// Minimized.
+    /// Minimized, not hidden in the tray (see `visible`).
     pub minimized: bool,
     /// It has the keyboard.
     pub focused: bool,
@@ -93,7 +93,7 @@ pub trait Host {
 
 /// How the window starts.
 pub struct Options {
-    /// The title.
+    /// The window title, as the OS shows it.
     pub title: String,
     /// The size to open with (logical pixels).
     pub size: (u32, u32),
@@ -204,7 +204,7 @@ impl eframe::App for HostedApp {
         }
         if ctx.input(|i| i.viewport().close_requested()) && !self.quitting {
             let seen = self.seen(ctx, frame);
-            self.report_size(true);
+            self.report_size(/* now = */ true);
             match self.host.close_requested(&seen) {
                 OnClose::Hide => {
                     ctx.send_viewport_cmd(ViewportCommand::CancelClose);
@@ -241,7 +241,7 @@ impl eframe::App for HostedApp {
         if let Some(t) = self.resized_at {
             if t.elapsed() >= SIZE_SETTLE {
                 self.resized_at = None;
-                self.report_size(false);
+                self.report_size(/* now = */ false);
             } else {
                 ctx.request_repaint_after(SIZE_SETTLE);
             }

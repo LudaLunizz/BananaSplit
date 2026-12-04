@@ -49,6 +49,7 @@ impl Sender {
     /// # Errors
     /// No UDP socket could be opened.
     pub fn start(player: Arc<Mutex<Player>>, outputs: &[Output]) -> Result<Sender, String> {
+        // lint-allow(flattened-error): the String is the crate's error type and shown to the user
         let sock = UdpSocket::bind("0.0.0.0:0").map_err(|e| format!("cannot open a UDP socket: {e}"))?;
         let stop = Arc::new(AtomicBool::new(false));
         let dests = Arc::new(Mutex::new(dests(outputs)));
@@ -58,6 +59,7 @@ impl Sender {
             std::thread::Builder::new()
                 .name("vban-send".into())
                 .spawn(move || run(&sock, &player, &dests, &stop, &stats))
+                // lint-allow(flattened-error): the String is the crate's error type and shown to the user
                 .map_err(|e| e.to_string())?
         };
         Ok(Sender { stop, dests, stats, thread: Some(thread) })

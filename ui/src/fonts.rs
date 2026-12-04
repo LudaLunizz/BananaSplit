@@ -64,7 +64,15 @@ fn fc_match(pattern: &str) -> Option<PathBuf> {
 
 fn load(list: &[PathBuf]) -> Option<(String, FontData)> {
     list.iter().find_map(|f| {
-        let bytes = std::fs::read(f).ok()?;
+        let bytes = match std::fs::read(f) {
+            Ok(b) => b,
+            Err(e) => {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    eprintln!("bananasplit window: cannot read font {}: {e}", f.display());
+                }
+                return None;
+            }
+        };
         Some((f.display().to_string(), FontData::from_owned(bytes)))
     })
 }

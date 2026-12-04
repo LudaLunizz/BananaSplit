@@ -2,7 +2,7 @@
 //! output do you listen on?", Updates and (Windows, macOS) Virtual cables.
 //! The same commands as the page (docs/api.md).
 
-use crate::menus::IDS;
+use crate::menus::{DEVICES, IDS};
 use crate::state::{Devices, State};
 use crate::view::{Mixer, Sink, col, id};
 use eframe::egui::{self, RichText, Stroke, Ui};
@@ -17,7 +17,7 @@ pub enum Dialog {
     Midi,
     /// Which output do you listen on.
     Listen,
-    /// Updates.
+    /// Updates: the version check and "Restart now".
     Update,
     /// Virtual cables (Windows, macOS).
     Cables,
@@ -166,7 +166,6 @@ pub struct DialogState {
 const PATHS: &str = "/api/v1/paths";
 const UPDATE: &str = "/api/update";
 const CABLES: &str = "/api/cables";
-const DEVICES: &str = "/api/devices";
 
 impl Mixer {
     /// Open a dialog (and fetch what it shows).
@@ -750,6 +749,7 @@ impl Mixer {
                 ui.label(RichText::new(e).color(col::RED));
             }
             Some(Ok(json)) => {
+                // lint-allow(result-to-default): an unreadable answer shows as no cables, and logging would repeat every frame
                 let c: Cables = serde_json::from_str(&json).unwrap_or_default();
                 if let Some(sp) = &c.splitter {
                     let n = c.pairs.len();

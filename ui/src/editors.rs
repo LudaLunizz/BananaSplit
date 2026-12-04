@@ -420,7 +420,6 @@ impl Mixer {
         });
         ui.add_space(10.0);
         ui.columns(2, |cols| {
-            // hum remover
             card(&mut cols[0], "Hum remover", |ui| {
                 let key = format!("hum{ch}");
                 let hum = self.held(&key, f64::from(d.hum), now) as u32;
@@ -435,7 +434,6 @@ impl Mixer {
                 });
                 note(ui, "Removes mains hum and buzz: narrow notches on the mains frequency and every harmonic up to 1 kHz. Europe 50 Hz, North America 60 Hz.");
             });
-            // noise suppressor
             card(&mut cols[1], "Noise suppressor", |ui| {
                 self.switch(ui, sink, now, &format!("dn{ch}"), d.dn, &[("op", "denoise"), ("ch", &chs)]);
                 self.fields(ui, sink, now, ch, &DENOISE, &d.d);

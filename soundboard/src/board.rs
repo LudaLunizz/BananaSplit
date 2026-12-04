@@ -180,6 +180,7 @@ impl Board {
     /// # Errors
     /// The text is not a board.
     pub fn from_json(text: &str) -> Result<Board, String> {
+        // lint-allow(flattened-error): the String is the crate's error type and shown to the user
         let mut b: Board = serde_json::from_str(text).map_err(|e| format!("soundboard.json: {e}"))?;
         b.fix();
         Ok(b)

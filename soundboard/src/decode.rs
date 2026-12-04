@@ -100,6 +100,7 @@ enum Fail {
 }
 
 fn symphonia_load(path: &Path) -> Result<Vec<f32>, Fail> {
+    // lint-allow(flattened-error): the text becomes the clip's error String and shown to the user
     let file = File::open(path).map_err(|e| Fail::Io(format!("{}: {e}", path.display())))?;
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
     let mut hint = Hint::new();
@@ -249,6 +250,7 @@ fn ffmpeg_load(path: &Path) -> Result<Vec<f32>, FfFail> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
+        // lint-allow(flattened-error): the text becomes the clip's error String and shown to the user
         .map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound { FfFail::NotInstalled } else { FfFail::Failed(e.to_string()) }
         })?;
@@ -258,6 +260,7 @@ fn ffmpeg_load(path: &Path) -> Result<Vec<f32>, FfFail> {
     if let Some(mut e) = child.stderr.take() {
         let _ = e.read_to_string(&mut err);
     }
+    // lint-allow(flattened-error): the text becomes the clip's error String and shown to the user
     let status = child.wait().map_err(|e| FfFail::Failed(e.to_string()))?;
     if let Some(Err(e)) = read {
         return Err(FfFail::Failed(e.to_string()));

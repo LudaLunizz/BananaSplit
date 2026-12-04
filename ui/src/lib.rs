@@ -100,5 +100,6 @@ pub fn run(conn: Conn, title: &str) -> Result<(), String> {
             Ok(Box::new(App { link, mixer: view::Mixer::default() }))
         }),
     )
+    // lint-allow(flattened-error): the String is the crate's error type and shown to the user
     .map_err(|e| format!("could not open the window: {e}"))
 }
