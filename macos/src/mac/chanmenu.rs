@@ -173,7 +173,15 @@ fn held() -> MutexGuard<'static, Held> {
 /// holds now.
 pub fn keep_cables_in(file: &Path) {
     let mut h = held();
-    h.cables = std::fs::read_to_string(file).map(|t| parse_held(&t)).unwrap_or_default();
+    h.cables = match std::fs::read_to_string(file) {
+        Ok(t) => parse_held(&t),
+        Err(e) => {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                eprintln!("bananasplit: cannot read {}: {e}", file.display());
+            }
+            Default::default()
+        }
+    };
     h.file = Some(file.to_path_buf());
 }
 
@@ -353,7 +361,7 @@ pub fn apply(op: DevOp, cfg: &mut Config, s: &Snapshot, held: &mut Cables) -> Re
         DevOp::Cable { ch, on } => {
             let ch = check(ch)?;
             if !on {
-                set_cable(cfg, ch, false);
+                set_cable(cfg, ch, /* on = */ false);
                 settle(cfg, &s.caps, &s.rens, held);
                 return Ok(format!("{}'s virtual cable is off", name_of(ch)));
             }
@@ -361,7 +369,7 @@ pub fn apply(op: DevOp, cfg: &mut Config, s: &Snapshot, held: &mut Cables) -> Re
             if installed == 0 {
                 return Err(cables::MISSING.into());
             }
-            set_cable(cfg, ch, true);
+            set_cable(cfg, ch, /* on = */ true);
             match settle(cfg, &s.caps, &s.rens, held)[ch].clone() {
                 Some(name) => Ok(if ch < NUM_STRIPS {
                     format!("\"{name}\" is on: choose it as an app's output to play into {}", name_of(ch))
@@ -369,7 +377,7 @@ pub fn apply(op: DevOp, cfg: &mut Config, s: &Snapshot, held: &mut Cables) -> Re
                     format!("\"{name}\" is on: choose it as the microphone in an app to record {}", name_of(ch))
                 }),
                 None => {
-                    set_cable(cfg, ch, false);
+                    set_cable(cfg, ch, /* on = */ false);
                     settle(cfg, &s.caps, &s.rens, held);
                     Err(no_free_cable(installed))
                 }

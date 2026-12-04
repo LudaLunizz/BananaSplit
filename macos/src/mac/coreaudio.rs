@@ -73,8 +73,8 @@ pub fn devices() -> Result<Vec<Device>, String> {
             Some(Device {
                 info: DevInfo { name, id: uid, virt: ffi::is_virtual(id) },
                 id,
-                inputs: ffi::channel_count(id, true),
-                outputs: ffi::channel_count(id, false),
+                inputs: ffi::channel_count(id, /* input = */ true),
+                outputs: ffi::channel_count(id, /* input = */ false),
                 rate: ffi::nominal_rate(id),
             })
         })
@@ -94,6 +94,7 @@ pub fn default_uid(input: bool) -> Option<String> {
 /// is opened again, and refused if it can't be used), or a default device
 /// changes. Cheap enough to poll every few seconds.
 pub fn signature() -> String {
+    // lint-allow(result-to-default): polled every few seconds, an empty list now is corrected by the next poll
     let all = devices().unwrap_or_default();
     let sig: Vec<SigDevice<'_>> = all
         .iter()
@@ -104,11 +105,11 @@ pub fn signature() -> String {
             inputs: d.inputs,
             outputs: d.outputs,
             rate: d.rate,
-            in_mark: pure::format_mark(d.inputs, || ffi::float32(d.id, true)),
-            out_mark: pure::format_mark(d.outputs, || ffi::float32(d.id, false)),
+            in_mark: pure::format_mark(d.inputs, || ffi::float32(d.id, /* input = */ true)),
+            out_mark: pure::format_mark(d.outputs, || ffi::float32(d.id, /* input = */ false)),
         })
         .collect();
-    pure::signature_text(&sig, default_uid(true).as_deref(), default_uid(false).as_deref())
+    pure::signature_text(&sig, default_uid(/* input = */ true).as_deref(), default_uid(/* input = */ false).as_deref())
 }
 
 fn zeros(n: usize) -> Box<[f32]> {
@@ -687,7 +688,7 @@ impl Graph {
         let rens: Vec<&Device> = all.iter().filter(|d| d.outputs > 0).collect();
         let cap_info: Vec<DevInfo> = caps.iter().map(|d| d.info.clone()).collect();
         let ren_info: Vec<DevInfo> = rens.iter().map(|d| d.info.clone()).collect();
-        let (def_cap, def_ren) = (default_uid(true), default_uid(false));
+        let (def_cap, def_ren) = (default_uid(/* input = */ true), default_uid(/* input = */ false));
         // Virtual cables switched on in the channel menus become ordinary
         // connect entries: strips record their cable, buses play into
         // theirs. The same assignment is shown in the menus.
@@ -764,7 +765,7 @@ impl Graph {
         let mut outs: Vec<(usize, &Device)> = Vec::new();
         for (b, idx) in bus_devs.iter().enumerate() {
             for &i in idx {
-                match usable(rens[i], false) {
+                match usable(rens[i], /* input = */ false) {
                     Ok(()) => outs.push((b, rens[i])),
                     Err(e) => errs.push(format!("bus {}: {}: {e}", BUS_IDS[b], rens[i].info.name)),
                 }
@@ -774,7 +775,8 @@ impl Graph {
         let master = master_out.map(|k| outs[k]);
         // The mixer's period, in its own frames.
         let period = master.map_or(RATE as usize / 100, |(_, d)| to_mixer(frames(d), d.rate) as usize);
-        let mut max_out_lat = master.map_or(0, |(_, d)| to_mixer(frames(d) + ffi::latency_frames(d.id, false), d.rate));
+        let mut max_out_lat =
+            master.map_or(0, |(_, d)| to_mixer(frames(d) + ffi::latency_frames(d.id, /* input = */ false), d.rate));
 
         let mut procs: Vec<Box<dyn Running>> = Vec::new();
 
@@ -792,7 +794,7 @@ impl Graph {
             let dev_frames = frames(d);
             let target = pure::sink_target(period, dev_frames, d.rate);
             let (prod, cons) = ring(RATE as usize);
-            let pair = ffi::stereo_pair(d.id, false);
+            let pair = ffi::stereo_pair(d.id, /* input = */ false);
             let state = Sink {
                 reader: Reader::new(cons, target, RATE, d.rate.round() as u32),
                 pair,
@@ -801,12 +803,13 @@ impl Graph {
                 seen: 0,
                 shared: shared.clone(),
             };
-            match launch(d, state, pair, false, stats, shared) {
+            match launch(d, state, pair, /* input = */ false, stats, shared) {
                 Ok(p) => {
                     procs.push(Box::new(p));
                     sinks.push((b, prod));
-                    max_out_lat = max_out_lat
-                        .max(target as u32 + to_mixer(dev_frames + ffi::latency_frames(d.id, false), d.rate));
+                    max_out_lat = max_out_lat.max(
+                        target as u32 + to_mixer(dev_frames + ffi::latency_frames(d.id, /* input = */ false), d.rate),
+                    );
                 }
                 Err((e, _)) => errs.push(format!("bus {}: {}: {e}", BUS_IDS[b], d.info.name)),
             }
@@ -818,7 +821,7 @@ impl Graph {
         for (s, idx) in strip_devs.iter().enumerate() {
             for &i in idx {
                 let d = caps[i];
-                if let Err(e) = usable(d, true) {
+                if let Err(e) = usable(d, /* input = */ true) {
                     errs.push(format!("strip {}: {}: {e}", s + 1, d.info.name));
                     continue;
                 }
@@ -827,7 +830,7 @@ impl Graph {
                 let rate = d.rate.round() as u32;
                 let (prod, cons) = ring(len);
                 readers[s].push(Reader::new(cons, target, rate, RATE));
-                let state = Capture { prod, pair: ffi::stereo_pair(d.id, true) };
+                let state = Capture { prod, pair: ffi::stereo_pair(d.id, /* input = */ true) };
                 captures.push((s, d, target, state));
             }
         }
@@ -851,9 +854,9 @@ impl Graph {
                     let (prod, cons) = ring(MAX_BLOCK * (MAX_RATIO as usize + 1));
                     Convert { prod, rr: RateReader::fixed(cons, RATE, rate), l: zeros(MAX_BLOCK), r: zeros(MAX_BLOCK) }
                 });
-                let pair = ffi::stereo_pair(d.id, false);
+                let pair = ffi::stereo_pair(d.id, /* input = */ false);
                 let state = Master { mix, bus: b, pair, convert, rate: d.rate as f32, cpu: 0.0, stats: stats.clone() };
-                match launch(d, state, pair, false, stats, shared) {
+                match launch(d, state, pair, /* input = */ false, stats, shared) {
                     Ok(p) => {
                         master_at = Some(procs.len());
                         procs.push(Box::new(p));
@@ -876,6 +879,7 @@ impl Graph {
             let t = std::thread::Builder::new()
                 .name("bs-mixer".into())
                 .spawn(move || timer_run(mix, &s, &st))
+                // lint-allow(flattened-error): the text is shown to the user and String is this function's error type
                 .map_err(|e| format!("cannot start the mixer: {e}"))?;
             timer = Some((stop, t));
         }
@@ -886,11 +890,12 @@ impl Graph {
         let mut inputs = 0;
         for (s, d, target, state) in captures {
             let pair = state.pair;
-            match launch(d, state, pair, true, stats, shared) {
+            match launch(d, state, pair, /* input = */ true, stats, shared) {
                 Ok(p) => {
                     procs.push(Box::new(p));
                     inputs += 1;
-                    max_in_lat = max_in_lat.max(to_mixer(target as u32 + ffi::latency_frames(d.id, true), d.rate));
+                    max_in_lat =
+                        max_in_lat.max(to_mixer(target as u32 + ffi::latency_frames(d.id, /* input = */ true), d.rate));
                 }
                 // (its reader in the mixer stays silent: nothing fills its ring)
                 Err((e, _)) => errs.push(format!("strip {}: {}: {e}", s + 1, d.info.name)),

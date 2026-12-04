@@ -185,6 +185,7 @@ fn tray() -> Result<(TrayIcon, MenuItem), String> {
     if let Some(i) = icon(ICON_IDLE) {
         b = b.with_icon(i);
     }
+    // lint-allow(flattened-error): the text is shown to the user and String is this function's error type
     let t = b.build().map_err(|e| format!("menu bar icon: {e}"))?;
     Ok((t, record))
 }
@@ -228,13 +229,13 @@ impl MacHost {
     }
 
     fn show(out: &mut Vec<Cmd>) {
-        set_in_dock(true);
+        set_in_dock(/* on = */ true);
         out.push(Cmd::Show);
     }
 
     fn hide(out: &mut Vec<Cmd>) {
         out.push(Cmd::Hide);
-        set_in_dock(false);
+        set_in_dock(/* on = */ false);
     }
 }
 
@@ -317,10 +318,10 @@ impl Host for MacHost {
         if !self.close_to_tray || self.icon_menu.is_none() {
             // Quit BananaSplit: the mixer saves, then ends the app.
             let _ = self.back.send(FromUi::Window(FromWindow::Quit));
-            set_in_dock(false);
+            set_in_dock(/* on = */ false);
             OnClose::HideAndQuit
         } else {
-            set_in_dock(false);
+            set_in_dock(/* on = */ false);
             OnClose::Hide
         }
     }

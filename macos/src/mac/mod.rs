@@ -89,8 +89,8 @@ pub fn snapshot() -> Result<Snapshot, String> {
     Ok(Snapshot {
         caps: all.iter().filter(|d| d.inputs > 0).map(|d| d.info.clone()).collect(),
         rens: all.iter().filter(|d| d.outputs > 0).map(|d| d.info.clone()).collect(),
-        def_cap: coreaudio::default_uid(true),
-        def_ren: coreaudio::default_uid(false),
+        def_cap: coreaudio::default_uid(/* input = */ true),
+        def_ren: coreaudio::default_uid(/* input = */ false),
     })
 }
 
@@ -154,7 +154,7 @@ pub fn status() -> Result<String, String> {
             outputs: d.outputs,
         })
         .collect();
-    let (def_out, def_in) = (coreaudio::default_uid(false), coreaudio::default_uid(true));
+    let (def_out, def_in) = (coreaudio::default_uid(/* input = */ false), coreaudio::default_uid(/* input = */ true));
     let mut report = bananasplit::pure::status_report(&devs, def_out.as_deref(), def_in.as_deref());
     // The apps that use audio (macOS 14.2 and later; nothing below that).
     // A process whose path can't be read is named by its bundle ID.
@@ -514,6 +514,7 @@ impl Drop for Session {
         // moment, so its devices stop here; otherwise its thread stops them
         // when it is done (the channel is closed by then).
         if let Some(p) = self.pending.take() {
+            // lint-allow(drop-call-result): a timeout and a closed channel both mean this start is over
             drop(p.rx.recv_timeout(Duration::from_secs(2)));
         }
         self.arrived = None;

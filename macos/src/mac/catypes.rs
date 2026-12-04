@@ -114,7 +114,7 @@ pub const kAudioSubTapDriftCompensationKey: &std::ffi::CStr = c"drift";
 
 // Properties of devices and streams.
 pub const kAudioObjectPropertyName: u32 = 0x6c6e_616d; // 'lnam'
-pub const kAudioDevicePropertyDeviceUID: u32 = 0x7569_6420; // 'uid '
+pub const kAudioDevicePropertyDeviceUID: u32 = 0x7569_6420; // 'uid ' (the last byte is a space)
 pub const kAudioDevicePropertyStreamConfiguration: u32 = 0x736c_6179; // 'slay'
 pub const kAudioDevicePropertyNominalSampleRate: u32 = 0x6e73_7274; // 'nsrt'
 pub const kAudioDevicePropertyBufferFrameSize: u32 = 0x6673_697a; // 'fsiz'
@@ -130,15 +130,12 @@ pub const kAudioStreamPropertyVirtualFormat: u32 = 0x7366_6d74; // 'sfmt'
 /// Same selector as the device's latency, asked of a stream.
 pub const kAudioStreamPropertyLatency: u32 = kAudioDevicePropertyLatency;
 
-// Transport types.
 pub const kAudioDeviceTransportTypeVirtual: u32 = 0x7669_7274; // 'virt'
 
-// Formats.
 pub const kAudioFormatLinearPCM: u32 = 0x6c70_636d; // 'lpcm'
 pub const kAudioFormatFlagIsFloat: u32 = 1 << 0;
 pub const kAudioFormatFlagIsBigEndian: u32 = 1 << 1;
 
-// Errors.
 pub const kAudioHardwareNotRunningError: OSStatus = 0x7374_6f70; // 'stop'
 pub const kAudioHardwareIllegalOperationError: OSStatus = 0x6e6f_7065; // 'nope'
 pub const kAudioHardwareBadObjectError: OSStatus = 0x216f_626a; // '!obj'

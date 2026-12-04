@@ -37,6 +37,7 @@ pub fn create_private_dir(dir: &Path) {
 /// Random bytes for the API token, from the kernel (`/dev/urandom`).
 pub fn random_bytes(buf: &mut [u8]) -> Result<(), String> {
     use std::io::Read;
+    // lint-allow(flattened-error): the message names the file, and String is this crate's error type
     std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(buf)).map_err(|e| format!("/dev/urandom: {e}"))
 }
 
@@ -46,7 +47,11 @@ pub fn write_private_file(path: &Path, text: &str) -> std::io::Result<()> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
     let tmp = path.with_extension("tmp-new");
-    let _ = std::fs::remove_file(&tmp);
+    match std::fs::remove_file(&tmp) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
     let written = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -55,6 +60,7 @@ pub fn write_private_file(path: &Path, text: &str) -> std::io::Result<()> {
         .and_then(|mut f| f.write_all(text.as_bytes()))
         .and_then(|()| std::fs::rename(&tmp, path));
     if written.is_err() {
+        // lint-allow(drop-call-result): best effort cleanup, the write error is what gets returned
         let _ = std::fs::remove_file(&tmp);
     }
     written
