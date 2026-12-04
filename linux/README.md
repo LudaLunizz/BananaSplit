@@ -653,6 +653,11 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### What's new in 2.9.31
+
+* **Ctrl + scroll moves the whole group** (#333). Hold **Ctrl** while scrolling the wheel over a fader, a GAIN knob or a bus meter's LIM box and every strip (or every bus) goes to that level, the same as Ctrl + drag and the Ctrl + arrow keys. Before, Ctrl + wheel over these controls zoomed the page; anywhere else on the page it still zooms, and **Ctrl +**, **Ctrl −** and **Ctrl 0** still zoom everywhere.
+* **README: Open Source Alternatives badge** (#334). No change in what the app does.
+
 ### What's new in 2.9.30
 
 * **BananaSplit Soundboard for macOS** (#329). The Soundboard now comes as a Mac app too: `bananasplit-soundboard-2.9.30-macos.zip`, one app for Apple silicon and Intel, macOS 11 and newer, signed the same way as the mixer's app (open it the first time with **Open Anyway**). Global shortcuts, MIDI and `--play N` work as on Linux and Windows. FFmpeg from Homebrew or MacPorts is now found when the app is opened from the Finder. The mixer itself has not changed.
