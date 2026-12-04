@@ -193,10 +193,12 @@ fn events_once(conn: &Conn, shared: &Mutex<Shared>, lost: &mut Option<String>, w
 /// One connection to `/api/events`: every `data:` event goes to `on_data`.
 fn read_events(conn: &Conn, on_data: &mut dyn FnMut(&str)) -> Result<(), String> {
     let mut s = TcpStream::connect_timeout(&addr(conn.port), Duration::from_secs(2))
+        // lint-allow(flattened-error): the String is the crate's error type and shown to the user
         .map_err(|e| format!("cannot reach BananaSplit on port {}: {e}", conn.port))?;
     // The server sends a ping every second; three missed means it is gone.
     s.set_read_timeout(Some(Duration::from_secs(3))).ok();
     let req = format!("GET /api/events HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAccept: text/event-stream\r\n\r\n", conn.port);
+    // lint-allow(flattened-error): the String is the crate's error type and shown to the user
     s.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
     let mut r = BufReader::new(s);
     let status = head(&mut r)?;
@@ -207,6 +209,7 @@ fn read_events(conn: &Conn, on_data: &mut dyn FnMut(&str)) -> Result<(), String>
     let mut line = String::new();
     loop {
         line.clear();
+        // lint-allow(flattened-error): the String is the crate's error type and shown to the user
         if r.read_line(&mut line).map_err(|e| e.to_string())? == 0 {
             return Ok(()); // closed: the mixer quit
         }
@@ -229,10 +232,12 @@ fn read_events(conn: &Conn, on_data: &mut dyn FnMut(&str)) -> Result<(), String>
 /// Read the status line and the headers; returns the status code.
 fn head(r: &mut impl BufRead) -> Result<u16, String> {
     let mut line = String::new();
+    // lint-allow(flattened-error): the String is the crate's error type and shown to the user
     r.read_line(&mut line).map_err(|e| e.to_string())?;
     let code = line.split_whitespace().nth(1).and_then(|c| c.parse().ok()).ok_or("not an HTTP answer")?;
     loop {
         line.clear();
+        // lint-allow(flattened-error): the String is the crate's error type and shown to the user
         if r.read_line(&mut line).map_err(|e| e.to_string())? == 0 || line.trim().is_empty() {
             return Ok(code);
         }
@@ -298,6 +303,7 @@ impl Shared {
 
 /// `GET path` (JSON wanted); the body, or the refusal.
 pub fn get(conn: &Conn, path: &str) -> Result<String, String> {
+    // lint-allow(flattened-error): the String is the crate's error type and shown to the user
     let mut s = TcpStream::connect_timeout(&addr(conn.port), Duration::from_secs(2)).map_err(|e| e.to_string())?;
     s.set_read_timeout(Some(Duration::from_secs(10))).ok();
     let mut req = format!(
@@ -308,10 +314,12 @@ pub fn get(conn: &Conn, path: &str) -> Result<String, String> {
         req.push_str(&format!("X-BananaSplit-Token: {}\r\n", conn.token));
     }
     req.push_str("\r\n");
+    // lint-allow(flattened-error): the String is the crate's error type and shown to the user
     s.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
     let mut r = BufReader::new(s);
     let code = head(&mut r)?;
     let mut text = String::new();
+    // lint-allow(flattened-error): the String is the crate's error type and shown to the user
     r.read_to_string(&mut text).map_err(|e| e.to_string())?;
     if code == 200 { Ok(text) } else { Err(error_text(&text)) }
 }
@@ -321,11 +329,13 @@ fn error_text(body: &str) -> String {
     serde_json::from_str::<serde_json::Value>(body)
         .ok()
         .and_then(|v| v.get("error").and_then(|e| e.as_str()).map(str::to_string))
+        // lint-allow(result-to-default): a refusal that is not JSON is plain text and used as it is
         .unwrap_or_else(|| body.trim().to_string())
 }
 
 /// `POST path` with a form body; the answer's text, or the refusal.
 pub fn post(conn: &Conn, path: &str, body: &str) -> Result<String, String> {
+    // lint-allow(flattened-error): the String is the crate's error type and shown to the user
     let mut s = TcpStream::connect_timeout(&addr(conn.port), Duration::from_secs(2)).map_err(|e| e.to_string())?;
     s.set_read_timeout(Some(Duration::from_secs(10))).ok();
     let mut req = format!(
@@ -339,10 +349,12 @@ pub fn post(conn: &Conn, path: &str, body: &str) -> Result<String, String> {
     }
     req.push_str("\r\n");
     req.push_str(body);
+    // lint-allow(flattened-error): the String is the crate's error type and shown to the user
     s.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
     let mut r = BufReader::new(s);
     let code = head(&mut r)?;
     let mut text = String::new();
+    // lint-allow(flattened-error): the String is the crate's error type and shown to the user
     r.read_to_string(&mut text).map_err(|e| e.to_string())?;
     let text = text.trim().to_string();
     if code == 200 { Ok(text) } else { Err(text) }

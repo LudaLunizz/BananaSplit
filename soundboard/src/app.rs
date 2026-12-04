@@ -56,7 +56,7 @@ enum Pick {
     Replace(u64),
 }
 
-/// The app.
+/// The window's state: the saved `board` and the live parts that act on it (loading queue, VBAN sender, MIDI, hotkeys).
 pub struct App {
     board: Board,
     /// A stable id per pad (same order as `board.pads`), so a file that
@@ -99,7 +99,7 @@ impl Loader {
         let l = Loader { queue: Arc::default(), used: Arc::default() };
         for _ in 0..DECODERS {
             let (q, used, tx) = (l.queue.clone(), l.used.clone(), tx.clone());
-            let _ = std::thread::Builder::new().name("decode".into()).spawn(move || {
+            if let Err(e) = std::thread::Builder::new().name("decode".into()).spawn(move || {
                 loop {
                     let (id, path) = {
                         let (m, cv) = &*q;
@@ -127,7 +127,9 @@ impl Loader {
                         return;
                     }
                 }
-            });
+            }) {
+                eprintln!("bananasplit-soundboard: cannot start a decoder thread: {e}");
+            }
         }
         l
     }
@@ -152,13 +154,13 @@ impl App {
     /// The app for `board` (saved at `path`), with its threads started.
     /// Call on the window's thread (the shortcuts need it).
     pub fn new(ctx: &egui::Context, board: Board, path: PathBuf, load_error: Option<String>) -> App {
-        App::build(ctx, board, path, load_error, true)
+        App::build(ctx, board, path, load_error, /* live = */ true)
     }
 
     /// The app without its outside connections: no VBAN, MIDI, shortcuts
     /// or command line (the window drawn in a test). Files still load.
     pub fn offline(ctx: &egui::Context, board: Board, path: PathBuf) -> App {
-        App::build(ctx, board, path, None, false)
+        App::build(ctx, board, path, None, /* live = */ false)
     }
 
     fn build(ctx: &egui::Context, board: Board, path: PathBuf, load_error: Option<String>, live: bool) -> App {
@@ -340,10 +342,12 @@ impl App {
         let outputs = self.board.outputs.clone();
         let tx = self.tx.clone();
         self.say("Setting up BananaSplit…".into());
-        let _ = std::thread::Builder::new().name("setup".into()).spawn(move || {
+        if let Err(e) = std::thread::Builder::new().name("setup".into()).spawn(move || {
             let r = bsapi::Mixer::find().and_then(|m| m.set_up(&outputs));
             let _ = tx.send(Msg::SetUp(r));
-        });
+        }) {
+            eprintln!("bananasplit-soundboard: cannot start the setup thread: {e}");
+        }
     }
 
     fn handle_messages(&mut self) {
@@ -916,6 +920,7 @@ pub fn audio_files_in(dir: &Path) -> (Vec<PathBuf>, bool) {
         if seen_dirs > 2000 {
             break;
         }
+        // lint-allow(swallowed-error): an unreadable subfolder is skipped, the rest still counts
         let Ok(rd) = std::fs::read_dir(&d) else { continue };
         for e in rd.flatten() {
             let p = e.path();
@@ -938,7 +943,11 @@ pub fn audio_files_in(dir: &Path) -> (Vec<PathBuf>, bool) {
 fn run_picker(folder: bool, multiple: bool, done: impl FnOnce(Vec<PathBuf>) + Send + 'static) {
     #[cfg(target_os = "linux")]
     {
-        let _ = std::thread::Builder::new().name("picker".into()).spawn(move || done(linux_pick(folder, multiple)));
+        if let Err(e) =
+            std::thread::Builder::new().name("picker".into()).spawn(move || done(linux_pick(folder, multiple)))
+        {
+            eprintln!("bananasplit-soundboard: cannot start the picker thread: {e}");
+        }
     }
     #[cfg(not(target_os = "linux"))]
     {

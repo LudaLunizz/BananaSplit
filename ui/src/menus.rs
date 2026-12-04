@@ -47,7 +47,7 @@ pub struct Overlay {
     pub focus_new: bool,
 }
 
-const DEVICES: &str = "/api/devices";
+pub(crate) const DEVICES: &str = "/api/devices";
 
 impl Mixer {
     /// Open or close a menu.
@@ -141,7 +141,7 @@ impl Mixer {
         let cid = IDS[ch];
         let name = s.ch.get(ch).map(|c| c.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| cid.to_string());
         head(ui, &format!("{cid} · {name}"), if strip { "what comes in" } else { "where it plays" });
-        if item(ui, None, "Rename…", "", "", false, true).clicked() {
+        if item(ui, None, "Rename…", "", "", /* warn = */ false, /* enabled = */ true).clicked() {
             self.ov.open = None;
             self.ov.rename = Some((ch, s.ch.get(ch).map(|c| c.name.clone()).unwrap_or_default()));
             self.ov.focus_new = true;
@@ -228,7 +228,7 @@ impl Mixer {
                 } else {
                     String::new()
                 };
-                if item(ui, Some(here), &label, &sub, "", false, true).clicked() {
+                if item(ui, Some(here), &label, &sub, "", /* warn = */ false, /* enabled = */ true).clicked() {
                     let sid = match &x.id {
                         serde_json::Value::String(t) => t.clone(),
                         v => v.to_string(),
@@ -269,7 +269,7 @@ impl Mixer {
                     String::new()
                 };
                 let tag = if x.default { "default" } else { "" };
-                if item(ui, Some(on), &x.label, &sub, tag, *kind == "monitor", true).clicked() {
+                if item(ui, Some(on), &x.label, &sub, tag, *kind == "monitor", /* enabled = */ true).clicked() {
                     send(&[("op", "dev"), ("ch", &chs), ("client", &x.client), ("v", if on { "0" } else { "1" })]);
                 }
             }
@@ -280,7 +280,17 @@ impl Mixer {
         if !others.is_empty() {
             section(ui, "Other connections");
             for k in others {
-                if item(ui, Some(true), k, "Made elsewhere; click to disconnect", "", false, true).clicked() {
+                if item(
+                    ui,
+                    Some(true),
+                    k,
+                    "Made elsewhere; click to disconnect",
+                    "",
+                    /* warn = */ false,
+                    /* enabled = */ true,
+                )
+                .clicked()
+                {
                     send(&[("op", "dev"), ("ch", &chs), ("client", k), ("v", "0")]);
                 }
             }
@@ -295,8 +305,16 @@ impl Mixer {
             "{}Follows what you pick in {where_}",
             def.map(|d| format!("Now {}. ", d.label)).unwrap_or_default()
         );
-        if item(ui, Some(follows), if strip { "Default input" } else { "Default output" }, &sub, "", false, true)
-            .clicked()
+        if item(
+            ui,
+            Some(follows),
+            if strip { "Default input" } else { "Default output" },
+            &sub,
+            "",
+            /* warn = */ false,
+            /* enabled = */ true,
+        )
+        .clicked()
         {
             send(&[("op", "devdefault"), ("ch", &chs), ("v", if follows { "0" } else { "1" })]);
         }
@@ -312,8 +330,8 @@ impl Mixer {
                 &format!("connect = {p}"),
                 "A line of the config file; click to remove it",
                 "",
-                false,
-                true,
+                /* warn = */ false,
+                /* enabled = */ true,
             )
             .clicked()
             {
@@ -322,7 +340,7 @@ impl Mixer {
         }
         sep(ui);
         let sub = format!("{cid}'s virtual cable stays");
-        if item(ui, None, "Disconnect all", &sub, "", false, true).clicked() {
+        if item(ui, None, "Disconnect all", &sub, "", /* warn = */ false, /* enabled = */ true).clicked() {
             send(&[("op", "devnone"), ("ch", &chs)]);
         }
         ui.add_space(4.0);
@@ -335,27 +353,29 @@ impl Mixer {
     fn scene_menu(&mut self, ui: &mut Ui, now: f64, s: &State, sink: &dyn Sink) {
         head(ui, if s.scenes.is_empty() { "No scenes yet" } else { "Load a scene" }, "");
         for name in &s.scenes {
-            if item(ui, Some(*name == s.scene), name, "", "", false, true).clicked() {
+            if item(ui, Some(*name == s.scene), name, "", "", /* warn = */ false, /* enabled = */ true).clicked() {
                 self.ov.open = None;
                 sink.act(&[("op", "scene"), ("act", "load"), ("name", name)]);
             }
         }
         sep(ui);
-        if item(ui, None, "Save the mix as a new scene…", "", "", false, true).clicked() {
+        if item(ui, None, "Save the mix as a new scene…", "", "", /* warn = */ false, /* enabled = */ true).clicked()
+        {
             self.ov.open = None;
             self.ov.scene_dlg = Some(String::new());
             self.ov.focus_new = true;
         }
         if !s.scene.is_empty() {
             let cur = s.scene.clone();
-            if item(ui, None, &format!("Update “{cur}”"), "", "", false, true).clicked() {
+            if item(ui, None, &format!("Update “{cur}”"), "", "", /* warn = */ false, /* enabled = */ true).clicked()
+            {
                 self.ov.open = None;
                 sink.act(&[("op", "scene"), ("act", "save"), ("name", &cur)]);
             }
             let armed = self.ov.del_arm.as_ref().is_some_and(|(t, n)| *t > now && *n == cur);
             let label =
                 if armed { format!("Click again to delete “{cur}”") } else { format!("Delete “{cur}”") };
-            if item(ui, None, &label, "", "", true, true).clicked() {
+            if item(ui, None, &label, "", "", /* warn = */ true, /* enabled = */ true).clicked() {
                 if armed {
                     self.ov.open = None;
                     self.ov.del_arm = None;
@@ -430,7 +450,7 @@ impl Mixer {
             ("deck", "Open the touch deck"),
             ("source", "Source and credits…"),
         ] {
-            if item(ui, None, label, "", "", false, true).clicked() {
+            if item(ui, None, label, "", "", /* warn = */ false, /* enabled = */ true).clicked() {
                 run(op);
                 closing = true;
             }
@@ -457,13 +477,44 @@ impl Mixer {
         });
         sep(ui);
         let flag = |v: bool| if v { "0" } else { "1" };
-        if item(ui, Some(s.app.autostart), "Start with the system", "", "", false, true).clicked() {
+        if item(
+            ui,
+            Some(s.app.autostart),
+            "Start with the system",
+            "",
+            "",
+            /* warn = */ false,
+            /* enabled = */ true,
+        )
+        .clicked()
+        {
             sink.send("autostart", &[("op", "autostart"), ("v", flag(s.app.autostart))]);
         }
-        if item(ui, Some(s.app.close_to_tray), "Closing the window keeps it running", "", "", false, true).clicked() {
+        if item(
+            ui,
+            Some(s.app.close_to_tray),
+            "Closing the window keeps it running",
+            "",
+            "",
+            /* warn = */ false,
+            /* enabled = */ true,
+        )
+        .clicked()
+        {
             sink.send("closetray", &[("op", "closetray"), ("v", flag(s.app.close_to_tray))]);
         }
-        if !s.app.installed && item(ui, None, "Add BananaSplit to the app menu", "", "", false, true).clicked() {
+        if !s.app.installed
+            && item(
+                ui,
+                None,
+                "Add BananaSplit to the app menu",
+                "",
+                "",
+                /* warn = */ false,
+                /* enabled = */ true,
+            )
+            .clicked()
+        {
             run("install");
             closing = true;
         }
@@ -473,22 +524,22 @@ impl Mixer {
             Some("") => "none marked".to_string(),
             Some(d) => d.to_string(),
         };
-        if item(ui, None, "Listening on…", &listen_sub, "", false, true).clicked() {
+        if item(ui, None, "Listening on…", &listen_sub, "", /* warn = */ false, /* enabled = */ true).clicked() {
             self.open_dialog(Dialog::Listen, sink);
         }
         let midi_sub = s.midi.as_ref().map(|m| format!("{} binding(s)", m.bindings.len())).unwrap_or_default();
-        if item(ui, None, "MIDI controllers…", &midi_sub, "", false, true).clicked() {
+        if item(ui, None, "MIDI controllers…", &midi_sub, "", /* warn = */ false, /* enabled = */ true).clicked() {
             self.open_dialog(Dialog::Midi, sink);
         }
         if (s.app.platform == "windows" || s.app.platform == "macos")
-            && item(ui, None, "Virtual cables…", "", "", false, true).clicked()
+            && item(ui, None, "Virtual cables…", "", "", /* warn = */ false, /* enabled = */ true).clicked()
         {
             self.open_dialog(Dialog::Cables, sink);
         }
         if let Some(u) = &s.update {
             let label = update_label(u);
             let sub = u.message.clone().unwrap_or_default();
-            if item(ui, None, &label, &sub, "", false, true).clicked() {
+            if item(ui, None, &label, &sub, "", /* warn = */ false, /* enabled = */ true).clicked() {
                 self.open_dialog(Dialog::Update, sink);
             }
         }
@@ -496,7 +547,7 @@ impl Mixer {
         let armed = self.ov.quit_arm > now;
         let tail = if s.app.platform == "linux" { "removes the cables" } else { "cables fall silent" };
         let label = if armed { "Click again to quit" } else { "Quit BananaSplit" };
-        if item(ui, None, label, tail, "", true, true).clicked() {
+        if item(ui, None, label, tail, "", /* warn = */ true, /* enabled = */ true).clicked() {
             if armed {
                 run("quit");
                 closing = true;

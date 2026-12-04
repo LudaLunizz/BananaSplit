@@ -43,7 +43,7 @@ pub struct State {
     pub ch: Vec<Chan>,
     /// The recorder.
     pub rec: Rec,
-    /// The player.
+    /// The player; `play_to` says which buses it feeds.
     pub player: Player,
     /// The buses the player feeds (bit 0 = V1).
     #[serde(rename = "playTo")]
@@ -107,7 +107,7 @@ pub struct Devices {
     pub strip: Vec<Cand>,
     /// What a bus can connect to.
     pub bus: Vec<Cand>,
-    /// Streams that play.
+    /// Apps' playback streams, each in at most one channel's cable (`Stream::ch`, -1 = none).
     pub play: Vec<Stream>,
     /// Streams that record.
     pub rec: Vec<Stream>,
@@ -147,7 +147,7 @@ pub struct Cand {
 pub struct Stream {
     /// Its id for `stream`.
     pub id: serde_json::Value,
-    /// The app.
+    /// Name of the app that owns the stream.
     pub app: String,
     /// What it plays.
     pub media: String,
@@ -181,15 +181,16 @@ pub struct DevChan {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct DevCable {
-    /// On.
+    /// The cable is created.
     pub on: bool,
-    /// Its name.
+    /// The cable's name as other apps list it.
     pub name: String,
 }
 
 impl Devices {
     /// Read `/api/devices`.
     pub fn parse(json: &str) -> Result<Devices, String> {
+        // lint-allow(flattened-error): the String is the crate's error type and shown to the user
         serde_json::from_str(json).map_err(|e| format!("devices: {e}"))
     }
 }
@@ -200,7 +201,7 @@ impl Devices {
 pub struct Chan {
     /// `1` to `6`, `V1` ... `B2`.
     pub id: String,
-    /// Its name.
+    /// The name shown on the strip or bus.
     pub name: String,
     /// An input strip (not a bus).
     pub strip: bool,
@@ -210,9 +211,9 @@ pub struct Chan {
     pub trim: f64,
     /// Pan or balance, -1 to 1.
     pub pan: f64,
-    /// Muted.
+    /// Silences the channel's output.
     pub mute: bool,
-    /// Mono.
+    /// Sums left and right into one signal.
     pub mono: bool,
     /// Recorded.
     pub link: bool,
@@ -239,7 +240,7 @@ pub struct Chan {
     pub dev: String,
     /// It has a virtual cable.
     pub cable: bool,
-    /// The EQ.
+    /// The channel's equalizer.
     pub eq: Eq,
     /// Strips only: gate, compressor, hum, noise suppressor.
     #[serde(rename = "dyn")]
@@ -279,7 +280,7 @@ impl Default for Chan {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Eq {
-    /// On.
+    /// The EQ is applied to the signal.
     pub on: bool,
     /// The six bands.
     pub b: Vec<Band>,
@@ -300,7 +301,7 @@ impl Band {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Dyn {
-    /// Gate on.
+    /// The gate is active (its 5 settings are in `g`).
     pub gate: bool,
     /// Compressor on.
     pub comp: bool,
@@ -361,7 +362,7 @@ pub struct Rec {
     pub error: Option<String>,
 }
 
-/// The player.
+/// The file player: what is loaded, its state and its position.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Player {
@@ -412,11 +413,11 @@ pub struct App {
     pub welcome: bool,
 }
 
-/// VBAN.
+/// VBAN network audio: the listening port, the 8 incoming streams and the outgoing ones.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Vban {
-    /// On.
+    /// VBAN is switched on; `listening` says whether the port was bound.
     pub on: bool,
     /// The UDP port it listens on.
     pub port: u16,
@@ -450,9 +451,9 @@ pub struct VbanIp {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct VbanIn {
-    /// On.
+    /// This incoming stream is enabled; `state` says what it is doing.
     pub on: bool,
-    /// Its name.
+    /// The VBAN stream name this slot is for.
     pub name: String,
     /// The sender's address, `any` or empty.
     pub from: String,
@@ -470,9 +471,9 @@ pub struct VbanIn {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct VbanOut {
-    /// On.
+    /// This outgoing stream is enabled; `state` says what it is doing.
     pub on: bool,
-    /// Its name.
+    /// The VBAN stream name put in the packets.
     pub name: String,
     /// Where it goes.
     pub to: String,
@@ -494,7 +495,7 @@ pub struct VbanOut {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct VbanSeen {
-    /// Its name.
+    /// The VBAN stream name in the packets heard.
     pub name: String,
     /// Who sends it.
     pub from: String,
@@ -502,7 +503,7 @@ pub struct VbanSeen {
     pub sr: u32,
     /// Its channels.
     pub ch: u32,
-    /// Its format.
+    /// Sample format, as text.
     pub format: String,
 }
 
@@ -533,7 +534,7 @@ pub struct Midi {
     pub last: Option<String>,
     /// Learning: what was caught.
     pub learn: Option<MidiLearn>,
-    /// The bindings.
+    /// Every control bound to a target, as listed in the MIDI dialog.
     pub bindings: Vec<MidiBinding>,
 }
 
@@ -543,19 +544,19 @@ pub struct Midi {
 pub struct MidiLearn {
     /// The control, `cc:1:7` ...
     pub src: Option<String>,
-    /// Its name.
+    /// A suggested name for the control.
     pub name: Option<String>,
     /// The suggested mode.
     pub mode: Option<String>,
 }
 
-/// A binding.
+/// A MIDI control bound to something it drives (`target`).
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct MidiBinding {
     /// The control.
     pub src: String,
-    /// Its name.
+    /// The name given to the control, shown in the bindings list.
     pub name: String,
     /// What it drives.
     pub target: String,
@@ -595,7 +596,7 @@ pub struct Takes {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Take {
-    /// Its key.
+    /// The id commands use to name this take.
     pub key: String,
     /// Its number in the list.
     pub n: u64,
@@ -614,6 +615,7 @@ pub struct Take {
 impl State {
     /// Read one state message.
     pub fn parse(json: &str) -> Result<State, String> {
+        // lint-allow(flattened-error): the String is the crate's error type and shown to the user
         serde_json::from_str(json).map_err(|e| format!("state: {e}"))
     }
 

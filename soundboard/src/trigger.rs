@@ -16,7 +16,7 @@ use std::time::Duration;
 pub struct Shared {
     /// The board as the window last saved it.
     pub board: Mutex<Board>,
-    /// The player.
+    /// The player the pads trigger; locked by the window and the trigger threads.
     pub player: Arc<Mutex<Player>>,
     /// While set, the next MIDI press is bound to this pad instead of playing.
     pub learn: Mutex<Option<usize>>,
@@ -29,7 +29,7 @@ pub struct Shared {
 }
 
 impl Shared {
-    /// Shared state for `board` and `player`.
+    /// Wraps `board` and `player` with no pending learn, last MIDI press or repaint callback.
     pub fn new(board: Board, player: Arc<Mutex<Player>>) -> Arc<Shared> {
         Arc::new(Shared {
             board: Mutex::new(board),
@@ -47,7 +47,7 @@ impl Shared {
         }
     }
 
-    /// Press pad `pad`.
+    /// Triggers `pad` on the player, then asks the window to redraw.
     pub fn press(&self, pad: usize) {
         lock(&self.player).trigger(pad);
         self.repaint();
@@ -108,15 +108,18 @@ impl Midi {
     /// # Errors
     /// The system's MIDI service cannot be opened.
     pub fn open_all(shared: &Arc<Shared>) -> Result<Midi, String> {
+        // lint-allow(flattened-error): the String is the crate's error type and shown to the user
         let probe = midir::MidiInput::new("BananaSplit Soundboard").map_err(|e| e.to_string())?;
         let ports = probe.ports();
         let mut m = Midi { conns: Vec::new(), ports: Vec::new() };
         for port in &ports {
+            // lint-allow(swallowed-error): a port that cannot be named is skipped, the others still listen
             let Ok(name) = probe.port_name(port) else { continue };
             // Our own ALSA "Midi Through" port echoes nothing useful.
             if name.contains("Midi Through") {
                 continue;
             }
+            // lint-allow(swallowed-error): a port that cannot be opened is skipped, the others still listen
             let Ok(mut input) = midir::MidiInput::new("BananaSplit Soundboard") else { continue };
             input.ignore(midir::Ignore::All);
             let (s, n) = (shared.clone(), name.clone());
@@ -225,6 +228,7 @@ impl Hotkeys {
 /// # Errors
 /// The text is not a shortcut.
 pub fn parse_hotkey(text: &str) -> Result<global_hotkey::hotkey::HotKey, String> {
+    // lint-allow(flattened-error): the String is the crate's error type and shown to the user
     text.trim().parse::<global_hotkey::hotkey::HotKey>().map_err(|e| format!("{text:?} is not a shortcut ({e})"))
 }
 
@@ -306,7 +310,9 @@ pub fn find_pad(board: &Board, what: &str) -> Option<usize> {
 /// # Errors
 /// No port could be opened or the note could not be written.
 pub fn serve(shared: Arc<Shared>) -> Result<(), String> {
+    // lint-allow(flattened-error): the String is the crate's error type and shown to the user
     let l = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
+    // lint-allow(flattened-error): the String is the crate's error type and shown to the user
     let port = l.local_addr().map_err(|e| e.to_string())?.port();
     let token = random_token();
     write_private(&remote_note(), &format!("{port} {token}\n"))?;
@@ -321,9 +327,11 @@ pub fn serve(shared: Arc<Shared>) -> Result<(), String> {
                     continue;
                 }
                 let answer = handle(&shared, &token, line.trim());
+                // lint-allow(drop-call-result): the client may have hung up before the answer
                 let _ = (&conn).write_all(format!("{answer}\n").as_bytes());
             }
         })
+        // lint-allow(flattened-error): the String is the crate's error type and shown to the user
         .map_err(|e| e.to_string())?;
     Ok(())
 }
@@ -370,8 +378,10 @@ pub fn send_remote(cmd: &Remote) -> Result<(), String> {
     let mut s = TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_secs(2))
         .map_err(|_| "the soundboard is not running".to_string())?;
     let _ = s.set_read_timeout(Some(Duration::from_secs(3)));
+    // lint-allow(flattened-error): the String is the crate's error type and shown to the user
     s.write_all(format!("{token} {}\n", cmd.line()).as_bytes()).map_err(|e| e.to_string())?;
     let mut answer = String::new();
+    // lint-allow(flattened-error): the String is the crate's error type and shown to the user
     BufReader::new(s).read_line(&mut answer).map_err(|e| e.to_string())?;
     match answer.trim() {
         "ok" => Ok(()),
@@ -381,7 +391,16 @@ pub fn send_remote(cmd: &Remote) -> Result<(), String> {
 
 /// Remove the note (at quit).
 pub fn remove_note() {
-    let _ = std::fs::remove_file(remote_note());
+    remove_stale(&remote_note());
+}
+
+/// Remove `path`; a file that is not there is fine, anything else is logged.
+fn remove_stale(path: &std::path::Path) {
+    if let Err(e) = std::fs::remove_file(path)
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        eprintln!("bananasplit-soundboard: cannot remove {}: {e}", path.display());
+    }
 }
 
 /// 32 random bytes as hex, from the system's random source.
@@ -425,7 +444,7 @@ fn write_private(path: &std::path::Path, text: &str) -> Result<(), String> {
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d).map_err(err)?;
     }
-    let _ = std::fs::remove_file(path);
+    remove_stale(path);
     let mut o = std::fs::OpenOptions::new();
     o.write(true).create_new(true);
     #[cfg(unix)]

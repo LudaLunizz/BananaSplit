@@ -43,10 +43,18 @@ impl Mixer {
     /// Its token file is missing (it is not running).
     pub fn find() -> Result<Mixer, String> {
         let dir = note_dir();
-        let port = std::fs::read_to_string(dir.join("BananaSplit.port"))
-            .ok()
-            .and_then(|t| t.trim().parse().ok())
-            .unwrap_or(DEFAULT_PORT);
+        let port = match std::fs::read_to_string(dir.join("BananaSplit.port")) {
+            Ok(t) => t.trim().parse().unwrap_or_else(|e| {
+                eprintln!("bananasplit-soundboard: BananaSplit's port file is damaged: {e}");
+                DEFAULT_PORT
+            }),
+            Err(e) => {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    eprintln!("bananasplit-soundboard: cannot read BananaSplit's port file: {e}");
+                }
+                DEFAULT_PORT
+            }
+        };
         let token = std::fs::read_to_string(dir.join("BananaSplit.token"))
             .map_err(|_| "BananaSplit is not running (no token file)".to_string())?
             .trim()
@@ -56,6 +64,7 @@ impl Mixer {
 
     fn request(&self, method: &str, path: &str, body: &str) -> Result<String, String> {
         let mut s = TcpStream::connect_timeout(&([127, 0, 0, 1], self.port).into(), Duration::from_secs(2))
+            // lint-allow(flattened-error): the String is the API's error type and shown to the user
             .map_err(|e| format!("cannot reach BananaSplit on port {}: {e}", self.port))?;
         let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
         let req = format!(
@@ -65,8 +74,10 @@ impl Mixer {
             self.token,
             body.len()
         );
+        // lint-allow(flattened-error): the String is the API's error type and shown to the user
         s.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
         let mut resp = Vec::new();
+        // lint-allow(flattened-error): the String is the API's error type and shown to the user
         s.read_to_end(&mut resp).map_err(|e| e.to_string())?;
         let resp = String::from_utf8_lossy(&resp);
         let (head, body) = resp.split_once("\r\n\r\n").unwrap_or((&resp, ""));
@@ -90,6 +101,7 @@ impl Mixer {
     /// The mixer cannot be reached or answers something else.
     pub fn vban_state(&self) -> Result<(Value, Vec<String>), String> {
         let text = self.request("GET", "/api/state", "")?;
+        // lint-allow(flattened-error): the String is the API's error type and shown to the user
         let v: Value = serde_json::from_str(&text).map_err(|e| format!("BananaSplit's state: {e}"))?;
         let names = v["ch"]
             .as_array()
@@ -170,6 +182,7 @@ fn dechunk(body: &str) -> String {
     let mut out = String::new();
     let mut rest = body;
     while let Some((size, tail)) = rest.split_once("\r\n") {
+        // lint-allow(swallowed-error): a malformed chunk size ends the body, keeping what was read
         let Ok(n) = usize::from_str_radix(size.trim(), 16) else { break };
         if n == 0 || tail.len() < n {
             break;

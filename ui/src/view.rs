@@ -50,7 +50,7 @@ pub mod col {
     pub const EDGE: Color32 = Color32::from_rgb(0x2c, 0x30, 0x38);
     /// A button that is off.
     pub const BTN: Color32 = Color32::from_rgb(0x2a, 0x2e, 0x36);
-    /// Text.
+    /// Main text: names and values.
     pub const TEXT: Color32 = Color32::from_rgb(0xe6, 0xe8, 0xec);
     /// Labels and second lines.
     pub const DIM: Color32 = Color32::from_rgb(0x8a, 0x90, 0x9c);
@@ -717,7 +717,7 @@ impl Mixer {
         if button(ui, id("rec"), cell(row, 1, 3, 6.0), "REC", rec_on, col::RED).clicked() {
             cx.sink.send("rec", &[("op", "rec"), ("v", if rec_on { "0" } else { "1" })]);
         }
-        if button(ui, id("stop"), cell(row, 2, 3, 6.0), "STOP", false, col::TEXT).clicked() {
+        if button(ui, id("stop"), cell(row, 2, 3, 6.0), "STOP", /* on = */ false, col::TEXT).clicked() {
             if rec_on {
                 cx.sink.send("rec", &[("op", "rec"), ("v", "0")]);
             } else {
@@ -726,7 +726,6 @@ impl Mixer {
         }
         y += 46.0;
 
-        // play back on
         p.text(pos2(x0, y + 9.0), Align2::LEFT_CENTER, "PLAY BACK ON", FontId::proportional(10.0), col::DIM);
         let row = Rect::from_min_max(pos2(x1 - 5.0 * 30.0, y), pos2(x1, y + 18.0));
         for b in 0..BUSES {
@@ -738,7 +737,6 @@ impl Mixer {
         }
         y += 30.0;
 
-        // armed tracks
         p.text(pos2(x0, y + 9.0), Align2::LEFT_CENTER, "ARMED TRACKS", FontId::proportional(10.0), col::DIM);
         let mode = Rect::from_min_max(pos2(x1 - 90.0, y), pos2(x1, y + 18.0));
         for (k, m) in ["mix", "multi"].iter().enumerate() {
@@ -763,7 +761,6 @@ impl Mixer {
         }
         y += rows as f32 * 26.0 + 10.0;
 
-        // format
         p.text(pos2(x0, y + 9.0), Align2::LEFT_CENTER, "FORMAT", FontId::proportional(10.0), col::DIM);
         y += 22.0;
         let row = Rect::from_min_size(pos2(x0, y), vec2(w, 20.0));
@@ -803,12 +800,11 @@ impl Mixer {
             }
         }
         let or = Rect::from_min_max(pos2(x1 - 52.0, y), pos2(x1, y + 22.0));
-        if button(ui, id("open"), or, "OPEN", false, col::TEXT).clicked() {
+        if button(ui, id("open"), or, "OPEN", /* on = */ false, col::TEXT).clicked() {
             cx.sink.send("openfolder", &[("op", "openfolder")]);
         }
         y += 32.0;
 
-        // disk
         if let Some(d) = s.disk.as_ref().filter(|d| d.total > 0) {
             let pct = d.free as f64 / d.total as f64;
             let t = format!("DISK {} / {:.0}% FREE", fmt_bytes(d.total), pct * 100.0);
@@ -848,6 +844,7 @@ impl Mixer {
             cx.sink.fetch(TAKES);
         }
         let list: Vec<crate::state::Take> = match cx.sink.got(TAKES) {
+            // lint-allow(result-to-default): an unreadable answer shows as an empty list, and logging would repeat every frame
             Some(Ok(j)) => serde_json::from_str::<Takes>(&j).map(|t| t.takes).unwrap_or_default(),
             _ => Vec::new(),
         };
@@ -911,6 +908,7 @@ impl Mixer {
                 peaks: Vec<f32>,
             }
             let peaks = match cx.sink.got(&path) {
+                // lint-allow(result-to-default): an unreadable answer shows as no waveform, and logging would repeat every frame
                 Some(Ok(j)) => serde_json::from_str::<Wave>(&j).map(|w| w.peaks).unwrap_or_default(),
                 _ => Vec::new(),
             };

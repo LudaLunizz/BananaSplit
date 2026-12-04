@@ -54,7 +54,9 @@ fn main() {
         Ok(b) => (b, None),
         Err(e) => {
             // Keep the unreadable file for the user; start empty.
-            let _ = std::fs::copy(&path, path.with_extension("json.unreadable"));
+            if let Err(e) = std::fs::copy(&path, path.with_extension("json.unreadable")) {
+                eprintln!("bananasplit-soundboard: cannot keep the unreadable board: {e}");
+            }
             (board::Board::default(), Some(e))
         }
     };
