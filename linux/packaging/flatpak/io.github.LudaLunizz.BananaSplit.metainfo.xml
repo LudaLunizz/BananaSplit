@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.31" date="2026-12-04">
+      <description>
+        <p>Ctrl + scroll over a fader, a GAIN knob or a bus meter moves the whole group, as Ctrl + drag does.</p>
+      </description>
+    </release>
     <release version="2.9.30" date="2026-12-04">
       <description>
         <p>No change in the mixer: the companion app BananaSplit Soundboard now also comes for macOS (a separate download).</p>
