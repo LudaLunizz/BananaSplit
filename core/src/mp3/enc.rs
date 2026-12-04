@@ -502,7 +502,7 @@ fn inner_loop(g: &mut Gr, sfb: &[u16; 23], budget: u32, from: i32) -> Option<i32
     if lo > 255 {
         return None;
     }
-    if g.part3(sfb, false) <= budget {
+    if g.part3(sfb, /* best = */ false) <= budget {
         return Some(lo);
     }
     // bits fall as the gain rises: binary search lo (too many) .. hi (fits)
@@ -511,12 +511,12 @@ fn inner_loop(g: &mut Gr, sfb: &[u16; 23], budget: u32, from: i32) -> Option<i32
     loop {
         if hi > 255 {
             hi = 255;
-            if !(g.quantize(hi) && g.part3(sfb, false) <= budget) {
+            if !(g.quantize(hi) && g.part3(sfb, /* best = */ false) <= budget) {
                 return None;
             }
             break;
         }
-        if g.quantize(hi) && g.part3(sfb, false) <= budget {
+        if g.quantize(hi) && g.part3(sfb, /* best = */ false) <= budget {
             break;
         }
         lo = hi;
@@ -525,14 +525,14 @@ fn inner_loop(g: &mut Gr, sfb: &[u16; 23], budget: u32, from: i32) -> Option<i32
     }
     while hi - lo > 1 {
         let mid = (lo + hi) / 2;
-        if g.quantize(mid) && g.part3(sfb, false) <= budget {
+        if g.quantize(mid) && g.part3(sfb, /* best = */ false) <= budget {
             hi = mid;
         } else {
             lo = mid;
         }
     }
     g.quantize(hi);
-    g.part3(sfb, false);
+    g.part3(sfb, /* best = */ false);
     Some(hi)
 }
 
@@ -547,7 +547,7 @@ fn outer_loop(g: &mut Gr, sfb: &[u16; 23], budget: u32) {
         g.ix = [0; 576];
         g.scalefac_scale = false;
         g.part2().unwrap_or(0);
-        g.part3(sfb, true);
+        g.part3(sfb, /* best = */ true);
         g.part2_3_length = g.part2_length;
         return;
     }
@@ -615,7 +615,7 @@ fn outer_loop(g: &mut Gr, sfb: &[u16; 23], budget: u32) {
     }
     // final: the region split that costs the fewest bits
     g.quantize(g.global_gain);
-    let p3 = g.part3(sfb, true);
+    let p3 = g.part3(sfb, /* best = */ true);
     g.part2();
     g.part2_3_length = g.part2_length + p3;
 }
@@ -733,7 +733,6 @@ pub struct Encoder {
     psy: Psy,
     lowpass: [f32; 576],
     lowpass_short: [f32; 192],
-    // input
     input: [Vec<f32>; 2],
     /// Polyphase filter state: the newest 512 samples, newest first at `xpos`.
     x: [[f32; 1024]; 2],
@@ -965,7 +964,7 @@ impl Encoder {
     pub fn info_frame(&self) -> Vec<u8> {
         let len = self.info_len();
         let mut f = vec![0u8; len];
-        f[..4].copy_from_slice(&self.header(false, false));
+        f[..4].copy_from_slice(&self.header(/* padding = */ false, /* ms = */ false));
         let mut p = 4 + 32;
         let put = |f: &mut Vec<u8>, p: &mut usize, b: &[u8]| {
             f[*p..*p + b.len()].copy_from_slice(b);

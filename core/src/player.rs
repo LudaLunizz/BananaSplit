@@ -332,7 +332,9 @@ fn u32le(b: &[u8], o: usize) -> u32 {
 /// float), uses an unsupported bit depth, has 0 or more than 64 channels,
 /// or has sample rate 0.
 pub fn read_wav_info(path: &Path) -> Result<WavInfo, String> {
+    // lint-allow(flattened-error): the error type is String holding the operating system message
     let mut f = File::open(path).map_err(|e| e.to_string())?;
+    // lint-allow(flattened-error): the error type is String holding the operating system message
     let len = f.metadata().map_err(|e| e.to_string())?.len();
     let mut head = [0u8; 12];
     f.read_exact(&mut head).map_err(|_| "not a WAV file (too short)".to_string())?;
@@ -348,8 +350,10 @@ pub fn read_wav_info(path: &Path) -> Result<WavInfo, String> {
         if pos + 8 > len {
             break;
         }
+        // lint-allow(flattened-error): the error type is String holding the operating system message
         f.seek(SeekFrom::Start(pos)).map_err(|e| e.to_string())?;
         let mut ch = [0u8; 8];
+        // lint-allow(flattened-error): the error type is String holding the operating system message
         f.read_exact(&mut ch).map_err(|e| e.to_string())?;
         let size = u32le(&ch, 4) as u64;
         let body = pos + 8;
@@ -477,8 +481,10 @@ impl TrackReader {
         let err = |e: String| format!("{}: {e}", path.display());
         self.src = Some(match info {
             FileInfo::Wav(w) => {
+                // lint-allow(flattened-error): the error type is String, naming the file; an io::Error has no source
                 let mut f = File::open(path).map_err(|e| err(e.to_string()))?;
                 f.seek(SeekFrom::Start(w.data_offset + frame * w.block_align() as u64))
+                    // lint-allow(flattened-error): the error type is String, naming the file; an io::Error has no source
                     .map_err(|e| err(e.to_string()))?;
                 Source::Wav(f)
             }
@@ -514,6 +520,7 @@ impl TrackReader {
                     && let Some(Source::Mp3(r)) = was.as_mut()
                     && let FileInfo::Mp3(m) = &self.parts[k].1
                 {
+                    // lint-allow(flattened-error): the error type is String, naming the file; the decoder error has no source
                     r.seek(frame).map_err(|e| format!("{}: {e}", self.parts[k].0.display()))?;
                     self.left = if m.exact { n - frame } else { u64::MAX };
                     self.src = was;
@@ -566,6 +573,7 @@ impl TrackReader {
                 }
                 Source::Mp3(r) => {
                     let path = &self.parts[self.part].0;
+                    // lint-allow(flattened-error): the error type is String, naming the file; the decoder error has no source
                     r.read(n, out).map_err(|e| format!("{}: {e}", path.display()))?
                 }
             };
@@ -749,6 +757,7 @@ const LIVE_SECS: u64 = 120;
 /// removed or renamed in any of them changes one of these.
 fn folder_sig(folder: &Path) -> Option<Vec<(PathBuf, SystemTime)>> {
     let mut sig = vec![(folder.to_path_buf(), std::fs::metadata(folder).ok()?.modified().ok()?)];
+    // lint-allow(swallowed-error): an unreadable folder means no cache, so a full scan runs
     for e in std::fs::read_dir(folder).ok()?.flatten() {
         let name = e.file_name();
         let day = name.to_str().is_some_and(|n| n.len() == 10 && stamp_day(n).is_some());
@@ -756,6 +765,7 @@ fn folder_sig(folder: &Path) -> Option<Vec<(PathBuf, SystemTime)>> {
             // (the folder's own times: on Windows the parent's listing
             // carries a copy that NTFS updates late)
             let path = e.path();
+            // lint-allow(swallowed-error): an unreadable folder means no cache, so a full scan runs
             let mtime = std::fs::metadata(&path).ok()?.modified().ok()?;
             sig.push((path, mtime));
         }
@@ -832,6 +842,7 @@ pub fn scan(folder: &Path, cache: &mut ScanCache) -> Vec<TakeInfo> {
         } else {
             continue;
         };
+        // lint-allow(swallowed-error): a file that vanished since the listing is skipped
         let Ok(meta) = e.metadata() else { continue };
         if !meta.is_file() {
             continue;
@@ -1129,8 +1140,16 @@ impl Player {
         }));
         let (tx, rx) = mpsc::channel();
         let (t2, s2) = (tap.clone(), shared.clone());
-        let thread =
-            std::thread::Builder::new().name("bs-player".into()).spawn(move || player_thread(&t2, rate, &s2, &rx)).ok();
+        let thread = match std::thread::Builder::new()
+            .name("bs-player".into())
+            .spawn(move || player_thread(&t2, rate, &s2, &rx))
+        {
+            Ok(t) => Some(t),
+            Err(e) => {
+                eprintln!("bananasplit: cannot start the player thread: {e}");
+                None
+            }
+        };
         Player {
             tap,
             rate: rate.max(1),
@@ -1568,7 +1587,7 @@ mod tests {
 
     fn tmpdir(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("bs-player-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
+        crate::util::scrub_dir(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
     }
@@ -1650,7 +1669,7 @@ mod tests {
                 assert!((v[2 * i + 1] + 0.25).abs() <= tol * 1.01);
             }
         }
-        let _ = std::fs::remove_dir_all(d);
+        crate::util::scrub_dir(d);
     }
 
     #[test]
@@ -1708,7 +1727,7 @@ mod tests {
         assert!(read_wav_info(&p).unwrap_err().contains("RF64"));
         std::fs::write(&p, b"RIFF").unwrap();
         assert!(read_wav_info(&p).is_err());
-        let _ = std::fs::remove_dir_all(d);
+        crate::util::scrub_dir(d);
     }
 
     #[test]
@@ -1756,7 +1775,7 @@ mod tests {
         std::fs::remove_file(d.join("Song.WAV")).unwrap();
         assert_eq!(scan(&d, &mut cache).len(), 2);
         assert!(scan(&d.join("missing"), &mut cache).is_empty());
-        let _ = std::fs::remove_dir_all(d);
+        crate::util::scrub_dir(d);
     }
 
     #[test]
@@ -1799,7 +1818,7 @@ mod tests {
         w(day.join("2026-10-21_11-00-00_mix.wav"));
         assert_eq!(scan_changed_at(&d, &mut cache, false, now).unwrap().len(), 3);
         assert_eq!(scan_changed_at(&d, &mut cache, false, now).unwrap().len(), 3);
-        let _ = std::fs::remove_dir_all(d);
+        crate::util::scrub_dir(d);
     }
 
     #[test]
@@ -1827,7 +1846,7 @@ mod tests {
             ]
         );
         assert_eq!(t[1].frames, 150);
-        let _ = std::fs::remove_dir_all(d);
+        crate::util::scrub_dir(d);
     }
 
     /// A file of its own (no time stamp) in a day folder and one of the same
@@ -1856,7 +1875,7 @@ mod tests {
             .set_modified(t + std::time::Duration::from_millis(500))
             .unwrap();
         assert_eq!(scan(&d, &mut cache)[0].frames, 40, "the new header, not the cached one");
-        let _ = std::fs::remove_dir_all(d);
+        crate::util::scrub_dir(d);
     }
 
     #[test]
@@ -1872,7 +1891,7 @@ mod tests {
         keys.sort_unstable();
         assert_eq!(keys, ["2026-10-21/Song", "Song"], "{t:?}");
         assert!(t.iter().all(|t| t.frames == 10 && t.tracks[0].parts.len() == 1), "not one take twice as long");
-        let _ = std::fs::remove_dir_all(d);
+        crate::util::scrub_dir(d);
     }
 
     #[test]
@@ -1894,7 +1913,7 @@ mod tests {
         };
         let keys = || scan(&d, &mut ScanCache::default()).into_iter().map(|t| t.key).collect::<Vec<_>>();
         let empty = || {
-            let _ = std::fs::remove_dir_all(&d);
+            crate::util::scrub_dir(&d);
             std::fs::create_dir_all(&d).unwrap();
         };
         // three takes in one second: -10 after -2
@@ -1924,7 +1943,7 @@ mod tests {
         take("2026-07-01_20-00-00", Some("2026-07-01_18-00-01"));
         take("2026-07-01_20-30-00", Some("2026-07-01_18-30-01"));
         assert_eq!(keys(), ["2026-07-01_20-00-00", "2026-07-01_20-30-00"]);
-        let _ = std::fs::remove_dir_all(&d);
+        crate::util::scrub_dir(&d);
     }
 
     #[test]
@@ -1940,7 +1959,7 @@ mod tests {
         assert_eq!(t.len(), 1);
         assert_eq!(t[0].tracks.len(), 1, "{:?}", t[0].tracks);
         assert_eq!((t[0].tracks[0].label.as_str(), t[0].tracks[0].parts.len()), ("1-Guitar-part2", 2));
-        let _ = std::fs::remove_dir_all(d);
+        crate::util::scrub_dir(d);
     }
 
     #[test]
@@ -1958,7 +1977,7 @@ mod tests {
         let keys: Vec<&str> = t.iter().map(|t| t.key.as_str()).collect();
         assert_eq!(keys, ["Bässe", "2026-10-21_14-03-05"], "{t:?}");
         assert_eq!(t[1].tracks[0].label, "1-Gitarre ä");
-        let _ = std::fs::remove_dir_all(d);
+        crate::util::scrub_dir(d);
     }
 
     #[test]
@@ -1969,7 +1988,7 @@ mod tests {
         let t = scan(&d, &mut ScanCache::default());
         let o = overview(&t[0], 10).unwrap();
         assert_eq!(o, [0, 0, 0, 0, 0, 50, 50, 50, 50, 50]);
-        let _ = std::fs::remove_dir_all(d);
+        crate::util::scrub_dir(d);
     }
 
     /// An MP3 file as the recorder writes it, from `f(frame) -> (l, r)`.
@@ -2022,7 +2041,7 @@ mod tests {
         let mut both = Vec::new();
         while r.read(1000, &mut both).unwrap() > 0 {}
         assert_eq!(both.len() as u64, 4 * decoded, "the next part follows");
-        let _ = std::fs::remove_dir_all(d);
+        crate::util::scrub_dir(d);
     }
 
     /// Seeks within an open VBR part walk its headers once, not once per
@@ -2059,7 +2078,7 @@ mod tests {
             let mut fresh = TrackReader::open(&[(p.clone(), info.clone())]);
             assert!(read_at(&mut fresh, at) == got, "the same samples at {at}");
         }
-        let _ = std::fs::remove_dir_all(d);
+        crate::util::scrub_dir(d);
     }
 
     /// A part cut short (its header says more) does not end the take when
@@ -2085,7 +2104,7 @@ mod tests {
         let mut one = Vec::new();
         while r.read(30, &mut one).unwrap() > 0 {}
         assert_eq!(one.len(), 2 * 60, "the last part ends where its file does");
-        let _ = std::fs::remove_dir_all(d);
+        crate::util::scrub_dir(d);
     }
 
     #[test]
@@ -2137,7 +2156,7 @@ mod tests {
             let want = &all[2 * pos as usize..(2 * (pos as usize + 2000)).min(all.len())];
             assert_eq!(&got[..], want, "seek to {pos}");
         }
-        let _ = std::fs::remove_dir_all(d);
+        crate::util::scrub_dir(d);
     }
 
     #[test]
@@ -2162,7 +2181,7 @@ mod tests {
         let mp3 = t.iter().find(|t| t.key == "Record at noon.mp3").unwrap();
         assert_eq!((wav.frames, wav.label()), (2000, "Record at noon.wav".to_string()));
         assert_eq!((mp3.frames, mp3.label()), (1000, "Record at noon.mp3".to_string()));
-        let _ = std::fs::remove_dir_all(d);
+        crate::util::scrub_dir(d);
     }
 
     /// An MP3 take at the mixer's rate plays exactly what its files decode to.
@@ -2199,7 +2218,7 @@ mod tests {
         }
         assert!(got[first + n..].iter().all(|&x| x == 0.0), "played past the end");
         p.shutdown();
-        let _ = std::fs::remove_dir_all(d);
+        crate::util::scrub_dir(d);
     }
 
     // ---- the real-time side ----
@@ -2350,7 +2369,7 @@ mod tests {
         assert!(p.play(find("high"), 0.0, true).unwrap_err().contains("more than four times"));
         assert!(p.play(find("ok"), 0.0, true).is_ok());
         p.shutdown();
-        let _ = std::fs::remove_dir_all(&d);
+        crate::util::scrub_dir(&d);
     }
 
     #[test]

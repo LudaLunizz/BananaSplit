@@ -14,6 +14,18 @@ pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Test cleanup: remove a scratch folder, which a test may not have made yet.
+/// Anything other than "not there" is reported, not hidden.
+#[cfg(test)]
+pub(crate) fn scrub_dir(d: impl AsRef<std::path::Path>) {
+    let d = d.as_ref();
+    if let Err(e) = std::fs::remove_dir_all(d)
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        eprintln!("bananasplit: cannot remove {}: {e}", d.display());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

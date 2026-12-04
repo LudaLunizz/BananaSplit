@@ -253,7 +253,7 @@ impl SceneStore {
             .filter_map(|e| {
                 let n = e.file_name().into_string().ok()?;
                 let stem = n.strip_suffix(".ini")?;
-                (validate_name(stem).ok() == Some(stem) && e.path().is_file() && is_scene(&e.path()))
+                (validate_name(stem).is_ok_and(|n| n == stem) && e.path().is_file() && is_scene(&e.path()))
                     .then(|| stem.to_string())
             })
             .collect();
@@ -365,7 +365,7 @@ mod tests {
     #[test]
     fn there_are_at_most_200_scenes() {
         let dir = std::env::temp_dir().join(format!("bs-scenes-max-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        crate::util::scrub_dir(&dir);
         let store = SceneStore::new(dir.clone());
         let sh = Shared::new();
         store.save("first", &sh).unwrap();
@@ -379,13 +379,13 @@ mod tests {
         store.delete("scene 7").unwrap();
         store.save("one more", &sh).unwrap(); // room again
         assert_eq!(store.list().len(), MAX_SCENES);
-        let _ = std::fs::remove_dir_all(&dir);
+        crate::util::scrub_dir(&dir);
     }
 
     #[test]
     fn device_names_only_for_scenes_that_are_there() {
         let dir = std::env::temp_dir().join(format!("bs-scenes-dev-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        crate::util::scrub_dir(&dir);
         let store = SceneStore::new(dir.clone());
         let sh = Shared::new();
         assert!(matches!(store.save("Aux", &sh), Err(SceneError::Name)), "a new one is refused");
@@ -398,14 +398,14 @@ mod tests {
         store.save("Aux", &sh).unwrap();
         store.delete("Aux").unwrap();
         assert!(store.list().is_empty());
-        let _ = std::fs::remove_dir_all(&dir);
+        crate::util::scrub_dir(&dir);
     }
 
     #[test]
     fn a_scene_saved_with_a_byte_order_mark_is_listed_and_loads() {
         // (copied to Windows, edited in Notepad, copied back)
         let dir = std::env::temp_dir().join(format!("bs-scenes-bom-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        crate::util::scrub_dir(&dir);
         let store = SceneStore::new(dir.clone());
         let sh = Shared::new();
         sh.strips[1].gain_db.store(-9.0);
@@ -416,13 +416,13 @@ mod tests {
         let sh2 = Shared::new();
         store.load("WinBom", &sh2).unwrap();
         assert_eq!(sh2.strips[1].gain_db.load(), -9.0);
-        let _ = std::fs::remove_dir_all(&dir);
+        crate::util::scrub_dir(&dir);
     }
 
     #[test]
     fn save_list_load_delete() {
         let dir = std::env::temp_dir().join(format!("bs-scenes-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        crate::util::scrub_dir(&dir);
         let store = SceneStore::new(dir.clone());
         assert!(store.list().is_empty());
         let sh = Shared::new();
@@ -477,13 +477,13 @@ mod tests {
         assert!(matches!(store.save("mine", &sh2), Err(SceneError::NotAScene(p)) if p.ends_with("mine.ini")));
         assert!(store.delete("mine").is_err());
         assert_eq!(std::fs::read_to_string(dir.join("mine.ini")).unwrap(), "[global]\nclient_name = x\n");
-        let _ = std::fs::remove_dir_all(&dir);
+        crate::util::scrub_dir(&dir);
     }
 
     #[test]
     fn limiters_stay_where_they_are() {
         let dir = std::env::temp_dir().join(format!("bs-scenes-limit-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        crate::util::scrub_dir(&dir);
         let store = SceneStore::new(dir.clone());
         let sh = Shared::new();
         sh.buses[3].limit.store(-9.0);
@@ -500,7 +500,7 @@ mod tests {
         assert_eq!(sh2.buses[0].limit.load(), -12.0);
         // and a scene file may not set one
         assert!(parse("[bus.B1]\nlimit_db = -6\n").is_err());
-        let _ = std::fs::remove_dir_all(&dir);
+        crate::util::scrub_dir(&dir);
     }
 
     #[test]

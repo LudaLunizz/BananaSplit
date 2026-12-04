@@ -651,9 +651,9 @@ impl EqRt {
                 // to `c1` sample by sample across this sub-block.
                 let c0 = b.c;
                 if !switching {
-                    let (f, mf) = glide(b.freq, b.mid[0], t.freq, glide_k, true);
-                    let (g, mg) = glide(b.gain_db, b.mid[1], t.gain_db, glide_k, false);
-                    let (q, mq) = glide(b.q, b.mid[2], t.q, glide_k, true);
+                    let (f, mf) = glide(b.freq, b.mid[0], t.freq, glide_k, /* log = */ true);
+                    let (g, mg) = glide(b.gain_db, b.mid[1], t.gain_db, glide_k, /* log = */ false);
+                    let (q, mq) = glide(b.q, b.mid[2], t.q, glide_k, /* log = */ true);
                     b.mid = [mf, mg, mq];
                     if (f, g, q) != (b.freq, b.gain_db, b.q) {
                         (b.freq, b.gain_db, b.q) = (f, g, q);

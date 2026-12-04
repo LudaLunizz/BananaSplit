@@ -237,8 +237,8 @@ impl JsonParser<'_> {
     fn value(&mut self) -> Result<Json, String> {
         match self.b.get(self.i) {
             None => self.err("unexpected end"),
-            Some(b'{') => self.nested(true),
-            Some(b'[') => self.nested(false),
+            Some(b'{') => self.nested(/* obj = */ true),
+            Some(b'[') => self.nested(/* obj = */ false),
             Some(b'"') => Ok(Json::Str(self.string()?)),
             Some(b't') => self.lit("true", Json::Bool(true)),
             Some(b'f') => self.lit("false", Json::Bool(false)),

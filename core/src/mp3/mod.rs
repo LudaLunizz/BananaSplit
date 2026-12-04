@@ -134,8 +134,8 @@ const WALK_MAX: u64 = 16 << 20;
 /// plus the rest of the bytes at their average size (a walk cut short by the
 /// limit, or by trailing data that is no tag: padding, Lyrics3, a damaged
 /// frame). `None`: not one frame found.
-fn count_frames(f: &mut File, info: &Info, first: &Header, max: u64) -> Option<u64> {
-    f.seek(SeekFrom::Start(info.audio_start)).ok()?;
+fn count_frames(f: &mut File, info: &Info, first: &Header, max: u64) -> std::io::Result<Option<u64>> {
+    f.seek(SeekFrom::Start(info.audio_start))?;
     let mut r = std::io::BufReader::with_capacity(64 * 1024, f);
     let (mut pos, mut n) = (info.audio_start, 0u64);
     let mut hb = [0u8; 4];
@@ -159,16 +159,16 @@ fn count_frames(f: &mut File, info: &Info, first: &Header, max: u64) -> Option<u
         }
     };
     if n == 0 {
-        return None;
+        return Ok(None);
     }
     let left = info.audio_end.saturating_sub(pos);
     // the end, or just trailing bytes after the last frame (padding, a tag
     // of another kind): the frames walked are all there is
     if reached == Some(true) || (reached.is_none() && left < 64 * 1024) {
-        return Some(n);
+        return Ok(Some(n));
     }
     let walked = pos.min(info.audio_end) - info.audio_start;
-    Some(n + left * n / walked.max(1))
+    Ok(Some(n + left * n / walked.max(1)))
 }
 
 /// Read the headers of `path` (fast: the first frames and the tags only).
@@ -178,13 +178,17 @@ fn count_frames(f: &mut File, info: &Info, first: &Header, max: u64) -> Option<u
 /// the operating system's), or no MPEG Layer III frame is found in the first
 /// 128 KiB after any ID3v2 tags ("not an MP3 file").
 pub fn probe(path: &Path) -> Result<Info, String> {
+    // lint-allow(flattened-error): the error type is String holding the operating system message
     let mut f = File::open(path).map_err(|e| e.to_string())?;
+    // lint-allow(flattened-error): the error type is String holding the operating system message
     let len = f.metadata().map_err(|e| e.to_string())?.len();
     // ---- tags at the end: ID3v1 (128 bytes) and APEv2 ----
     let mut audio_end = len;
     let mut tail = [0u8; 160];
     if len >= 160 {
+        // lint-allow(flattened-error): the error type is String holding the operating system message
         f.seek(SeekFrom::Start(len - 160)).map_err(|e| e.to_string())?;
+        // lint-allow(flattened-error): the error type is String holding the operating system message
         f.read_exact(&mut tail).map_err(|e| e.to_string())?;
         if &tail[32..35] == b"TAG" {
             audio_end -= 128;
@@ -201,6 +205,7 @@ pub fn probe(path: &Path) -> Result<Info, String> {
     let mut start = 0u64;
     let mut head = [0u8; 10];
     for _ in 0..8 {
+        // lint-allow(flattened-error): the error type is String holding the operating system message
         f.seek(SeekFrom::Start(start)).map_err(|e| e.to_string())?;
         if f.read_exact(&mut head).is_err() || &head[..3] != b"ID3" {
             break;
@@ -208,8 +213,10 @@ pub fn probe(path: &Path) -> Result<Info, String> {
         start += 10 + syncsafe(&head[6..10]) + if head[5] & 0x10 != 0 { 10 } else { 0 };
     }
     // ---- the first frame (within 128 KiB) ----
+    // lint-allow(flattened-error): the error type is String holding the operating system message
     f.seek(SeekFrom::Start(start)).map_err(|e| e.to_string())?;
     let mut buf = Vec::new();
+    // lint-allow(flattened-error): the error type is String holding the operating system message
     f.by_ref().take(128 * 1024).read_to_end(&mut buf).map_err(|e| e.to_string())?;
     let to_end = start + buf.len() as u64 >= audio_end;
     let (pos, h) = (0..buf.len().saturating_sub(4))
@@ -285,6 +292,7 @@ pub fn probe(path: &Path) -> Result<Info, String> {
             if off + 5 > info.audio_end {
                 continue;
             }
+            // lint-allow(flattened-error): the error type is String holding the operating system message
             f.seek(SeekFrom::Start(off - u64::from(off > 0))).map_err(|e| e.to_string())?;
             let ok = f.read_exact(&mut hb).is_ok()
                 && (0..3).any(|d| Header::parse(&hb[d..]).is_some_and(|o| o.same_stream(&h) && o.kbps == h.kbps));
@@ -319,7 +327,8 @@ pub fn probe(path: &Path) -> Result<Info, String> {
                 // frame's bitrate alone can be far off, and the player stops
                 // at this count)
                 let guess = bytes / (h.frame_len as u64).max(1);
-                count_frames(&mut f, &info, &h, WALK_MAX).unwrap_or(guess)
+                // lint-allow(flattened-error): the message is the operating system's, as the Errors section says
+                count_frames(&mut f, &info, &h, WALK_MAX).map_err(|e| e.to_string())?.unwrap_or(guess)
             }
         }
     };
@@ -391,6 +400,7 @@ impl Reader {
     /// The file cannot be opened (the message starts with the path), or
     /// reading from it fails while decoding the first frames.
     pub fn open(path: &Path, info: &Info) -> Result<Reader, String> {
+        // lint-allow(flattened-error): the error type is String, naming the file; an io::Error has no source
         let file = File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let mut r = Reader {
             file,
@@ -422,6 +432,7 @@ impl Reader {
     fn bytes_at(&mut self, at: u64, n: usize) -> Result<&[u8], String> {
         let have = at >= self.buf_at && at + n as u64 <= self.buf_at + self.buf_len as u64;
         if !have {
+            // lint-allow(flattened-error): the error type is String holding the operating system message
             self.file.seek(SeekFrom::Start(at)).map_err(|e| e.to_string())?;
             let mut got = 0;
             while got < READ_CHUNK {
@@ -650,7 +661,7 @@ mod tests {
 
     fn tmpdir(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("bs-mp3-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
+        crate::util::scrub_dir(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
     }
@@ -713,7 +724,7 @@ mod tests {
         assert!(info.exact && info.frames == 1, "one frame so far: {} frames", info.frames);
         let loud = out.iter().fold(0.0f32, |m, v| m.max(v.abs()));
         assert!(loud < 0.01, "{} samples, the lead-in's tone ({loud}) is played", out.len() / 2);
-        let _ = std::fs::remove_dir_all(d);
+        crate::util::scrub_dir(d);
     }
 
     #[test]
@@ -778,7 +789,7 @@ mod tests {
                 assert!(snr > if kbps == 320 { 40.0 } else { 30.0 }, "{rate} {kbps}: SNR {snr:.1} dB");
             }
         }
-        let _ = std::fs::remove_dir_all(d);
+        crate::util::scrub_dir(d);
     }
 
     #[test]
@@ -798,7 +809,7 @@ mod tests {
                 "{n}: {padding}"
             );
         }
-        let _ = std::fs::remove_dir_all(d);
+        crate::util::scrub_dir(d);
     }
 
     /// A seek lands on exactly the sample a straight read gives there.
@@ -821,7 +832,7 @@ mod tests {
                 assert!(got == want, "{rate}: samples differ after a seek to {pos}");
             }
         }
-        let _ = std::fs::remove_dir_all(d);
+        crate::util::scrub_dir(d);
     }
 
     /// A seek in a VBR file (frames of very different sizes, no table of
@@ -849,7 +860,7 @@ mod tests {
             assert_eq!(got.len(), want.len(), "at {pos}");
             assert!(got == want, "samples differ after a seek to {pos}");
         }
-        let _ = std::fs::remove_dir_all(d);
+        crate::util::scrub_dir(d);
     }
 
     /// A bitrate whose frame is too short for the Info frame is refused, not a panic.
@@ -948,7 +959,7 @@ mod tests {
         // the same audio, CODEC_DELAY later
         let skip = 2 * CODEC_DELAY as usize;
         assert_eq!(&out[skip..skip + 2 * n], &want[..]);
-        let _ = std::fs::remove_dir_all(d);
+        crate::util::scrub_dir(d);
     }
 
     /// A VBR stream with no Xing/VBRI frame: counted frame by frame, so the
@@ -967,7 +978,7 @@ mod tests {
         let (info, out) = read_all(&p);
         assert!(info.vbr && !info.exact);
         assert_eq!(info.samples * 2, out.len() as u64, "{:.2} s counted", info.secs());
-        let _ = std::fs::remove_dir_all(d);
+        crate::util::scrub_dir(d);
     }
 
     /// Four bytes that look like a frame header near the end of a small
@@ -981,7 +992,7 @@ mod tests {
         b.extend_from_slice(&[0u8; 100]);
         std::fs::write(&p, &b).unwrap();
         assert!(probe(&p).is_err_and(|e| e.contains("not an MP3")));
-        let _ = std::fs::remove_dir_all(d);
+        crate::util::scrub_dir(d);
     }
 
     /// A walk cut short (by its limit, or trailing data that is no tag) is
@@ -1006,12 +1017,12 @@ mod tests {
         let mut f = File::open(&p).unwrap();
         let mut info = probe(&p).unwrap();
         let first = Header::parse(&all).unwrap();
-        let exact = count_frames(&mut f, &info, &first, u64::MAX).unwrap();
-        let half = count_frames(&mut f, &info, &first, all.len() as u64 / 2).unwrap();
+        let exact = count_frames(&mut f, &info, &first, u64::MAX).unwrap().unwrap();
+        let half = count_frames(&mut f, &info, &first, all.len() as u64 / 2).unwrap().unwrap();
         assert!((half as f64 - exact as f64).abs() / (exact as f64) < 0.35, "{half} of {exact}");
         info.audio_end = info.audio_start; // nothing to walk
-        assert_eq!(count_frames(&mut f, &info, &first, u64::MAX), None);
-        let _ = std::fs::remove_dir_all(d);
+        assert_eq!(count_frames(&mut f, &info, &first, u64::MAX).unwrap(), None);
+        crate::util::scrub_dir(d);
     }
 
     /// Damaged files never panic, and decode to finite samples.
@@ -1058,13 +1069,16 @@ mod tests {
                 && let Ok(mut r) = Reader::open(&p, &info)
             {
                 let mut out = Vec::new();
+                // lint-allow(drop-call-result): damaged fuzz input may fail, only the output is checked
                 let _ = r.read(100_000, &mut out);
+                // lint-allow(drop-call-result): damaged fuzz input may fail, only the output is checked
                 let _ = r.seek(u64::from(rnd() % 50_000));
+                // lint-allow(drop-call-result): damaged fuzz input may fail, only the output is checked
                 let _ = r.read(5000, &mut out);
                 assert!(out.iter().all(|v| v.is_finite()));
             }
         }
-        let _ = std::fs::remove_dir_all(d);
+        crate::util::scrub_dir(d);
     }
 
     /// Mid/side for the same sound on both sides, left/right for a sound on one.
@@ -1131,7 +1145,7 @@ mod tests {
             let pre = (at - 960..at - 192).map(|i| out[2 * i].abs()).fold(0f32, f32::max);
             assert!(pre < 0.7 * 0.0018, "click {c}: {pre} before it");
         }
-        let _ = std::fs::remove_dir_all(d);
+        crate::util::scrub_dir(d);
     }
 
     #[test]
@@ -1144,6 +1158,6 @@ mod tests {
         let (_, out) = read_all(&p);
         assert_eq!(out.len(), 20_000);
         assert!(out.iter().all(|v| v.is_finite() && v.abs() < 1.3));
-        let _ = std::fs::remove_dir_all(d);
+        crate::util::scrub_dir(d);
     }
 }

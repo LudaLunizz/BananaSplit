@@ -895,6 +895,7 @@ impl Config {
                     "window" => cfg.gui.window = parse_window_size(v).map_err(err)?,
                     "scene" => {
                         if !v.is_empty() {
+                            // lint-allow(flattened-error): ParseError carries only the text shown to the user
                             crate::scenes::validate_name(v).map_err(|e| err(e.to_string()))?;
                         }
                         cfg.gui.scene = v.into();
@@ -1371,13 +1372,16 @@ pub fn write_replacing(path: &Path, text: &str) -> Result<(), IoError> {
         f.sync_all()
     })();
     if let Err(e) = written {
+        // lint-allow(drop-call-result): best effort cleanup, the write error is returned
         let _ = std::fs::remove_file(&tmp);
         return Err(IoError::new(&tmp, e));
     }
     if let Ok(m) = std::fs::metadata(&target) {
+        // lint-allow(drop-call-result): keeping the old permissions is best effort
         let _ = std::fs::set_permissions(&tmp, m.permissions());
     }
     std::fs::rename(&tmp, &target).map_err(|e| {
+        // lint-allow(drop-call-result): best effort cleanup, the rename error is returned
         let _ = std::fs::remove_file(&tmp);
         IoError::new(&target, e)
     })
@@ -1437,7 +1441,7 @@ mod tests {
     fn saving_keeps_a_symlink_and_the_permissions() {
         use std::os::unix::fs::PermissionsExt;
         let d = std::env::temp_dir().join(format!("bs-cfg-link-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
+        crate::util::scrub_dir(&d);
         std::fs::create_dir_all(d.join("dotfiles")).unwrap();
         std::fs::create_dir_all(d.join("cfg")).unwrap();
         let real = d.join("dotfiles/bananasplit.ini");
@@ -1452,11 +1456,11 @@ mod tests {
         assert_eq!(Config::load_or_default(&real).unwrap().strips[0].name, "Saved through the link");
         assert_eq!(std::fs::metadata(&real).unwrap().permissions().mode() & 0o777, 0o600);
         // a link whose file is not there yet: the file is made where it points
-        let _ = std::fs::remove_file(&real);
+        std::fs::remove_file(&real).unwrap();
         c.save(&link).unwrap();
         assert!(real.is_file() && std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
         assert!(!d.join("cfg/bananasplit.ini.tmp").exists() && !d.join("dotfiles/bananasplit.ini.tmp").exists());
-        let _ = std::fs::remove_dir_all(&d);
+        crate::util::scrub_dir(&d);
     }
 
     #[test]
@@ -1999,7 +2003,7 @@ mod tests {
     #[test]
     fn a_failed_write_leaves_no_temporary_file() {
         let dir = std::env::temp_dir().join(format!("bananasplit-test-full-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        crate::util::scrub_dir(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("x.ini");
         write_replacing(&path, "old\n").unwrap();
@@ -2015,7 +2019,7 @@ mod tests {
     #[test]
     fn migrates_the_vmix_config_once() {
         let dir = std::env::temp_dir().join(format!("bananasplit-test-migrate-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        crate::util::scrub_dir(&dir);
         let legacy = dir.join("vmix").join("vmix.ini");
         let path = dir.join("bananasplit").join("bananasplit.ini");
         // nothing to copy
@@ -2042,13 +2046,13 @@ mod tests {
         let note = Config::migrate_legacy(&path, &legacy).unwrap().unwrap();
         assert!(!note.contains("pick them again"), "{note}");
         assert_eq!(Config::load_or_default(&path).unwrap().client_name, "studio");
-        let _ = std::fs::remove_dir_all(&dir);
+        crate::util::scrub_dir(&dir);
     }
 
     #[test]
     fn load_errors_say_which_kind_and_which_file() {
         let dir = std::env::temp_dir().join(format!("bananasplit-test-errors-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        crate::util::scrub_dir(&dir);
         std::fs::create_dir_all(&dir).unwrap();
 
         // a bad file: Parse, with the line and the file name in the text
@@ -2077,6 +2081,6 @@ mod tests {
         // the message still converts to the String the apps show
         let shown: String = Config::load_or_default(&bad).unwrap_err().into();
         assert!(shown.starts_with(&bad.display().to_string()), "{shown}");
-        let _ = std::fs::remove_dir_all(&dir);
+        crate::util::scrub_dir(&dir);
     }
 }

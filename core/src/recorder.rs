@@ -818,7 +818,7 @@ impl WavWriter {
     fn finish(mut self) -> io::Result<()> {
         self.refresh()?;
         self.out.flush()?;
-        // Best effort: some filesystems (FUSE, network) reject fsync.
+        // lint-allow(drop-call-result): best effort, some filesystems (FUSE, network) reject fsync
         let _ = self.out.get_ref().sync_data();
         Ok(())
     }
@@ -876,6 +876,7 @@ impl Mp3Writer {
         self.out.write_all(&self.buf)?;
         self.refresh()?;
         self.out.flush()?;
+        // lint-allow(drop-call-result): best effort, some filesystems (FUSE, network) reject fsync
         let _ = self.out.get_ref().sync_data();
         Ok(())
     }
@@ -1148,6 +1149,7 @@ impl TrackWriter {
                         // (a part that never got a frame: none in practice)
                         let p = s.path.clone();
                         let _ = s.finish();
+                        // lint-allow(drop-call-result): best effort removal of an empty part
                         let _ = std::fs::remove_file(p);
                     }
                     if let Err(e) = self.sink.finish() {
@@ -1284,6 +1286,7 @@ impl Take {
         let day = stamp_day(&clock()).or(stamp_day(stamp)).map(str::to_string);
         let folder = day.as_ref().map_or_else(|| root.to_path_buf(), |d| root.join(d));
         let folder = folder.as_path();
+        // lint-allow(flattened-error): the error type is String, naming the folder; an io::Error has no source
         std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
         // A take's files share `<stamp>[-k]_`: that key must be new, not
         // only these file names (a mix take and a multi-track take started
@@ -1314,6 +1317,7 @@ impl Take {
         }
         let taken: Vec<String> = dirs
             .iter()
+            // lint-allow(swallowed-error): an unreadable folder lists no names, the exists check still guards
             .filter_map(|d| std::fs::read_dir(d).ok())
             .flat_map(|d| d.flatten().filter_map(|e| e.file_name().to_str().map(str::to_string)))
             .collect();
@@ -1330,6 +1334,7 @@ impl Take {
         }
         let bases = chosen.ok_or("could not find a free file name")?;
         let failure: Failure = Arc::new(Mutex::new(None));
+        // lint-allow(flattened-error): the error type is String and the io::Error already names the file
         let sinks = Take::open(&bases, 1, &spec).map_err(|e| e.to_string())?;
         let file_rate = spec.file_rate();
         let mut tracks = Vec::with_capacity(sinks.len());
@@ -1348,7 +1353,13 @@ impl Take {
                 failure: failure.clone(),
                 failed: false,
             };
-            let thread = std::thread::Builder::new().name("bs-rec-track".into()).spawn(move || w.run(rx)).ok();
+            let thread = match std::thread::Builder::new().name("bs-rec-track".into()).spawn(move || w.run(rx)) {
+                Ok(t) => Some(t),
+                Err(e) => {
+                    eprintln!("bananasplit: cannot start a recorder file thread: {e}");
+                    None
+                }
+            };
             tracks.push(Track { tx, thread, pending: Vec::with_capacity(2 * CHUNK_FRAMES) });
         }
         let mut t = Take {
@@ -1380,8 +1391,10 @@ impl Take {
             disk_checked: Instant::now(),
         };
         if t.tracks.iter().any(|tr| tr.thread.is_none()) {
+            // lint-allow(drop-call-result): the start failure is returned, this only closes the files
             let _ = t.end();
             for f in &t.files {
+                // lint-allow(drop-call-result): best effort removal of the files of a take that never started
                 let _ = std::fs::remove_file(f);
             }
             return Err("could not start the recorder's file threads".into());
@@ -1410,6 +1423,7 @@ impl Take {
             Err(e) => {
                 drop(sinks);
                 for p in made {
+                    // lint-allow(drop-call-result): best effort cleanup, the first error is returned
                     let _ = std::fs::remove_file(p);
                 }
                 Err(e)
@@ -1636,6 +1650,7 @@ impl Take {
         let files = self.files.clone();
         let _ = self.finish();
         for f in files {
+            // lint-allow(drop-call-result): best effort removal of an empty take's files
             let _ = std::fs::remove_file(f);
         }
     }
@@ -1643,6 +1658,7 @@ impl Take {
 
 impl Drop for Take {
     fn drop(&mut self) {
+        // lint-allow(drop-call-result): a drop cannot return the error, the take was already abandoned
         let _ = self.end();
     }
 }
@@ -1788,7 +1804,13 @@ impl Recorder {
         let (tx, rx) = mpsc::channel();
         let (t2, s2) = (tap.clone(), status.clone());
         let thread =
-            std::thread::Builder::new().name("bs-recorder".into()).spawn(move || writer_thread(&t2, &s2, &rx)).ok();
+            match std::thread::Builder::new().name("bs-recorder".into()).spawn(move || writer_thread(&t2, &s2, &rx)) {
+                Ok(t) => Some(t),
+                Err(e) => {
+                    eprintln!("bananasplit: cannot start the recorder thread: {e}");
+                    None
+                }
+            };
         Recorder {
             tap,
             sample_rate,
@@ -2244,7 +2266,7 @@ mod tests {
 
     fn tmpdir(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("bananasplit-rec-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
+        crate::util::scrub_dir(&d);
         d
     }
 
@@ -3080,7 +3102,7 @@ mod tests {
         let name = t.files()[0].file_name().unwrap().to_str().unwrap().to_string();
         assert_eq!(name, "2026-12-01_09-00-00-3_mix.wav", "not the -2 the second day already has");
         drop(t);
-        let _ = std::fs::remove_dir_all(&dir);
+        crate::util::scrub_dir(&dir);
     }
 
     /// A start after the writer thread ended (a panic) says so and leaves
@@ -3110,7 +3132,7 @@ mod tests {
         }
         assert_eq!(files(&dir), 0, "no empty takes left behind");
         rec.shutdown();
-        let _ = std::fs::remove_dir_all(&dir);
+        crate::util::scrub_dir(&dir);
     }
 
     /// A start that gives up waiting for the writer leaves no take behind:
@@ -3156,7 +3178,7 @@ mod tests {
         let wavs = wavs(&dir);
         assert_eq!(wavs, went, "{gave_up} given up, {went} recorded");
         assert!(gave_up > 0, "the zero wait never ran out (try again)");
-        let _ = std::fs::remove_dir_all(&dir);
+        crate::util::scrub_dir(&dir);
     }
 
     #[test]
@@ -3471,6 +3493,6 @@ mod tests {
         rec.shutdown();
         assert!(!rec.tap().is_active());
         assert!(rec.start(1, &names, "y").is_err(), "no starts after shutdown");
-        let _ = std::fs::remove_dir_all(&dir);
+        crate::util::scrub_dir(&dir);
     }
 }
