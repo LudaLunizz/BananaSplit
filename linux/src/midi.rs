@@ -206,7 +206,7 @@ fn api() -> Result<&'static Api, String> {
         unsafe { Api::load(h) }
     })
     .as_ref()
-    .map_err(|e| format!("libasound could not be loaded ({e})"))
+    .map_err(|e| format!("libasound could not be loaded ({e})")) // lint-allow(flattened-error): the error type here is a String shown to the user
 }
 
 impl Alsa {
@@ -360,7 +360,7 @@ impl Io for Alsa {
         let t = std::thread::Builder::new()
             .name("bs-midi-in".into())
             .spawn(move || read_loop(c, inbox, s))
-            .map_err(|e| format!("cannot start the MIDI input thread: {e}"))?;
+            .map_err(|e| format!("cannot start the MIDI input thread: {e}"))?; // lint-allow(flattened-error): the error type here is a String shown to the user
         self.reader = Some((t, stop));
         self.in_sub = Some(sub);
         Ok(())

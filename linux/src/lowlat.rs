@@ -72,7 +72,7 @@ fn remove_legacy(path: &Path, want: &str) -> Result<Option<String>, String> {
     if !is(path, want) {
         return Ok(None);
     }
-    std::fs::remove_file(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    std::fs::remove_file(path).map_err(|e| format!("{}: {e}", path.display()))?; // lint-allow(flattened-error): the error type here is a String shown to the user
     Ok(Some(format!("removed {} (installed by vmix)", path.display())))
 }
 
@@ -134,11 +134,11 @@ pub fn remove(dir: &Path) -> Result<Vec<String>, String> {
         let legacy = remove_legacy(&old, old_want)?;
         match std::fs::read_to_string(&path) {
             Ok(s) if s == want => {
-                std::fs::remove_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+                std::fs::remove_file(&path).map_err(|e| format!("{}: {e}", path.display()))?; // lint-allow(flattened-error): the error type here is a String shown to the user
                 out.push(format!("removed {}", path.display()));
             }
             Ok(_) => out.push(format!("left alone (not BananaSplit's version): {}", path.display())),
-            Err(_) if legacy.is_some() => {}
+            Err(_) if legacy.is_some() => {} // lint-allow(swallowed-error): after the legacy file is removed nothing is left to report
             Err(_) => out.push(format!("not installed: {}", path.display())),
         }
         out.extend(legacy);
@@ -154,7 +154,7 @@ fn pw_metadata(args: &[&str]) -> Result<(), String> {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
-        .map_err(|e| format!("cannot run pw-metadata ({e})"))?;
+        .map_err(|e| format!("cannot run pw-metadata ({e})"))?; // lint-allow(flattened-error): the error type here is a String shown to the user
     if st.success() { Ok(()) } else { Err(format!("pw-metadata {} failed ({st})", args.join(" "))) }
 }
 
@@ -267,7 +267,7 @@ mod tests {
     #[test]
     fn a_file_that_is_not_text_is_never_overwritten() {
         let dir = std::env::temp_dir().join(format!("bs-lowlat-bin-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&dir); // lint-allow(drop-call-result): best effort cleanup of scratch test files
         let [(path, _), _] = targets(&dir);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, b"# caf\xe9 \xff\xfe").unwrap();
@@ -275,7 +275,7 @@ mod tests {
         let out = install(&dir).unwrap();
         assert!(out.iter().any(|l| l.starts_with("left alone")), "{out:?}");
         assert_eq!(std::fs::read(&path).unwrap(), b"# caf\xe9 \xff\xfe");
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&dir); // lint-allow(drop-call-result): best effort cleanup of scratch test files
     }
 
     fn facts(period: u32, lat_in: u32, lat_out: u32, state: State) -> Facts {
@@ -352,7 +352,7 @@ mod tests {
     #[test]
     fn vmix_files_are_recognised_replaced_and_removed() {
         let dir = std::env::temp_dir().join(format!("bananasplit-lowlat-legacy-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&dir); // lint-allow(drop-call-result): best effort cleanup of scratch test files
         let put = |sub: &str, text: &str| {
             std::fs::create_dir_all(dir.join(sub)).unwrap();
             std::fs::write(dir.join(sub).join(LEGACY_FILE), text).unwrap();
@@ -390,13 +390,13 @@ mod tests {
     #[test]
     fn a_failed_write_leaves_no_file_pipewire_would_load() {
         let dir = std::env::temp_dir().join(format!("bs-lowlat-fail-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&dir); // lint-allow(drop-call-result): best effort cleanup of scratch test files
         let [(path, _), _] = targets(&dir);
         // the temporary file's place is taken, so writing it fails
         std::fs::create_dir_all(path.with_extension("bananasplit-tmp")).unwrap();
         assert!(install(&dir).is_err());
         assert!(!path.exists(), "nothing half-written in pipewire.conf.d");
         assert_eq!(state(&dir), State::Missing);
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&dir); // lint-allow(drop-call-result): best effort cleanup of scratch test files
     }
 }

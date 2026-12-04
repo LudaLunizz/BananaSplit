@@ -108,7 +108,7 @@ fn system_lib() -> Result<&'static Lib, String> {
     LIB.get_or_init(|| {
         match crate::dl::open(&[c"libjack.so.0", c"libjack.so"]) {
             // SAFETY: the handle is a libjack, which declares these functions.
-            Ok(h) => unsafe { Lib::load(h) }.map_err(|e| format!("libjack has {e}")),
+            Ok(h) => unsafe { Lib::load(h) }.map_err(|e| format!("libjack has {e}")), // lint-allow(flattened-error): dl reports a String, and this adds which library lacks it
             Err(e) => Err(format!(
                 "could not load libjack ({e}).\n  Install PipeWire's JACK support (Fedora: pipewire-jack-audio-connection-kit, \
                  Arch: pipewire-jack, Debian/Ubuntu: pipewire-jack) or JACK2."
@@ -158,7 +158,7 @@ fn pipewire_lib() -> Option<&'static Lib> {
                 if !std::path::Path::new(&path).exists() {
                     continue;
                 }
-                let Ok(c) = CString::new(path) else { continue };
+                let Ok(c) = CString::new(path) else { continue }; // lint-allow(swallowed-error): a path with a NUL byte cannot name a library
                 if let Ok(h) = crate::dl::open(&[&c]) {
                     // SAFETY: the handle is PipeWire's libjack, which declares these functions.
                     if let Ok(lib) = unsafe { Lib::load(h) } {
@@ -214,7 +214,7 @@ unsafe impl Send for JackClient {}
 
 impl JackClient {
     pub fn open(name: &str) -> Result<Self, String> {
-        Self::open_with(name, true)
+        Self::open_with(name, /* exact = */ true)
     }
 
     /// A short-lived helper client (`--list-ports`, `--cleanup`): any name
@@ -224,6 +224,7 @@ impl JackClient {
     /// systemd's ExecStopPost, when the server may already be gone.
     pub fn open_aux(name: &str) -> Result<Self, String> {
         let pw = pipewire_running().then(pipewire_lib).flatten();
+        // lint-allow(swallowed-error): open_with reports a missing libjack itself
         for lib in [lib().ok(), pw].into_iter().flatten() {
             // SAFETY: `quiet` is a valid callback for the whole process lifetime.
             unsafe {
@@ -231,7 +232,7 @@ impl JackClient {
                 (lib.jack_set_info_function)(Some(quiet));
             }
         }
-        Self::open_with(name, false)
+        Self::open_with(name, /* exact = */ false)
     }
 
     fn open_with(name: &str, exact: bool) -> Result<Self, String> {

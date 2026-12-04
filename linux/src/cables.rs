@@ -196,6 +196,7 @@ pub fn output_within(cmd: &mut Command, limit: Duration) -> std::io::Result<std:
 
 /// Run pactl (C locale, so its output can be parsed).
 pub fn pactl(args: &[&str]) -> Result<String, String> {
+    // lint-allow(flattened-error): the error type here is a String shown to the user
     let out = output_within(Command::new("pactl").args(args).env("LC_ALL", "C"), PACTL_LIMIT).map_err(|e| {
         if e.kind() == std::io::ErrorKind::TimedOut {
             format!("pactl {}: the sound server does not answer ({e})", args.join(" "))
@@ -331,13 +332,13 @@ pub fn node_prefix(client: &str) -> String {
 fn reapers() -> Vec<(u32, String)> {
     use std::os::unix::fs::MetadataExt;
     let me = std::process::id();
-    let uid = |pid: &str| std::fs::metadata(format!("/proc/{pid}")).map(|m| m.uid()).ok();
+    let uid = |pid: &str| std::fs::metadata(format!("/proc/{pid}")).map(|m| m.uid()).ok(); // lint-allow(swallowed-error): a process that vanished has no owner
     let Some(mine) = uid("self") else { return Vec::new() };
     let Ok(dir) = std::fs::read_dir("/proc") else { return Vec::new() };
     dir.filter_map(|e| e.ok()?.file_name().to_str()?.parse::<u32>().ok())
         .filter(|&pid| pid != me && uid(&pid.to_string()) == Some(mine))
         .filter_map(|pid| {
-            let b = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+            let b = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?; // lint-allow(swallowed-error): a process that exited has no command line
             let mut a = b.split(|&c| c == 0).skip(1);
             (a.next() == Some(REAPER_FLAG.as_bytes())).then_some(())?;
             Some((pid, String::from_utf8_lossy(a.next()?).into_owned()))
@@ -422,22 +423,21 @@ struct Reaper {
     stdin: ChildStdin,
 }
 
-fn spawn_reaper(client: &str, set: &CableSet) -> Result<Reaper, String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+fn spawn_reaper(client: &str, set: &CableSet) -> std::io::Result<Reaper> {
+    let exe = std::env::current_exe()?;
     let mut child = Command::new(exe)
         .args([REAPER_FLAG, client])
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::inherit())
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    let mut stdin = child.stdin.take().ok_or("no pipe")?;
+        .spawn()?;
+    let mut stdin = child.stdin.take().ok_or_else(|| std::io::Error::other("no pipe"))?;
     let mut text = set.node_names().join("\n");
     text.push('\n');
     if let Err(e) = stdin.write_all(text.as_bytes()) {
         let _ = child.kill();
         let _ = child.wait();
-        return Err(e.to_string());
+        return Err(e);
     }
     Ok(Reaper { child, stdin })
 }
@@ -669,8 +669,10 @@ impl Cables {
 impl Drop for Cables {
     fn drop(&mut self) {
         let names: Vec<String> = self.live.iter_mut().filter_map(Option::take).map(|c| c.node_name).collect();
-        if !names.is_empty() {
-            let _ = sweep(&names);
+        if !names.is_empty()
+            && let Err(e) = sweep(&names)
+        {
+            eprintln!("bananasplit: could not remove the virtual cables: {e}");
         }
         // Tell the watchdog the cables are gone, then let it exit.
         if let Some(mut r) = self.reaper.take() {

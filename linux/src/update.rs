@@ -147,7 +147,7 @@ fn curl_version(curl: &Path) -> Option<(u32, u32)> {
         let mut c = command(curl);
         c.arg("-V");
         let never = AtomicBool::new(false);
-        let (_, out, _) = run(c, Duration::from_secs(10), &never, &mut || Ok(())).ok()?;
+        let (_, out, _) = run(c, Duration::from_secs(10), &never, &mut || Ok(())).ok()?; // lint-allow(swallowed-error): a failed curl check means an unknown version
         parse_curl_version(&out)
     })
 }
@@ -184,7 +184,7 @@ fn run(
                 busy += 1;
                 std::thread::sleep(Duration::from_millis(50));
             }
-            r => break r.map_err(|e| format!("cannot run {:?}: {e}", cmd.get_program()))?,
+            r => break r.map_err(|e| format!("cannot run {:?}: {e}", cmd.get_program()))?, // lint-allow(flattened-error): the error type here is a String shown to the user
         }
     };
     let pipe = |r: Option<Box<dyn Read + Send>>| {
@@ -192,7 +192,7 @@ fn run(
             let mut s = Vec::new();
             if let Some(mut r) = r {
                 let _ = r.by_ref().take(1 << 20).read_to_end(&mut s);
-                let _ = std::io::copy(&mut r, &mut std::io::sink());
+                let _ = std::io::copy(&mut r, &mut std::io::sink()); // lint-allow(drop-call-result): draining the rest of the output, which ends anyway
             }
             String::from_utf8_lossy(&s).into_owned()
         })
@@ -277,8 +277,8 @@ pub fn fetch(
 ) -> Result<(), String> {
     let tool = find_tool().ok_or(NO_TOOL)?;
     let part = part_path(dest);
-    let _ = std::fs::remove_file(&part);
-    let _ = std::fs::remove_file(dest);
+    crate::sys::remove_file_logged(&part);
+    crate::sys::remove_file_logged(dest);
     let limit = if json { Duration::from_secs(60) } else { Duration::from_secs(30 * 60) };
     let agent = format!("BananaSplit/{VERSION} (updater; https://github.com/{REPO})");
     let proto = if src.https { "=https" } else { "=http" };
@@ -326,13 +326,13 @@ pub fn fetch(
         }
     };
     let mut tick = || {
-        let n = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+        let n = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0); // lint-allow(result-to-default): a missing download counts as zero bytes
         progress(n);
         if n > max { Err("the file is larger than expected".to_string()) } else { Ok(()) }
     };
     let result = run(cmd, limit, stop, &mut tick);
     let fail = |e: String| {
-        let _ = std::fs::remove_file(&part);
+        crate::sys::remove_file_logged(&part);
         Err(e)
     };
     let (code, out, err) = match result {
@@ -372,7 +372,7 @@ pub fn fetch(
         }
         (_, None) => return fail("the download was stopped".into()),
     }
-    let n = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+    let n = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0); // lint-allow(result-to-default): a missing download counts as zero bytes
     if n > max {
         return fail("the file is larger than expected".into());
     }
@@ -406,10 +406,10 @@ fn make_cache(sub: &str) -> Result<PathBuf, String> {
             .recursive(true)
             .mode(0o700)
             .create(&d)
-            .map_err(|e| format!("{}: {e}", d.display()))?;
+            .map_err(|e| format!("{}: {e}", d.display()))?; // lint-allow(flattened-error): the error type here is a String shown to the user
     }
     #[cfg(windows)]
-    std::fs::create_dir_all(&d).map_err(|e| format!("{}: {e}", d.display()))?;
+    std::fs::create_dir_all(&d).map_err(|e| format!("{}: {e}", d.display()))?; // lint-allow(flattened-error): the error type here is a String shown to the user
     Ok(d)
 }
 
@@ -471,7 +471,7 @@ fn writable(dir: &Path) -> bool {
     match std::fs::OpenOptions::new().write(true).create_new(true).open(&probe) {
         Ok(f) => {
             drop(f);
-            let _ = std::fs::remove_file(&probe);
+            crate::sys::remove_file_logged(&probe);
             true
         }
         Err(_) => false,
@@ -546,17 +546,17 @@ pub fn method() -> Method {
 pub fn find(src: &Source, cache: &str, pkg: Package, stop: &AtomicBool) -> Result<Option<Offer>, String> {
     let dir = make_cache(cache)?;
     let file = dir.join("releases.json");
-    fetch(src, &src.api, &file, MAX_LIST, true, stop, &mut |_| {})?;
-    let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()));
-    let _ = std::fs::remove_file(&file);
-    let json = Json::parse(&text?).map_err(|e| format!("GitHub's answer could not be read ({e})"))?;
+    fetch(src, &src.api, &file, MAX_LIST, /* json = */ true, stop, &mut |_| {})?;
+    let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display())); // lint-allow(flattened-error): the error type here is a String shown to the user
+    crate::sys::remove_file_logged(&file);
+    let json = Json::parse(&text?).map_err(|e| format!("GitHub's answer could not be read ({e})"))?; // lint-allow(flattened-error): the error type here is a String shown to the user
     pick(&json, pkg, src)
 }
 
 /// Check a downloaded file against everything the release says about it.
 pub fn verify(file: &Path, offer: &Offer, sums: Option<&str>) -> Result<[u8; 32], String> {
     let name = &offer.asset.name;
-    let len = std::fs::metadata(file).map_err(|e| format!("{}: {e}", file.display()))?.len();
+    let len = std::fs::metadata(file).map_err(|e| format!("{}: {e}", file.display()))?.len(); // lint-allow(flattened-error): the error type here is a String shown to the user
     if len != offer.asset.size {
         return Err(format!("{name} has {len} bytes, the release says {}", offer.asset.size));
     }
@@ -583,9 +583,10 @@ pub fn verify(file: &Path, offer: &Offer, sums: Option<&str>) -> Result<[u8; 32]
 /// A small text file of the release (its checksums, their signature).
 fn fetch_text(src: &Source, dir: &Path, a: &Asset, max: u64, stop: &AtomicBool) -> Result<String, String> {
     let f = dir.join(&a.name);
-    fetch(src, &a.url, &f, max, false, stop, &mut |_| {}).map_err(|e| format!("downloading {}: {e}", a.name))?;
-    let t = std::fs::read_to_string(&f).map_err(|e| format!("{}: {e}", f.display()));
-    let _ = std::fs::remove_file(&f);
+    fetch(src, &a.url, &f, max, /* json = */ false, stop, &mut |_| {})
+        .map_err(|e| format!("downloading {}: {e}", a.name))?; // lint-allow(flattened-error): the error type here is a String shown to the user
+    let t = std::fs::read_to_string(&f).map_err(|e| format!("{}: {e}", f.display())); // lint-allow(flattened-error): the error type here is a String shown to the user
+    crate::sys::remove_file_logged(&f);
     t
 }
 
@@ -610,12 +611,12 @@ pub fn download(
     // before the big download: an unsigned release is not worth fetching
     check_release(&sums, &sig, &src.keys(), &offer.version)?;
     let file = dir.join(&offer.asset.name);
-    fetch(src, &offer.asset.url, &file, offer.asset.size, false, stop, progress)
-        .map_err(|e| format!("downloading {}: {e}", offer.asset.name))?;
+    fetch(src, &offer.asset.url, &file, offer.asset.size, /* json = */ false, stop, progress)
+        .map_err(|e| format!("downloading {}: {e}", offer.asset.name))?; // lint-allow(flattened-error): the error type here is a String shown to the user
     match verify(&file, offer, Some(&sums)) {
         Ok(hash) => Ok((file, hash)),
         Err(e) => {
-            let _ = std::fs::remove_file(&file);
+            crate::sys::remove_file_logged(&file);
             Err(e)
         }
     }
@@ -623,7 +624,7 @@ pub fn download(
 
 /// Remove what earlier downloads left in the downloads folder.
 fn clean_cache(dir: &Path) {
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let Some(rd) = crate::sys::read_dir_logged(dir) else { return };
     for e in rd.flatten() {
         let p = e.path();
         let name = e.file_name().to_string_lossy().into_owned();
@@ -635,9 +636,9 @@ fn clean_cache(dir: &Path) {
             continue;
         }
         if p.is_dir() && !p.is_symlink() {
-            let _ = std::fs::remove_dir_all(&p);
+            crate::sys::remove_dir_all_logged(&p);
         } else {
-            let _ = std::fs::remove_file(&p);
+            crate::sys::remove_file_logged(&p);
         }
     }
 }
@@ -648,7 +649,7 @@ pub fn check_program(program: &Path, version: &str) -> Result<(), String> {
     c.arg("--version");
     let never = AtomicBool::new(false);
     let (code, out, err) = run(c, Duration::from_secs(20), &never, &mut || Ok(()))
-        .map_err(|e| format!("the new version did not run: {e}"))?;
+        .map_err(|e| format!("the new version did not run: {e}"))?; // lint-allow(flattened-error): the error type here is a String shown to the user
     let line = first_line(&out);
     let said = line.strip_prefix("BananaSplit ").and_then(|r| r.split_whitespace().next());
     match said {
@@ -672,8 +673,8 @@ fn unpack(tgz: &Path, version: &str) -> Result<PathBuf, String> {
     let tar = which("tar").ok_or("tar is needed to unpack the update")?;
     let member = format!("bananasplit-{version}-linux-x86_64/bananasplit");
     let dir = tgz.parent().unwrap_or(Path::new(".")).join("unpacked");
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    crate::sys::remove_dir_all_logged(&dir);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?; // lint-allow(flattened-error): the error type here is a String shown to the user
     let never = AtomicBool::new(false);
     let mut c = command(&tar);
     c.arg("-xzf").arg(tgz).arg("-C").arg(&dir).arg("--no-same-owner").arg(&member);
@@ -772,15 +773,15 @@ fn replace_one(new: &Path, target: &Path, version: &str, first: bool, stop: &Ato
     {
         let k = usize::from(!first);
         let stage = staging_name(target);
-        let _ = std::fs::remove_file(&stage);
+        crate::sys::remove_file_logged(&stage);
         let staged = (|| -> Result<(), String> {
-            std::fs::copy(new, &stage).map_err(|e| format!("{}: {e}", stage.display()))?;
+            std::fs::copy(new, &stage).map_err(|e| format!("{}: {e}", stage.display()))?; // lint-allow(flattened-error): the error type here is a String shown to the user
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
-                let was = std::fs::metadata(target).map(|m| m.permissions().mode()).ok();
+                let was = std::fs::metadata(target).map(|m| m.permissions().mode()).ok(); // lint-allow(swallowed-error): a missing target has no mode to keep
                 std::fs::set_permissions(&stage, std::fs::Permissions::from_mode(program_mode(was)))
-                    .map_err(|e| format!("{}: {e}", stage.display()))?;
+                    .map_err(|e| format!("{}: {e}", stage.display()))?; // lint-allow(flattened-error): the error type here is a String shown to the user
             }
             // to disk before it takes the old one's place (Windows flushes
             // only a handle opened for writing)
@@ -788,24 +789,24 @@ fn replace_one(new: &Path, target: &Path, version: &str, first: bool, stop: &Ato
                 .write(true)
                 .open(&stage)
                 .and_then(|f| f.sync_all())
-                .map_err(|e| format!("{}: {e}", stage.display()))?;
+                .map_err(|e| format!("{}: {e}", stage.display()))?; // lint-allow(flattened-error): the error type here is a String shown to the user
             if k == 0 {
                 check_program(&stage, version)?;
             }
             Ok(())
         })();
         if let Err(e) = staged {
-            let _ = std::fs::remove_file(&stage);
+            crate::sys::remove_file_logged(&stage);
             return Err(e);
         }
         let _renaming = lock(&RENAMING);
         if stop.load(SeqCst) {
-            let _ = std::fs::remove_file(&stage);
+            crate::sys::remove_file_logged(&stage);
             return Err("BananaSplit is quitting: nothing was changed".into());
         }
         #[cfg(unix)]
         if let Err(e) = retry(|| std::fs::rename(&stage, target)) {
-            let _ = std::fs::remove_file(&stage);
+            crate::sys::remove_file_logged(&stage);
             return Err(format!("{}: {e}", target.display()));
         }
         #[cfg(windows)]
@@ -816,12 +817,14 @@ fn replace_one(new: &Path, target: &Path, version: &str, first: bool, stop: &Ato
                 old = PathBuf::from(format!("{}.old-{}", target.display(), std::process::id()));
             }
             if let Err(e) = retry(|| std::fs::rename(target, &old)) {
-                let _ = std::fs::remove_file(&stage);
+                crate::sys::remove_file_logged(&stage);
                 return Err(format!("{}: {e}", target.display()));
             }
             if let Err(e) = retry(|| std::fs::rename(&stage, target)) {
-                let _ = std::fs::rename(&old, target);
-                let _ = std::fs::remove_file(&stage);
+                if let Err(e) = std::fs::rename(&old, target) {
+                    eprintln!("bananasplit: cannot put {} back: {e}", target.display());
+                }
+                crate::sys::remove_file_logged(&stage);
                 return Err(format!("{}: {e}", target.display()));
             }
             if k == 0 {
@@ -858,11 +861,11 @@ pub fn clean_leftovers() {
     let Some(exe) = self_path() else { return };
     let Some(dir) = exe.parent() else { return };
     let Some(name) = exe.file_name().map(|n| n.to_string_lossy().into_owned()) else { return };
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let Some(rd) = crate::sys::read_dir_logged(dir) else { return };
     for e in rd.flatten() {
         let f = e.file_name().to_string_lossy().into_owned();
         if stale(cfg!(windows), &name, &f, std::process::id(), &pid_alive) && e.file_type().is_ok_and(|t| t.is_file()) {
-            let _ = std::fs::remove_file(e.path());
+            crate::sys::remove_file_logged(e.path());
         }
     }
 }
@@ -917,7 +920,7 @@ fn install_deb_with(
         args(&mut c);
         c.status()
             .map(|s| (s.code(), String::new(), String::new()))
-            .map_err(|e| format!("cannot run {}: {e}", pkexec.display()))
+            .map_err(|e| format!("cannot run {}: {e}", pkexec.display())) // lint-allow(flattened-error): the error type here is a String shown to the user
     } else {
         let mut c = command(pkexec);
         args(&mut c);
@@ -978,7 +981,7 @@ pub fn install(
             let r = replace(&program, targets, &offer.version, stop);
             #[cfg(unix)]
             if let Some(d) = program.parent().and_then(Path::parent) {
-                let _ = std::fs::remove_dir_all(d); // the unpacked folder
+                crate::sys::remove_dir_all_logged(d); // the unpacked folder
             }
             let warnings = r?;
             Ok((targets.iter().map(|t| t.display().to_string()).collect::<Vec<_>>().join(", "), warnings))
@@ -1081,7 +1084,7 @@ impl Updater {
     pub fn start() -> Arc<Updater> {
         let src = Source::from_env();
         let first = if src.is_test() {
-            std::env::var(DELAY_ENV).ok().and_then(|s| s.parse().ok()).map_or(FIRST_CHECK, Duration::from_secs_f64)
+            std::env::var(DELAY_ENV).ok().and_then(|s| s.parse().ok()).map_or(FIRST_CHECK, Duration::from_secs_f64) // lint-allow(result-to-default): an unset test delay means the default delay
         } else {
             FIRST_CHECK
         };
@@ -1340,7 +1343,7 @@ impl Updater {
             }
         }
         if install {
-            self.do_install(true);
+            self.do_install(/* auto = */ true);
         }
     }
 
@@ -1419,7 +1422,7 @@ impl Updater {
                 format!("installing BananaSplit {v}…")
             };
         });
-        let r = install(&method, &offer, &file, &hash, &self.stop, false);
+        let r = install(&method, &offer, &file, &hash, &self.stop, /* interactive = */ false);
         if r.is_err() && method == Method::Deb {
             // kept (checked) for another try, and for the command the message names
             let mut g = lock(&self.inner);
@@ -1539,7 +1542,7 @@ pub fn spawn_restarted(drop_env: &[&str]) -> Result<(), String> {
         }
         c.creation_flags(CREATE_NO_WINDOW);
     }
-    c.spawn().map(drop).map_err(|e| format!("cannot start {}: {e}", program.display()))
+    c.spawn().map(drop).map_err(|e| format!("cannot start {}: {e}", program.display())) // lint-allow(flattened-error): the error type here is a String shown to the user
 }
 
 /// Another update is still writing it (Linux).
@@ -1651,7 +1654,7 @@ pub fn cli(running: bool) -> Result<(), String> {
             file.display()
         ));
     }
-    let r = install(&method, &offer, &file, &hash, &never, true);
+    let r = install(&method, &offer, &file, &hash, &never, /* interactive = */ true);
     if (r.is_ok() || method != Method::Deb)
         && let Some(d) = file.parent()
     {
@@ -1705,7 +1708,7 @@ mod tests {
         clean_cache(&cd);
         assert!(gd.join("bananasplit_9.9.9_amd64.deb").is_file());
         assert_eq!(std::fs::read_dir(&cd).unwrap().count(), 0);
-        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_dir_all(&d); // lint-allow(drop-call-result): best effort cleanup of scratch test files
     }
 
     #[test]
@@ -1724,7 +1727,7 @@ mod tests {
 
     fn temp(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("bs-update-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_dir_all(&d); // lint-allow(drop-call-result): best effort cleanup of scratch test files
         std::fs::create_dir_all(&d).unwrap();
         d
     }
@@ -1761,7 +1764,7 @@ mod tests {
         let mut o = offer_for(&f, Some(good));
         o.asset.size += 1;
         assert!(verify(&f, &o, None).unwrap_err().contains("bytes"));
-        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_dir_all(&d); // lint-allow(drop-call-result): best effort cleanup of scratch test files
     }
 
     #[test]
@@ -1831,7 +1834,7 @@ mod tests {
                 seen.push(head);
                 let mut s = r.into_inner();
                 let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
-                let _ = s.write_all(&body);
+                let _ = s.write_all(&body); // lint-allow(drop-call-result): the test client may hang up before the reply ends
             }
             seen
         });
@@ -1882,7 +1885,7 @@ mod tests {
             fetch(&Source::github(), &format!("http://127.0.0.1:{port}/f"), &dest, 1000, false, &never, &mut |_| {})
                 .unwrap_err();
         assert!(!e.is_empty());
-        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_dir_all(&d); // lint-allow(drop-call-result): best effort cleanup of scratch test files
     }
 
     #[cfg(unix)]
@@ -1931,7 +1934,7 @@ mod tests {
         assert_eq!(std::fs::read_dir(&a).unwrap().count(), 1);
         assert!(check_program(&t1, "9.9.9").is_ok());
         assert!(check_program(&t1, "9.9").is_err(), "the whole version");
-        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_dir_all(&d); // lint-allow(drop-call-result): best effort cleanup of scratch test files
     }
 
     #[cfg(unix)]
@@ -1962,8 +1965,8 @@ mod tests {
         assert_eq!(std::fs::read(&t2).unwrap(), b"old");
         assert_eq!(std::fs::read_dir(&b).unwrap().count(), 1, "the staged file is removed");
         assert_eq!(std::fs::read(&t2).unwrap(), b"old");
-        let _ = std::fs::set_permissions(&b, std::fs::Permissions::from_mode(0o755));
-        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::set_permissions(&b, std::fs::Permissions::from_mode(0o755)); // lint-allow(drop-call-result): best effort cleanup of scratch test files
+        let _ = std::fs::remove_dir_all(&d); // lint-allow(drop-call-result): best effort cleanup of scratch test files
     }
 
     #[cfg(unix)]
@@ -1984,7 +1987,7 @@ mod tests {
         // pkexec runs the root part as it is; apt-get says what it got
         script(&pkexec, "#!/bin/sh\nexec \"$@\"\n");
         for (code, installs, want) in [(0, true, ""), (100, false, "apt-get failed (exit 100)")] {
-            let _ = std::fs::remove_file(&log);
+            let _ = std::fs::remove_file(&log); // lint-allow(drop-call-result): best effort cleanup of scratch test files
             script(
                 &apt,
                 &format!(
@@ -2011,7 +2014,7 @@ mod tests {
             }
         }
         // the package changed after it was checked: apt-get never runs
-        let _ = std::fs::remove_file(&log);
+        let _ = std::fs::remove_file(&log); // lint-allow(drop-call-result): best effort cleanup of scratch test files
         let r = install_deb_with(&pkexec, &apt, &program, &deb, &sha256(b"other"), "9.9.9", &never, false);
         assert!(r.unwrap_err().contains("changed after it was checked"));
         assert!(!log.exists(), "apt-get did not run");
@@ -2033,7 +2036,7 @@ mod tests {
                 .unwrap_err()
                 .contains("not 9.9.9")
         );
-        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_dir_all(&d); // lint-allow(drop-call-result): best effort cleanup of scratch test files
     }
 
     #[cfg(unix)]
@@ -2073,7 +2076,7 @@ mod tests {
         assert_eq!(std::fs::read(&bin).unwrap(), b"program");
         assert!(!bin.parent().unwrap().join("install.sh").exists(), "only the program");
         assert!(unpack(&tgz, "9.9.8").is_err(), "the version's folder");
-        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_dir_all(&d); // lint-allow(drop-call-result): best effort cleanup of scratch test files
     }
 
     #[cfg(unix)]

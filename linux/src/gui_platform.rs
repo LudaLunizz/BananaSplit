@@ -21,8 +21,8 @@ pub use crate::update::Updater;
 /// so the caller asks again. Without a readable /proc/net/tcp: not ours, the
 /// connection is refused (up to 2.8.24 it was let in).
 pub fn peer_is_ours(peer: SocketAddr, us: SocketAddr) -> Option<bool> {
-    let t4 = std::fs::read_to_string("/proc/net/tcp").ok();
-    ours_in(t4.as_deref(), || std::fs::read_to_string("/proc/net/tcp6").ok(), peer, us, crate::sys::uid())
+    let t4 = crate::sys::read_text("/proc/net/tcp");
+    ours_in(t4.as_deref(), || crate::sys::read_text("/proc/net/tcp6"), peer, us, crate::sys::uid())
 }
 
 /// [`peer_is_ours`] on the tables it was given (`tcp6` is read only when
@@ -59,7 +59,7 @@ pub fn create_private_dir(dir: &Path) {
 /// Random bytes for the API token, from the kernel (`/dev/urandom`).
 pub fn random_bytes(buf: &mut [u8]) -> Result<(), String> {
     use std::io::Read;
-    std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(buf)).map_err(|e| format!("/dev/urandom: {e}"))
+    std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(buf)).map_err(|e| format!("/dev/urandom: {e}")) // lint-allow(flattened-error): the error type here is a String shown to the user
 }
 
 /// Write `text` to `path` for this user only: a new file made with mode 0600
@@ -68,7 +68,7 @@ pub fn write_private_file(path: &Path, text: &str) -> std::io::Result<()> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
     let tmp = path.with_extension("tmp-new");
-    let _ = std::fs::remove_file(&tmp);
+    crate::sys::remove_file_logged(&tmp);
     let written = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -77,7 +77,7 @@ pub fn write_private_file(path: &Path, text: &str) -> std::io::Result<()> {
         .and_then(|mut f| f.write_all(text.as_bytes()))
         .and_then(|()| std::fs::rename(&tmp, path));
     if written.is_err() {
-        let _ = std::fs::remove_file(&tmp);
+        crate::sys::remove_file_logged(&tmp);
     }
     written
 }

@@ -165,17 +165,21 @@ pub struct AppHomes {
 }
 
 fn mtime(path: &Path) -> Option<SystemTime> {
-    std::fs::metadata(path).and_then(|m| m.modified()).ok()
+    std::fs::metadata(path).and_then(|m| m.modified()).ok() // lint-allow(swallowed-error): only a change stamp, read reports real failures
 }
 
-/// The file's list, and why it could not be read if it exists but cannot
-/// (a missing file is an empty list).
-fn read(path: &Path) -> (BTreeMap<String, usize>, Option<String>) {
+/// The file's list parsed with `parse`, and why it could not be read if it
+/// exists but cannot (a missing file is an empty list). Shared with `apprec`.
+pub(crate) fn read_list<T: Default>(path: &Path, parse: fn(&str) -> T) -> (T, Option<String>) {
     match std::fs::read_to_string(path) {
         Ok(t) => (parse(&t), None),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Default::default(), None),
-        Err(e) => (Default::default(), Some(e.to_string())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (T::default(), None),
+        Err(e) => (T::default(), Some(e.to_string())),
     }
+}
+
+fn read(path: &Path) -> (BTreeMap<String, usize>, Option<String>) {
+    read_list(path, parse)
 }
 
 impl AppHomes {
@@ -209,7 +213,7 @@ impl AppHomes {
         // whole or not at all (a full disk or a kill mid-write left an
         // empty file: every app's place lost), as every other file is saved
         crate::desktop::write_atomic(&self.path, render(&self.homes).as_bytes())
-            .map_err(|e| format!("cannot save {}: {e}", self.path.display()))?;
+            .map_err(|e| format!("cannot save {}: {e}", self.path.display()))?; // lint-allow(flattened-error): the error type here is a String shown to the user
         self.stamp = mtime(&self.path);
         Ok(())
     }
@@ -240,7 +244,7 @@ impl AppHomes {
         let present = |n: &str| d.list.iter().any(|x| !x.is_source && x.name == n);
         let strips: Vec<Option<String>> =
             (0..NUM_STRIPS).map(|k| live.live(k).map(|c| c.node_name.clone()).filter(|n| present(n))).collect();
-        let sink = |i: u32| info.node_name(i, false).map(str::to_string);
+        let sink = |i: u32| info.node_name(i, /* source = */ false).map(str::to_string);
         let ours = |n: &str| set.all().any(|c| c.node_name == n);
         let p = plan(&self.homes, &info.playing, sink, &strips, ours, &self.done);
         let before = self.homes.clone();
@@ -421,7 +425,7 @@ mod tests {
     #[test]
     fn a_failed_save_keeps_the_old_file() {
         let d = std::env::temp_dir().join(format!("bs-apphome-atomic-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_dir_all(&d); // lint-allow(drop-call-result): best effort cleanup of scratch test files
         std::fs::create_dir_all(&d).unwrap();
         let file = d.join(FILE);
         std::fs::write(&file, "2 Discord\n5 strawberry\n").unwrap();
@@ -430,13 +434,13 @@ mod tests {
         std::fs::create_dir_all(file.with_extension("bananasplit-tmp")).unwrap();
         assert!(a.set("vlc", Some(3)).is_err());
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "2 Discord\n5 strawberry\n", "untouched");
-        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_dir_all(&d); // lint-allow(drop-call-result): best effort cleanup of scratch test files
     }
 
     #[test]
     fn the_menu_notes_and_forgets_apps_and_hand_edits_apply() {
         let d = std::env::temp_dir().join(format!("bs-apphome-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_dir_all(&d); // lint-allow(drop-call-result): best effort cleanup of scratch test files
         std::fs::create_dir_all(&d).unwrap();
         let file = d.join(FILE);
         std::fs::write(&file, "2 Discord\n").unwrap();
@@ -458,7 +462,7 @@ mod tests {
         a.reload();
         assert_eq!(a.homes, homes(&[("Discord", 1), ("strawberry", 4)]));
         assert!(a.done.is_empty(), "the new list applies to the streams playing now");
-        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_dir_all(&d); // lint-allow(drop-call-result): best effort cleanup of scratch test files
     }
 
     #[test]
@@ -488,7 +492,7 @@ mod tests {
     #[test]
     fn a_file_that_is_not_text_is_never_saved_over() {
         let d = std::env::temp_dir().join(format!("bs-apphome-bad-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_dir_all(&d); // lint-allow(drop-call-result): best effort cleanup of scratch test files
         std::fs::create_dir_all(&d).unwrap();
         let file = d.join(FILE);
         let mine: &[u8] = b"1 Discord\n2 caf\xe9\n3 obs\n";
@@ -502,6 +506,6 @@ mod tests {
         std::fs::File::options().write(true).open(&file).unwrap().set_modified(later).unwrap();
         a.set("Strawberry", Some(4)).unwrap();
         assert_eq!(parse(&std::fs::read_to_string(&file).unwrap()), homes(&[("Discord", 0), ("Strawberry", 4)]));
-        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_dir_all(&d); // lint-allow(drop-call-result): best effort cleanup of scratch test files
     }
 }

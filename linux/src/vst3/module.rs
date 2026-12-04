@@ -111,7 +111,7 @@ pub fn library_of(bundle: &Path) -> Result<PathBuf, String> {
     }
     // some bundles name the library differently: take the only .so there
     let mut found = std::fs::read_dir(&dir)
-        .map_err(|e| format!("{}: {e}", dir.display()))?
+        .map_err(|e| format!("{}: {e}", dir.display()))? // lint-allow(flattened-error): the error type here is a String shown to the user
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| p.extension().is_some_and(|x| x == "so") && p.is_file())
         .collect::<Vec<_>>();
