@@ -94,7 +94,7 @@ pub fn shutdown() {
     let Some(tx) = HOST.get() else { return };
     let (atx, arx) = channel();
     if tx.lock().unwrap_or_else(|e| e.into_inner()).send(Job::Shutdown(atx)).is_ok() {
-        let _ = arx.recv_timeout(Duration::from_secs(10));
+        let _ = arx.recv_timeout(Duration::from_secs(10)); // lint-allow(drop-call-result): shutdown goes on when the host stays silent
     }
 }
 
@@ -346,7 +346,7 @@ impl Host {
                     }
                 }
                 None if self.strips[s].saved.is_none() => {
-                    let _ = std::fs::remove_file(&path);
+                    crate::sys::remove_file_logged(&path);
                 }
                 None => {} // saved but not running: keep its state
             }
@@ -355,13 +355,13 @@ impl Host {
 
     /// Load what each strip ran last time.
     fn restore(&mut self) {
-        let Ok(text) = std::fs::read_to_string(self.list_path()) else { return };
+        let Some(text) = crate::sys::read_text(self.list_path()) else { return };
         let saved = parse_list(&text);
         // the engine's rate (the backend has started; wait for it a moment)
         wait_for(Duration::from_secs(5), || self.rate() != 0);
         let rate = self.rate();
         let mark = self.loading_mark();
-        let crashed = std::fs::read_to_string(&mark).ok();
+        let crashed = crate::sys::read_text(&mark);
         for (s, sv) in saved.into_iter().enumerate().take(NUM_STRIPS) {
             let Some(sv) = sv else { continue };
             self.strips[s].saved = Some(sv.clone());
@@ -376,8 +376,10 @@ impl Host {
                 self.strips[s].error = Some("not loaded: the mixer is not running".into());
                 continue;
             }
-            let state = std::fs::read(self.state_path(s)).ok().and_then(|b| parse_state(&b));
-            let _ = write_atomic(&mark, (s + 1).to_string().as_bytes());
+            let state = crate::sys::read_bytes(self.state_path(s)).and_then(|b| parse_state(&b));
+            if let Err(e) = write_atomic(&mark, (s + 1).to_string().as_bytes()) {
+                eprintln!("bananasplit: cannot note which plug-in loads: {e}");
+            }
             let r = Self::make(&sv, rate, state.as_ref().map(|(c, k)| (c.as_slice(), k.as_slice())));
             match r.and_then(|inst| self.change(s, Some(inst))) {
                 Ok(()) => {
@@ -388,9 +390,9 @@ impl Host {
                 }
                 Err(e) => self.strips[s].error = Some(format!("not loaded: {e}")),
             }
-            let _ = std::fs::remove_file(&mark);
+            crate::sys::remove_file_logged(&mark);
         }
-        let _ = std::fs::remove_file(&mark);
+        crate::sys::remove_file_logged(&mark);
     }
 
     fn shutdown(&mut self) {
@@ -469,6 +471,7 @@ impl Host {
                     cid_hex(&cid).as_ref(),
                     rate.to_string().as_ref(),
                 ])
+                // lint-allow(flattened-error): the error type here is a String shown to the user
                 .map_err(|e| format!("{} did not pass its check: {e}", found.class.name))?;
                 let saved = Saved { bundle, cid, name: found.class.name.clone(), bypass: false };
                 let inst = Self::make(&saved, rate, None)?;
@@ -532,8 +535,9 @@ impl Host {
                     cid_hex(&saved.cid).as_ref(),
                     rate.to_string().as_ref(),
                 ])
+                // lint-allow(flattened-error): the error type here is a String shown to the user
                 .map_err(|e| format!("{} did not pass its check: {e}", saved.name))?;
-                let state = std::fs::read(self.state_path(s)).ok().and_then(|b| parse_state(&b));
+                let state = crate::sys::read_bytes(self.state_path(s)).and_then(|b| parse_state(&b));
                 let inst = Self::make(&saved, rate, state.as_ref().map(|(c, k)| (c.as_slice(), k.as_slice())))?;
                 self.change(s, Some(inst))?;
                 self.strips[s].error = None;

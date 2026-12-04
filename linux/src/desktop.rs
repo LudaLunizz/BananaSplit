@@ -135,7 +135,7 @@ fn installed_path(exe: PathBuf) -> PathBuf {
 /// error dialog) from: this very program, also after an update replaced it
 /// while it runs (the helper must speak the same protocol).
 pub fn helper_exe() -> Result<PathBuf, String> {
-    let exe = std::env::current_exe().map_err(|e| format!("cannot find this program: {e}"))?;
+    let exe = std::env::current_exe().map_err(|e| format!("cannot find this program: {e}"))?; // lint-allow(flattened-error): the error type here is a String shown to the user
     if exe.to_str().is_some_and(|s| s.ends_with(" (deleted)")) || !exe.is_file() {
         return Ok(PathBuf::from("/proc/self/exe"));
     }
@@ -201,10 +201,18 @@ fn config_arg(config: Option<&Path>) -> Result<String, String> {
     Ok(format!(" --config {}", exec_quote(s)))
 }
 
+/// [`config_arg`], or nothing (with a note) when the path cannot be held.
+fn config_arg_or_none(config: Option<&Path>) -> String {
+    config_arg(config).unwrap_or_else(|e| {
+        eprintln!("bananasplit: the autostart entry has no --config: {e}");
+        String::new()
+    })
+}
+
 /// [`autostart_entry`] for a mixer started with `--config config`.
 pub fn autostart_entry_with(exec: &str, config: Option<&Path>) -> String {
     // (a path that cannot be written is refused by `set_autostart` before)
-    autostart_text(&try_exec(exec), &exec_quote(exec), APP_ID, &config_arg(config).unwrap_or_default())
+    autostart_text(&try_exec(exec), &exec_quote(exec), APP_ID, &config_arg_or_none(config))
 }
 
 /// The ` --config <path>` an existing autostart entry ends its Exec line with
@@ -227,7 +235,7 @@ fn autostart_entry_keeping(exec: &str, old: &str) -> String {
 /// The autostart entry of the Flatpak `id`.
 pub fn flatpak_autostart_entry(id: &str, config: Option<&Path>) -> String {
     // (the path as the sandbox sees it, which is where it runs again)
-    autostart_text("", &format!("flatpak run --command={APP_ID} {id}"), id, &config_arg(config).unwrap_or_default())
+    autostart_text("", &format!("flatpak run --command={APP_ID} {id}"), id, &config_arg_or_none(config))
 }
 
 fn autostart_text(try_exec: &str, exec: &str, icon: &str, config: &str) -> String {
@@ -278,22 +286,23 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
 /// when the file that menu and autostart start is not executable.
 pub fn write_atomic_mode(path: &Path, data: &[u8], mode: Option<u32>) -> Result<(), String> {
     if let Some(d) = path.parent() {
-        std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
+        std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?; // lint-allow(flattened-error): the error type here is a String shown to the user
     }
     let tmp = path.with_extension("bananasplit-tmp");
     let r = std::fs::write(&tmp, data)
-        .map_err(|e| format!("{}: {e}", tmp.display()))
+        .map_err(|e| format!("{}: {e}", tmp.display())) // lint-allow(flattened-error): the error type here is a String shown to the user
         .and_then(|()| match mode {
             Some(m) => {
                 use std::os::unix::fs::PermissionsExt;
                 std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(m))
-                    .map_err(|e| format!("{}: {e}", tmp.display()))
+                    .map_err(|e| format!("{}: {e}", tmp.display())) // lint-allow(flattened-error): the error type here is a String shown to the user
             }
             None => Ok(()),
         })
-        .and_then(|()| std::fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display())));
+        .and_then(|()| std::fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))); // lint-allow(flattened-error): the error type here is a String shown to the user
     if r.is_err() {
-        let _ = std::fs::remove_file(&tmp); // no half-written file left next to the target
+        // no half-written file left next to the target
+        crate::sys::remove_file_logged(&tmp);
     }
     r
 }
@@ -320,7 +329,7 @@ pub(crate) fn installed_program() -> Option<PathBuf> {
     if !ours(&menu, MENU_MARK) {
         return None;
     }
-    let entry = std::fs::read_to_string(&menu).ok()?;
+    let entry = crate::sys::read_text(&menu)?;
     user_bin()
         .filter(|b| b.is_file())
         .filter(|b| entry.lines().any(|l| l == format!("Exec={} --gui", exec_quote(&b.to_string_lossy()))))
@@ -357,7 +366,7 @@ pub fn set_autostart(on: bool) -> Result<String, String> {
             if !ours(&path, AUTOSTART_MARK) {
                 return Err(format!("{} was not made by BananaSplit; remove it yourself", path.display()));
             }
-            std::fs::remove_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            std::fs::remove_file(&path).map_err(|e| format!("{}: {e}", path.display()))?; // lint-allow(flattened-error): the error type here is a String shown to the user
         }
         Ok("BananaSplit no longer starts when you log in".into())
     }
@@ -395,6 +404,19 @@ fn icon_paths(data: &Path) -> Vec<(PathBuf, &'static [u8])> {
     v
 }
 
+/// The real path of `path`: `None` when it does not exist, and (with a note)
+/// when it cannot be resolved.
+fn canonical(path: &Path) -> Option<PathBuf> {
+    match std::fs::canonicalize(path) {
+        Ok(p) => Some(p),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => {
+            eprintln!("bananasplit: cannot resolve {}: {e}", path.display());
+            None
+        }
+    }
+}
+
 /// `bananasplit --install`: this program into `~/.local/bin`, with its
 /// app-menu entry and icons.
 pub fn install() -> Result<String, String> {
@@ -418,9 +440,9 @@ pub fn install() -> Result<String, String> {
         prog.clone()
     } else {
         let bin = user_bin().ok_or("no home folder")?;
-        let same = std::fs::canonicalize(&prog).ok() == std::fs::canonicalize(&bin).ok();
+        let same = canonical(&prog) == canonical(&bin);
         if !same {
-            let bytes = std::fs::read(&prog).map_err(|e| format!("{}: {e}", prog.display()))?;
+            let bytes = std::fs::read(&prog).map_err(|e| format!("{}: {e}", prog.display()))?; // lint-allow(flattened-error): the error type here is a String shown to the user
             write_atomic_mode(&bin, &bytes, Some(0o755))?;
         }
         bin
@@ -431,7 +453,7 @@ pub fn install() -> Result<String, String> {
     let exec = exec_path(&target)?;
     write_atomic(&menu, menu_entry(exec).as_bytes())?;
     if let Some(a) = autostart_path().filter(|a| ours(a, AUTOSTART_MARK)) {
-        let old = std::fs::read_to_string(&a).unwrap_or_default();
+        let old = crate::sys::read_text(&a).unwrap_or_default();
         write_atomic(&a, autostart_entry_keeping(exec, &old).as_bytes())?;
     }
     refresh_caches(&data);
@@ -447,7 +469,7 @@ pub fn uninstall() -> Result<String, String> {
     if installed {
         // The copy in ~/.local/bin goes only if this entry starts it.
         let bin = installed_program();
-        std::fs::remove_file(&menu).map_err(|e| format!("{}: {e}", menu.display()))?;
+        std::fs::remove_file(&menu).map_err(|e| format!("{}: {e}", menu.display()))?; // lint-allow(flattened-error): the error type here is a String shown to the user
         removed.push(menu.display().to_string());
         if let Some(data) = data_home() {
             let mut icons = 0;
@@ -468,7 +490,7 @@ pub fn uninstall() -> Result<String, String> {
         }
     }
     if let Some(a) = autostart_path().filter(|a| ours(a, AUTOSTART_MARK)) {
-        std::fs::remove_file(&a).map_err(|e| format!("{}: {e}", a.display()))?;
+        std::fs::remove_file(&a).map_err(|e| format!("{}: {e}", a.display()))?; // lint-allow(flattened-error): the error type here is a String shown to the user
         removed.push(a.display().to_string());
     }
     if removed.is_empty() {
@@ -491,7 +513,7 @@ pub fn open_page(url: &str) -> Result<(), String> {
         .stderr(std::process::Stdio::null())
         .process_group(0)
         .spawn()
-        .map_err(|e| format!("cannot run xdg-open: {e}"))?;
+        .map_err(|e| format!("cannot run xdg-open: {e}"))?; // lint-allow(flattened-error): the error type here is a String shown to the user
     std::thread::spawn(move || {
         let mut c = child;
         let _ = c.wait();
@@ -501,7 +523,7 @@ pub fn open_page(url: &str) -> Result<(), String> {
 
 /// Open a folder in the file manager.
 pub fn open_folder(path: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    std::fs::create_dir_all(path).map_err(|e| format!("{}: {e}", path.display()))?; // lint-allow(flattened-error): the error type here is a String shown to the user
     crate::sys::cloexec_all();
     let child = std::process::Command::new("xdg-open")
         .arg(path)
@@ -509,7 +531,7 @@ pub fn open_folder(path: &Path) -> Result<(), String> {
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
-        .map_err(|e| format!("cannot run xdg-open: {e}"))?;
+        .map_err(|e| format!("cannot run xdg-open: {e}"))?; // lint-allow(flattened-error): the error type here is a String shown to the user
     std::thread::spawn(move || {
         let mut c = child;
         let _ = c.wait();
@@ -524,12 +546,12 @@ mod tests {
     #[test]
     fn a_failed_write_leaves_no_temp_file() {
         let dir = std::env::temp_dir().join(format!("bs-atomic-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&dir); // lint-allow(drop-call-result): best effort cleanup of scratch test files
         let target = dir.join("x.desktop");
         std::fs::create_dir_all(&target).unwrap(); // a folder where the file should go
         assert!(write_atomic(&target, b"data").is_err());
         assert!(!dir.join("x.bananasplit-tmp").exists());
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&dir); // lint-allow(drop-call-result): best effort cleanup of scratch test files
     }
 
     /// A program written with its mode arrives executable in one step,
@@ -538,7 +560,7 @@ mod tests {
     fn a_program_is_written_executable_in_one_step() {
         use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("bs-atomic-mode-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&dir); // lint-allow(drop-call-result): best effort cleanup of scratch test files
         std::fs::create_dir_all(&dir).unwrap();
         let bin = dir.join("bananasplit");
         std::fs::write(&bin, b"old").unwrap();
@@ -551,7 +573,7 @@ mod tests {
         let note = dir.join("note.txt");
         write_atomic(&note, b"x").unwrap();
         assert_eq!(std::fs::metadata(&note).unwrap().permissions().mode() & 0o111, 0);
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&dir); // lint-allow(drop-call-result): best effort cleanup of scratch test files
     }
 
     /// The autostart entry of a mixer started with --config starts that
@@ -645,7 +667,7 @@ mod tests {
         assert_eq!(installed_path(deleted.clone()), deleted, "nothing there: unchanged");
         assert_eq!(installed_path(PathBuf::from("/usr/bin/bananasplit")), PathBuf::from("/usr/bin/bananasplit"));
         assert!(helper_exe().unwrap().is_file());
-        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_dir_all(&d); // lint-allow(drop-call-result): best effort cleanup of scratch test files
     }
 
     #[test]

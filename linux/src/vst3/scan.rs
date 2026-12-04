@@ -50,7 +50,15 @@ pub fn folders() -> Vec<PathBuf> {
 /// down at most; a bundle is not looked into), sorted, each once.
 pub fn bundles(roots: &[PathBuf]) -> Vec<PathBuf> {
     fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
-        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        let rd = match std::fs::read_dir(dir) {
+            Ok(rd) => rd,
+            Err(e) => {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    eprintln!("bananasplit: cannot scan {} for plug-ins: {e}", dir.display());
+                }
+                return;
+            }
+        };
         for e in rd.flatten() {
             let p = e.path();
             if p.extension().is_some_and(|x| x == "vst3") {
@@ -66,7 +74,7 @@ pub fn bundles(roots: &[PathBuf]) -> Vec<PathBuf> {
     }
     // the same bundle through a link counts once
     let mut seen = std::collections::HashSet::new();
-    out.retain(|p| seen.insert(std::fs::canonicalize(p).unwrap_or_else(|_| p.clone())));
+    out.retain(|p| seen.insert(std::fs::canonicalize(p).unwrap_or_else(|_| p.clone()))); // lint-allow(swallowed-error): a link that cannot be resolved counts as itself
     out.sort();
     out
 }
@@ -177,13 +185,13 @@ pub fn run_helper(args: &[&std::ffi::OsStr]) -> Result<String, String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|e| format!("cannot start the plug-in check: {e}"))?;
+        .map_err(|e| format!("cannot start the plug-in check: {e}"))?; // lint-allow(flattened-error): the error type here is a String shown to the user
     let mut out = child.stdout.take().ok_or("no output")?;
     let reader = std::thread::spawn(move || {
         let mut s = Vec::new();
         // a plug-in may print a lot; keep the first 4 MB
         let _ = (&mut out).take(4 << 20).read_to_end(&mut s);
-        let _ = std::io::copy(&mut out, &mut std::io::sink());
+        let _ = std::io::copy(&mut out, &mut std::io::sink()); // lint-allow(drop-call-result): draining the rest of the output, which ends anyway
         String::from_utf8_lossy(&s).into_owned()
     });
     let t0 = Instant::now();
@@ -270,7 +278,7 @@ mod tests {
     #[test]
     fn bundles_are_found_in_vendor_folders_once() {
         let dir = std::env::temp_dir().join(format!("bs-vst3-scan-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&dir); // lint-allow(drop-call-result): best effort cleanup of scratch test files
         std::fs::create_dir_all(dir.join("Vendor/A.vst3/Contents/inner.vst3")).unwrap();
         std::fs::create_dir_all(dir.join("B.vst3")).unwrap();
         std::fs::write(dir.join("C.vst3"), b"").unwrap();

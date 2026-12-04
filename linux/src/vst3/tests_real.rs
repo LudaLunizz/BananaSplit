@@ -162,7 +162,7 @@ fn real_plugin_on_a_running_engine() {
         })
     };
     let dir = std::env::temp_dir().join(format!("bs-vst3-host-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&dir); // lint-allow(drop-call-result): best effort cleanup of scratch test files
     let mut h = Host::new(tap.clone(), shared.clone(), dir.clone());
     let saved = Saved { bundle, cid: c.cid, name: c.name.clone(), bypass: false };
     // on, off and on again, with the engine running all the time

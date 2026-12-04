@@ -464,10 +464,16 @@ impl Backend {
                 }
                 let res = match (side, ports.as_slice()) {
                     (_, []) => continue,
-                    (Side::Strip, [p]) => self.connect_pair(p, p, &self.in_names[row], true),
-                    (Side::Strip, [p, q, ..]) => self.connect_pair(p, q, &self.in_names[row], true),
-                    (Side::Bus, [p]) => self.connect_pair(p, p, &self.out_names[row - NUM_STRIPS], false),
-                    (Side::Bus, [p, q, ..]) => self.connect_pair(p, q, &self.out_names[row - NUM_STRIPS], false),
+                    (Side::Strip, [p]) => self.connect_pair(p, p, &self.in_names[row], /* into_strip = */ true),
+                    (Side::Strip, [p, q, ..]) => {
+                        self.connect_pair(p, q, &self.in_names[row], /* into_strip = */ true)
+                    }
+                    (Side::Bus, [p]) => {
+                        self.connect_pair(p, p, &self.out_names[row - NUM_STRIPS], /* into_strip = */ false)
+                    }
+                    (Side::Bus, [p, q, ..]) => {
+                        self.connect_pair(p, q, &self.out_names[row - NUM_STRIPS], /* into_strip = */ false)
+                    }
                 };
                 match res {
                     Ok(()) => seen.push(client_of(&ports[0])),

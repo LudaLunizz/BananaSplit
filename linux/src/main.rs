@@ -288,7 +288,7 @@ fn list_ports(path: &Path) -> Result<(), String> {
     let client = jack::JackClient::open_aux("bananasplit-ports")?;
     let rs = devices::Resolver::new(&client, &cfg.client_name, CableSet::for_config(&cfg));
     // (a closed pipe, `bananasplit --list-ports | head`, is not an error)
-    let _ = std::io::stdout().write_all(rs.report().as_bytes());
+    let _ = std::io::stdout().write_all(rs.report().as_bytes()); // lint-allow(drop-call-result): a closed pipe is not an error
     Ok(())
 }
 
@@ -307,7 +307,7 @@ fn cleanup(path: &Path) -> Result<(), String> {
     if !cables::wait_for_reapers(name, Duration::from_secs(3)) {
         return Err(running());
     }
-    let jack = jack::JackClient::open_aux("bananasplit-cleanup").map(|c| bananasplit_clients(&c)).unwrap_or_default();
+    let jack = jack::JackClient::open_aux("bananasplit-cleanup").map(|c| bananasplit_clients(&c)).unwrap_or_default(); // lint-allow(result-to-default): without a JACK server there are no clients to match
     if jack.iter().any(|c| c == name) {
         return Err(running());
     }
@@ -374,7 +374,7 @@ fn run(args: Args) -> Result<(), String> {
             println!("bananasplit: {}", desktop::uninstall()?);
             return Ok(());
         }
-        Mode::Update => return update::cli(false),
+        Mode::Update => return update::cli(/* running = */ false),
         Mode::QuitRunning => {
             let client = quit_client(&args.config, &Config::default_path())?;
             let Some(port) = gui::find_running(&client, args.gui_port) else {
@@ -758,7 +758,7 @@ fn run_headless(ctx: &Ctx, cfg: &Config, notes: Vec<String>) -> Result<(), Strin
             return Err(SERVER_STOPPED.into());
         }
         let (moved, events) = seen.poll(&pulse, cfg, ctx.cables);
-        if let Some(m) = cables::summary(&events, false) {
+        if let Some(m) = cables::summary(&events, /* menus = */ false) {
             eprintln!("bananasplit: {m}");
         }
         for m in seen.take_notes() {
@@ -903,7 +903,7 @@ impl LatencyCheck {
             requested: cfg.buffer_size,
             lat_in,
             lat_out,
-            pipewire: cables::pactl(&["info"]).ok().map(|i| i.contains("PipeWire")),
+            pipewire: cables::pactl(&["info"]).ok().map(|i| i.contains("PipeWire")), // lint-allow(swallowed-error): an unknown sound server is shown as unknown
             state: lowlat::pw_dir().map_or(lowlat::State::Missing, |d| lowlat::state(&d)),
         })
     }
@@ -1093,7 +1093,7 @@ fn run_tui(ctx: &Ctx, cfg: &mut Config, rec: &Recorder, notes: Vec<String>) -> R
         }
 
         let (moved, events) = seen.poll(&pulse, cfg, ctx.cables);
-        if let Some(m) = cables::summary(&events, false) {
+        if let Some(m) = cables::summary(&events, /* menus = */ false) {
             view.status = format!("\x1b[33m{m}\x1b[0m");
         }
         for m in seen.take_notes() {
@@ -1151,8 +1151,8 @@ fn run_tui(ctx: &Ctx, cfg: &mut Config, rec: &Recorder, notes: Vec<String>) -> R
             vban: &vline,
         };
         let screen = view.render(shared, cfg, &info, &with_vban(&conn, &vst, &vcfg, backend.sample_rate()));
-        let _ = out.write_all(screen.as_bytes());
-        let _ = out.flush();
+        let _ = out.write_all(screen.as_bytes()); // lint-allow(drop-call-result): the next frame draws the screen again
+        let _ = out.flush(); // lint-allow(drop-call-result): the next frame draws the screen again
 
         if let Some(rest) = frame.checked_sub(t0.elapsed()) {
             std::thread::sleep(rest);
@@ -1169,7 +1169,7 @@ fn run_tui(ctx: &Ctx, cfg: &mut Config, rec: &Recorder, notes: Vec<String>) -> R
 /// reported as well, and an error says that the settings are safe.
 fn saved_too(result: Result<(), String>, saved: Result<(), impl std::fmt::Display>) -> Result<(), String> {
     match (result, saved) {
-        (Ok(()), s) => s.map_err(|e| e.to_string()),
+        (Ok(()), s) => s.map_err(|e| e.to_string()), // lint-allow(flattened-error): the saved error is any Display type shown as text
         (Err(e), Ok(())) => Err(format!("{e}; your settings are saved")),
         (Err(e), Err(s)) => Err(format!("{e}; saving the settings failed too: {s}")),
     }
@@ -1300,7 +1300,7 @@ impl Window {
             Some(_) if alive => self.open_browser(),
             _ => {
                 self.proc = None;
-                self.start(cfg, false, token);
+                self.start(cfg, /* hidden = */ false, token);
             }
         }
     }
@@ -1568,7 +1568,7 @@ fn run_gui(
         }
 
         let (moved, events) = seen.poll(&pulse, cfg, ctx.cables);
-        if let Some(m) = cables::summary(&events, true) {
+        if let Some(m) = cables::summary(&events, /* menus = */ true) {
             eprintln!("bananasplit: {m}");
             status = m;
             dev_rev += 1;
@@ -1792,7 +1792,7 @@ mod tests {
         assert_eq!(quit_client(&d.join("missing.ini"), &default).unwrap(), "BananaSplit", "no file: the default");
         std::fs::write(&default, "not a line\n").unwrap();
         assert_eq!(quit_client(&default, &default).unwrap(), "BananaSplit", "the default config may be broken");
-        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_dir_all(&d); // lint-allow(drop-call-result): best effort cleanup of scratch test files
     }
     use std::ffi::OsString;
     use std::os::unix::ffi::OsStringExt;

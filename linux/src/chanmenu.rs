@@ -256,7 +256,7 @@ fn cable_on(cfg: &mut Config, cables: &mut Cables, ch: usize) -> Result<String, 
     let mut spec = CableSet::for_config(cfg).spec(ch).cloned().ok_or("bad channel")?;
     spec.enabled = true;
     cables.add(ch, &spec)?;
-    set_cable(cfg, ch, true);
+    set_cable(cfg, ch, /* on = */ true);
     Ok(spec.description)
 }
 
@@ -373,7 +373,7 @@ pub fn handle(
                 })
             } else {
                 cables.remove(ch)?;
-                set_cable(cfg, ch, false);
+                set_cable(cfg, ch, /* on = */ false);
                 Ok(format!("{}'s virtual cable is off (its apps went back to the default device)", id(ch)))
             }
         }

@@ -176,17 +176,13 @@ pub struct AppBuses {
 }
 
 fn mtime(path: &Path) -> Option<SystemTime> {
-    std::fs::metadata(path).and_then(|m| m.modified()).ok()
+    std::fs::metadata(path).and_then(|m| m.modified()).ok() // lint-allow(swallowed-error): only a change stamp, read reports real failures
 }
 
 /// The file's list, and why it could not be read if it exists but cannot
 /// (a missing file is an empty list).
 fn read(path: &Path) -> (Vec<Rule>, Option<String>) {
-    match std::fs::read_to_string(path) {
-        Ok(t) => (parse(&t), None),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Default::default(), None),
-        Err(e) => (Default::default(), Some(e.to_string())),
-    }
+    crate::apphome::read_list(path, parse)
 }
 
 impl AppBuses {
@@ -220,7 +216,7 @@ impl AppBuses {
         // whole or not at all (a full disk or a kill mid-write left an
         // empty file: every app's place lost), as every other file is saved
         crate::desktop::write_atomic(&self.path, render(&self.rules).as_bytes())
-            .map_err(|e| format!("cannot save {}: {e}", self.path.display()))?;
+            .map_err(|e| format!("cannot save {}: {e}", self.path.display()))?; // lint-allow(flattened-error): the error type here is a String shown to the user
         self.stamp = mtime(&self.path);
         Ok(())
     }
@@ -252,7 +248,7 @@ impl AppBuses {
         let buses: Vec<Option<String>> = (0..NUM_BUSES)
             .map(|b| live.live(NUM_STRIPS + b).map(|c| c.node_name.clone()).filter(|n| present(n)))
             .collect();
-        let source = |i: u32| info.node_name(i, true).map(str::to_string);
+        let source = |i: u32| info.node_name(i, /* source = */ true).map(str::to_string);
         let ours = |n: &str| set.all().any(|c| c.node_name == n);
         let p = plan(&self.rules, &info.recording, source, &buses, ours, &self.done);
         let mut notes = Vec::new();
@@ -438,7 +434,7 @@ mod tests {
     #[test]
     fn the_menu_notes_and_forgets_streams_and_hand_edits_apply() {
         let d = std::env::temp_dir().join(format!("bs-apprec-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_dir_all(&d); // lint-allow(drop-call-result): best effort cleanup of scratch test files
         std::fs::create_dir_all(&d).unwrap();
         let file = d.join(FILE);
         std::fs::write(&file, "B1 obs\n").unwrap();
@@ -474,13 +470,13 @@ mod tests {
         a.reload();
         assert_eq!(a.rules.len(), 1);
         assert!(a.done.is_empty(), "streams are looked at again");
-        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_dir_all(&d); // lint-allow(drop-call-result): best effort cleanup of scratch test files
     }
 
     #[test]
     fn a_file_that_is_not_text_is_never_saved_over() {
         let d = std::env::temp_dir().join(format!("bs-apprec-bad-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_dir_all(&d); // lint-allow(drop-call-result): best effort cleanup of scratch test files
         std::fs::create_dir_all(&d).unwrap();
         let file = d.join(FILE);
         let mine: &[u8] = b"B1 obs\nB2 caf\xe9\n";
@@ -488,6 +484,6 @@ mod tests {
         let mut a = AppBuses::load(&d.join("bananasplit.ini"));
         assert!(a.set("vesktop", "", Some(4)).unwrap_err().contains("cannot be read"));
         assert_eq!(std::fs::read(&file).unwrap(), mine, "the hand edit is kept");
-        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_dir_all(&d); // lint-allow(drop-call-result): best effort cleanup of scratch test files
     }
 }

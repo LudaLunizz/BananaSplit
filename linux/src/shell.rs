@@ -272,7 +272,7 @@ fn render_node_drivers() -> Vec<String> {
         if !e.file_name().to_string_lossy().starts_with("renderD") {
             continue;
         }
-        let driver = std::fs::read_link(e.path().join("device/driver")).ok();
+        let driver = std::fs::read_link(e.path().join("device/driver")).ok(); // lint-allow(swallowed-error): a render node without a driver link has no name
         let mut name = driver.and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default();
         // A nouveau card without a screen is a laptop's render-offload GPU
         // (PRIME), and DRI_PRIME sends the rendering to it: neither is the
@@ -292,7 +292,7 @@ fn drives_screen(node: &std::path::Path) -> bool {
     let Ok(cards) = std::fs::read_dir(node.join("device/drm")) else { return false };
     cards
         .flatten()
-        .filter_map(|c| std::fs::read_dir(c.path()).ok())
+        .filter_map(|c| std::fs::read_dir(c.path()).ok()) // lint-allow(swallowed-error): a card entry that cannot be listed drives no screen
         .flatten()
         .flatten()
         .any(|o| std::fs::read_to_string(o.path().join("status")).is_ok_and(|s| s.trim() == "connected"))
@@ -371,7 +371,7 @@ fn quit() {
             unsafe { (gtk.gtk_window_get_size)(win, &mut w, &mut h) };
             if w > 0 && h > 0 {
                 let _ = writeln!(std::io::stdout(), "{}", FromWindow::Size(w as u32, h as u32).line());
-                let _ = std::io::stdout().flush();
+                let _ = std::io::stdout().flush(); // lint-allow(drop-call-result): stdout may be closed once the mixer is gone
             }
         }
         // SAFETY: valid main loop.
@@ -982,13 +982,14 @@ fn has_type(libs: &Libs, v: Ptr, ty: &CStr) -> bool {
 }
 
 fn setup_tray(libs: &'static Libs) -> Ptr {
+    const G_BUS_TYPE_SESSION: i32 = 2;
     let g = &libs.gio;
     let mut err: Ptr = std::ptr::null_mut();
     let warn = |what: &str, e: Ptr| eprintln!("bananasplit: no tray icon: {what}: {}", gerror_text(libs, e));
     // SAFETY: GIO calls with valid arguments; the introspection data and
     // the vtable live for the whole process.
     unsafe {
-        let conn = (g.g_bus_get_sync)(2 /* G_BUS_TYPE_SESSION */, std::ptr::null_mut(), &mut err);
+        let conn = (g.g_bus_get_sync)(G_BUS_TYPE_SESSION, std::ptr::null_mut(), &mut err);
         if conn.is_null() {
             warn("no D-Bus session", err);
             return conn;
@@ -1340,11 +1341,11 @@ fn reload_after(crash: bool, after: u32) {
 }
 
 unsafe extern "C" fn on_crashed(_v: Ptr, _reason: c_int, _d: Ptr) {
-    reload_after(true, 500);
+    reload_after(/* crash = */ true, 500);
 }
 
 unsafe extern "C" fn on_load_failed(_v: Ptr, _ev: c_int, _uri: *const c_char, _err: Ptr, _d: Ptr) -> c_int {
-    reload_after(false, 1000);
+    reload_after(/* crash = */ false, 1000);
     1 // no WebKit error page: the mixer's page reconnects by itself
 }
 
@@ -1431,7 +1432,7 @@ pub fn parse_args(args: &[String]) -> Result<Opts, String> {
                 let v = it.next().ok_or("--size needs WxH")?;
                 let (w, h) = v.split_once('x').ok_or("--size needs WxH")?;
                 let (w, h) =
-                    (w.parse::<i32>().map_err(|e| e.to_string())?, h.parse::<i32>().map_err(|e| e.to_string())?);
+                    (w.parse::<i32>().map_err(|e| e.to_string())?, h.parse::<i32>().map_err(|e| e.to_string())?); // lint-allow(flattened-error): ParseIntError has no source, and the text is shown as it is
                 o.size = Some((w.clamp(640, 8192), h.clamp(480, 8192)));
             }
             "--token" => o.token = it.next().cloned(),
@@ -1457,9 +1458,11 @@ fn icon_file() -> Option<std::path::PathBuf> {
         .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache")))?;
     let p = base.join("bananasplit").join("icon-256.png");
     let png = crate::desktop::ICON_PNGS[6].1;
-    if std::fs::read(&p).ok().as_deref() != Some(png) {
-        std::fs::create_dir_all(p.parent()?).ok()?;
-        std::fs::write(&p, png).ok()?;
+    if crate::sys::read_bytes(&p).as_deref() != Some(png)
+        && let Err(e) = std::fs::create_dir_all(p.parent()?).and_then(|()| std::fs::write(&p, png))
+    {
+        eprintln!("bananasplit: cannot write the window icon {}: {e}", p.display());
+        return None;
     }
     Some(p)
 }
@@ -1613,6 +1616,8 @@ pub fn main(args: &[String]) -> ExitCode {
 /// Show an error to someone who started BananaSplit from the app menu (no
 /// terminal to print to): a GTK dialog, else zenity / kdialog / notify-send.
 pub fn error_dialog(text: &str) {
+    const GTK_MESSAGE_ERROR: i32 = 3;
+    const GTK_BUTTONS_CLOSE: i32 = 2;
     if let Ok((glib, _, _)) = load_glib()
         && let Ok((gtk, _)) = load_gtk()
     {
@@ -1625,8 +1630,8 @@ pub fn error_dialog(text: &str) {
                 let d = (gtk.gtk_message_dialog_new)(
                     std::ptr::null_mut(),
                     0,
-                    3, /* ERROR */
-                    2, /* CLOSE */
+                    GTK_MESSAGE_ERROR,
+                    GTK_BUTTONS_CLOSE,
                     c"%s".as_ptr(),
                     msg.as_ptr(),
                 );

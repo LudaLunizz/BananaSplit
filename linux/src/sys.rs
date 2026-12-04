@@ -153,9 +153,7 @@ pub fn cloexec_all() {
     const F_GETFD: c_int = 1;
     const F_SETFD: c_int = 2;
     const FD_CLOEXEC: c_int = 1;
-    let fds: Vec<c_int> = std::fs::read_dir("/proc/self/fd")
-        .map(|d| d.filter_map(|e| e.ok()?.file_name().to_str()?.parse().ok()).collect())
-        .unwrap_or_default();
+    let fds = open_fds();
     for fd in fds.into_iter().filter(|&fd| fd > 2) {
         // SAFETY: F_GETFD/F_SETFD only change this process's descriptor
         // flags; a descriptor that is already gone just returns -1.
@@ -164,6 +162,79 @@ pub fn cloexec_all() {
             if f >= 0 && f & FD_CLOEXEC == 0 {
                 fcntl(fd, F_SETFD, f | FD_CLOEXEC);
             }
+        }
+    }
+}
+
+/// The text of the file `path`: `None` when it does not exist, and (with a
+/// note) when it cannot be read.
+pub fn read_text(path: impl AsRef<std::path::Path>) -> Option<String> {
+    let path = path.as_ref();
+    match std::fs::read_to_string(path) {
+        Ok(t) => Some(t),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => {
+            eprintln!("bananasplit: cannot read {}: {e}", path.display());
+            None
+        }
+    }
+}
+
+/// [`read_text`] for bytes.
+pub fn read_bytes(path: impl AsRef<std::path::Path>) -> Option<Vec<u8>> {
+    let path = path.as_ref();
+    match std::fs::read(path) {
+        Ok(b) => Some(b),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => {
+            eprintln!("bananasplit: cannot read {}: {e}", path.display());
+            None
+        }
+    }
+}
+
+/// Remove the file `path` if there is one; a failure is noted, not fatal.
+pub fn remove_file_logged(path: impl AsRef<std::path::Path>) {
+    let path = path.as_ref();
+    if let Err(e) = std::fs::remove_file(path)
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        eprintln!("bananasplit: cannot remove {}: {e}", path.display());
+    }
+}
+
+/// Remove the folder `path` and what is in it if there is one; a failure is
+/// noted, not fatal.
+pub fn remove_dir_all_logged(path: impl AsRef<std::path::Path>) {
+    let path = path.as_ref();
+    if let Err(e) = std::fs::remove_dir_all(path)
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        eprintln!("bananasplit: cannot remove {}: {e}", path.display());
+    }
+}
+
+/// The entries of the folder `path`: `None` when it does not exist, and (with
+/// a note) when it cannot be listed.
+pub fn read_dir_logged(path: impl AsRef<std::path::Path>) -> Option<std::fs::ReadDir> {
+    let path = path.as_ref();
+    match std::fs::read_dir(path) {
+        Ok(d) => Some(d),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => {
+            eprintln!("bananasplit: cannot list {}: {e}", path.display());
+            None
+        }
+    }
+}
+
+/// The descriptors this process has open; none (with a note) when /proc cannot be listed.
+fn open_fds() -> Vec<c_int> {
+    match std::fs::read_dir("/proc/self/fd") {
+        Ok(d) => d.filter_map(|e| e.ok()?.file_name().to_str()?.parse().ok()).collect(),
+        Err(e) => {
+            eprintln!("bananasplit: cannot list the open files: {e}");
+            Vec::new()
         }
     }
 }
@@ -179,9 +250,7 @@ pub fn uid() -> u32 {
 /// mark them close-on-exec. Holding them would keep a killed BananaSplit's JACK
 /// client looking alive.
 pub fn close_inherited_fds() {
-    let fds: Vec<c_int> = std::fs::read_dir("/proc/self/fd")
-        .map(|d| d.filter_map(|e| e.ok()?.file_name().to_str()?.parse().ok()).collect())
-        .unwrap_or_default();
+    let fds = open_fds();
     for fd in fds.into_iter().filter(|&fd| fd > 2) {
         // SAFETY: closing an fd this process does not use (or one that is
         // already gone, e.g. the directory handle above) is harmless.
@@ -374,7 +443,7 @@ fn restore_tty() {
     // show cursor, leave alternate screen, reset colours
     print!("\x1b[0m\x1b[?25h\x1b[?1049l");
     use std::io::Write;
-    let _ = std::io::stdout().flush();
+    let _ = std::io::stdout().flush(); // lint-allow(drop-call-result): the terminal may be gone while it is restored
 }
 
 /// Raw keyboard input + alternate screen; restored on drop and on panic.

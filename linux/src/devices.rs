@@ -153,8 +153,8 @@ pub fn parse(info: &str, sinks: &str, sources: &str) -> Devices {
             d.default_source = set(v);
         }
     }
-    d.list = parse_list(sinks, false);
-    d.list.extend(parse_list(sources, true));
+    d.list = parse_list(sinks, /* is_source = */ false);
+    d.list.extend(parse_list(sources, /* is_source = */ true));
     d
 }
 
@@ -264,7 +264,7 @@ pub fn parse_streams_all(text: &str, target_key: &str) -> (Vec<Stream>, Vec<Stre
         let Some((st, skip)) = cur.as_mut() else { continue };
         let prop = |k: &str| field(line, k).map(unquote);
         if let Some(v) = field(line, target_key) {
-            st.target = v.parse().unwrap_or(u32::MAX);
+            st.target = v.parse().unwrap_or(u32::MAX); // lint-allow(result-to-default): an unparsable target means no target
         } else if let Some(v) = prop("application.name = ") {
             st.app = v;
         } else if let Some(v) = prop("media.name = ") {
@@ -303,16 +303,22 @@ pub struct PulseInfo {
     pub other: Vec<Stream>,
 }
 
+/// What `pactl args` lists as streams (none, with a note, when it fails).
+fn streams(args: &[&str], target_key: &str) -> (Vec<Stream>, Vec<Stream>) {
+    cables::pactl(args).map(|t| parse_streams_all(&t, target_key)).unwrap_or_else(|e| {
+        eprintln!("bananasplit: cannot list the sound server's streams: {e}");
+        Default::default()
+    })
+}
+
 impl PulseInfo {
     pub fn query() -> PulseInfo {
         let Ok(devices) = Devices::query() else { return PulseInfo::default() };
         if !devices.pipewire {
             return PulseInfo { devices: Some(devices), ..PulseInfo::default() };
         }
-        let (playing, mut other) =
-            cables::pactl(&["list", "sink-inputs"]).map(|t| parse_streams_all(&t, "Sink:")).unwrap_or_default();
-        let (recording, more) =
-            cables::pactl(&["list", "source-outputs"]).map(|t| parse_streams_all(&t, "Source:")).unwrap_or_default();
+        let (playing, mut other) = streams(&["list", "sink-inputs"], "Sink:");
+        let (recording, more) = streams(&["list", "source-outputs"], "Source:");
         other.extend(more);
         PulseInfo { devices: Some(devices), playing, recording, other }
     }
@@ -404,7 +410,13 @@ fn subscribe(inner: &Arc<WatchInner>) {
         .stderr(Stdio::null())
         .process_group(0)
         .spawn();
-    let Ok(mut child) = sub else { return };
+    let mut child = match sub {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("bananasplit: cannot watch the sound server: {e}");
+            return;
+        }
+    };
     let Some(out) = child.stdout.take() else {
         let _ = child.kill();
         let _ = child.wait();
@@ -420,7 +432,13 @@ fn subscribe(inner: &Arc<WatchInner>) {
         let started = Instant::now();
         // `pactl subscribe` prints one line per change on the server
         for line in std::io::BufReader::new(out).lines() {
-            let Ok(l) = line else { break };
+            let l = match line {
+                Ok(l) => l,
+                Err(e) => {
+                    eprintln!("bananasplit: the sound server's events cannot be read: {e}");
+                    break;
+                }
+            };
             // our own `pactl list` calls show up as client events
             if l.contains("on client") {
                 continue;
@@ -839,8 +857,8 @@ impl<'a> Resolver<'a> {
     /// programs, then (strips) what output devices play.
     pub fn candidates(&self, side: Side) -> Vec<Candidate> {
         let physical = self.ports(None, side.flag() | PORT_IS_PHYSICAL);
-        let default = self.default_device(side).ok();
-        let devs = self.devices().ok();
+        let default = self.default_device(side).ok(); // lint-allow(swallowed-error): without a default device nothing is preselected
+        let devs = self.devices().ok(); // lint-allow(swallowed-error): without a device list only JACK names are shown
         let gs: Vec<Group> =
             groups(self.ports(None, side.flag())).into_iter().filter(|(c, _)| !self.cables.owns(c, c)).collect();
         let default_i = default.and_then(|d| device_index(&gs, d));
@@ -1072,7 +1090,7 @@ impl<'a> Resolver<'a> {
     /// The report printed by `bananasplit --list-ports`.
     pub fn report(&self) -> String {
         let mut o = String::new();
-        let devs = self.devices().ok();
+        let devs = self.devices().ok(); // lint-allow(swallowed-error): without a device list only JACK names are shown
         let _ = writeln!(o, "connect = patterns match these JACK names (client:port), not PipeWire node names.");
         let _ = writeln!(o, "BananaSplit connects the first two matching ports to L and R (one port: to both).");
         for side in [Side::Strip, Side::Bus] {
@@ -1082,7 +1100,7 @@ impl<'a> Resolver<'a> {
             };
             let _ = writeln!(o, "{head}");
             let physical = self.ports(None, side.flag() | PORT_IS_PHYSICAL);
-            let default = self.default_device(side).ok();
+            let default = self.default_device(side).ok(); // lint-allow(swallowed-error): without a default device nothing is preselected
             let gs = groups(self.ports(None, side.flag()));
             if gs.is_empty() {
                 let _ = writeln!(o, "  (none)");
