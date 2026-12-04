@@ -653,6 +653,11 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### What's new in 2.9.32
+
+* **Clean-up of how failures are handled** (#338, PR #339). No change to how the mixer looks or sounds. Where an error used to vanish silently (a thread that could not start, a failed clean-up of a temporary file, an unreadable port, font or state file), the app now writes a line to its error output, quietly skipping a file that is simply not there. Where an error was kept as plain text for the user, the code now says so. Shared constants and helpers replace a few copies, bare `true`/`false` arguments are named, and a lint baseline per crate keeps new findings from creeping back in.
+* **MP3 files:** if a seek fails while the length of a variable-bitrate MP3 is being counted, opening the file now reports that error. Before, it quietly used an estimated length.
+
 ### What's new in 2.9.31
 
 * **Ctrl + scroll moves the whole group** (#333). Hold **Ctrl** while scrolling the wheel over a fader, a GAIN knob or a bus meter's LIM box and every strip (or every bus) goes to that level, the same as Ctrl + drag and the Ctrl + arrow keys. Before, Ctrl + wheel over these controls zoomed the page; anywhere else on the page it still zooms, and **Ctrl +**, **Ctrl −** and **Ctrl 0** still zoom everywhere.
