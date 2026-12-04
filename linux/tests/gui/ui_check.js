@@ -206,6 +206,17 @@ async function until(pred, what, ms = 4000) {
   check(low < -20, `a click on the fader while its level box has the focus keeps the click's level (${low} dB)`);
   await post({ op: "gain", ch: 3, v: -12 });
   await until((s) => s.ch[3].gain === -12, "back to -12 dB");
+  // Ctrl+wheel on a fader: every strip goes to this one's new level (buses stay)
+  const busGain = (await state()).ch[6].gain;
+  await strip(3).locator(".fader").hover();
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, -100);
+  await page.keyboard.up("Control");
+  await until((s) => [0, 1, 2, 3, 4, 5].every((c) => s.ch[c].gain === -11.5), "Ctrl+wheel up on a fader: all six strips at -11.5 dB");
+  check((await state()).ch[6].gain === busGain, "... and the buses' faders stay");
+  for (const c of [0, 1, 2, 4, 5]) await post({ op: "gain", ch: c, v: 0 });
+  await post({ op: "gain", ch: 3, v: -12 });
+  await until((s) => s.ch[3].gain === -12 && [0, 1, 2, 4, 5].every((c) => s.ch[c].gain === 0), "strip faders back");
 
   // ---- knobs ----
   const knob = strip(4).locator(".knob").first();
@@ -221,6 +232,15 @@ async function until(pred, what, ms = 4000) {
   await knob.focus();
   await page.keyboard.press("ArrowUp");
   await until((s) => s.ch[4].trim === 0.5, "arrow up on GAIN: +0.5 dB");
+  // Ctrl+wheel on GAIN: every strip's input gain goes to this one's new value
+  await knob.hover();
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, -100);
+  await page.keyboard.up("Control");
+  await until((s) => [0, 1, 2, 3, 4, 5].every((c) => s.ch[c].trim === 1), "Ctrl+wheel up on GAIN: every strip's input gain at +1 dB");
+  for (const c of [0, 1, 2, 3, 5]) await post({ op: "trim", ch: c, v: 0 });
+  await post({ op: "trim", ch: 4, v: 0.5 });
+  await until((s) => s.ch[4].trim === 0.5 && [0, 1, 2, 3, 5].every((c) => s.ch[c].trim === 0), "input gains back");
   const pan = strip(4).locator(".knob").nth(1);
   const pb = await pan.boundingBox();
   await page.mouse.move(pb.x + pb.width / 2, pb.y + pb.height / 2);
@@ -709,6 +729,17 @@ async function until(pred, what, ms = 4000) {
   await page.mouse.up();
   await page.keyboard.up("Control");
   await until((s) => [6, 7, 8, 9, 10].every((c) => s.ch[c].limit === 6), "Ctrl+click on it: every bus's limiter at +6 dB, not 0");
+  for (const c of [6, 7, 8, 9, 10]) await post({ op: "limit", ch: c, v: 12 });
+  await until((s) => [6, 7, 8, 9, 10].every((c) => s.ch[c].limit === 12), "limiters off again");
+  // Ctrl+wheel down on a bus meter: every limiter goes to this one's new level
+  await post({ op: "limit", ch: 7, v: -6 });
+  await until((s) => s.ch[7].limit === -6, "V2's limiter at -6 dB");
+  await untilPage(() => strip(7).locator(".limbox").evaluate((e) => e.getAttribute("aria-valuenow") === "-6.0"), "... and the page shows it");
+  await strip(7).locator(".meter").hover();
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, 100);
+  await page.keyboard.up("Control");
+  await until((s) => [6, 7, 8, 9, 10].every((c) => s.ch[c].limit === -6.5), "Ctrl+wheel down on a meter: every bus's limiter at -6.5 dB");
   for (const c of [6, 7, 8, 9, 10]) await post({ op: "limit", ch: c, v: 12 });
   await until((s) => [6, 7, 8, 9, 10].every((c) => s.ch[c].limit === 12), "limiters off again");
 

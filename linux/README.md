@@ -110,7 +110,7 @@ Start **BananaSplit** from the app menu, or run `bananasplit --gui`. The window 
 * **MUTE** and **SOLO** (strips only; while any strip is soloed, only soloed strips are heard), with their lamps;
 * **TO**: where the strip goes, V1 V2 V3 B1 B2. On a bus, the other buses it feeds after its fader (its own chip is left out; one that would make a loop is greyed out).
 
-Click a strip to select it (green outline); then **M** mutes it, **S** solos it, **O** switches mono, **E** opens its EQ, **D** its clean-up and dynamics (strips), **1**–**5** route it (on a bus: its sends), **[** and **]** select the previous or next strip. **Space** plays or pauses. **Ctrl +**, **Ctrl −** and **Ctrl 0** zoom.
+Click a strip to select it (green outline); then **M** mutes it, **S** solos it, **O** switches mono, **E** opens its EQ, **D** its clean-up and dynamics (strips), **1**–**5** route it (on a bus: its sends), **[** and **]** select the previous or next strip. **Space** plays or pauses. **Ctrl +**, **Ctrl −** and **Ctrl 0** zoom. Hold **Ctrl** while dragging or scrolling a fader, a GAIN knob or a LIM box to move the whole group (every strip, or every bus) to that level.
 
 **The recorder:** the **state** (ready, recording, playing, with the free disk space), the **waveform** of the selected recording (‹ › go through your takes; click into it to play from there; while recording it shows the armed channels' level), the **time code**, and **PLAY** (PAUSE while playing), **REC** and **STOP** (stops playback and recording). **PLAY BACK ON** chooses the buses recordings play on (V1 by default; it does not change what is recorded): playback joins those buses before their EQ and fader, so it is heard, recorded and sent like anything else on them. **ARMED TRACKS · RECORDED** are the channels that are recorded: MIX puts them into one stereo file, MULTI writes one file per channel. **FORMAT** is MP3 (the default), or 16-bit, 24-bit or 32-bit float WAV. **OPEN** opens the recordings folder; the bar at the bottom is the disk.
 
@@ -298,7 +298,7 @@ someone's headphones, where one loud moment is worse than a slightly squashed on
 * **Setting it:** the yellow-edged **LIM box** on a bus meter (drag it up and down, or scroll over the
   meter; the top of the meter is *off*), or `limit_db` in a `[bus.X]` section (-40 to +12 dBFS; +12 or
   `off` is off, and is not written to the file), or `op=limit` / `/buses/{bus}/limit_db` in the API.
-  Hold Ctrl while dragging to move all five limiters together. Scenes leave the limit alone.
+  Hold Ctrl while dragging or scrolling to move all five limiters together. Scenes leave the limit alone.
 * **What it does:** a peak lowers the gain at once (no attack time, no look-ahead), so the ceiling is
   never passed; it holds a peak for 5 ms and lets go over about 80 ms, so bass and steady tones are not
   chopped up wave by wave. Left and right share one gain. Lowering the limit acts at once; raising it
