@@ -1,7 +1,9 @@
 //! Windows desktop integration.
 
+use crate::gui_platform::CREATE_NO_WINDOW;
 use crate::win::ffi::{
-    GetModuleFileNameW, MessageBoxW, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, ShellExecuteW, to_wide, wide,
+    GetModuleFileNameW, MessageBoxW, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, SW_SHOWNORMAL,
+    ShellExecuteW, to_wide, wide,
 };
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -14,18 +16,13 @@ fn hkcu() -> *mut std::ffi::c_void {
 const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 const RUN_VALUE: &str = "BananaSplit";
 const REG_SZ: u32 = 1;
-const RRF_RT_REG_SZ: u32 = 0x0000_0002;
 const RRF_RT_REG_BINARY: u32 = 0x0000_0008;
 /// Where Task Manager and Settings > Startup apps keep their on/off switch
 /// for a `Run` entry: the value of the same name, whose first byte is even
 /// (02, 06) when it is on and odd (03, 07) when the user switched it off.
 const APPROVED_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run";
 const ERROR_FILE_NOT_FOUND: i32 = 2;
-/// For the console programs started here (PowerShell): no console window,
-/// also when BananaSplit runs in the background without one.
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-const SW_SHOWNORMAL: i32 = 1;
 const MB_OK: u32 = 0x00000000;
 const MB_ICONERROR: u32 = 0x00000010;
 const MB_ICONWARNING: u32 = 0x00000030;

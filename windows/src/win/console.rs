@@ -65,6 +65,7 @@ fn restore() {
         }
         print!("\x1b[0m\x1b[?25h\x1b[?1049l");
         use std::io::Write;
+        // lint-allow(drop-call-result): best effort terminal reset while the process exits
         let _ = std::io::stdout().flush();
         // SAFETY: plain console call with the mode `enter` saved from this handle.
         unsafe { SetConsoleMode(handle(STD_OUTPUT_HANDLE), s.output) };

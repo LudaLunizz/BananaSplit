@@ -32,7 +32,9 @@ pub fn port_dir() -> Option<PathBuf> {
 /// Make `dir` (and what is above it) if it is missing. (The per-user folder
 /// it is in is the user's own already.)
 pub fn create_private_dir(dir: &Path) {
-    let _ = std::fs::create_dir_all(dir);
+    if let Err(e) = std::fs::create_dir_all(dir) {
+        eprintln!("bananasplit: cannot make {}: {e}", dir.display());
+    }
 }
 
 /// Random bytes for the API token: the system's preferred random generator.
@@ -46,6 +48,7 @@ pub fn random_bytes(buf: &mut [u8]) -> Result<(), String> {
 pub fn write_private_file(path: &Path, text: &str) -> std::io::Result<()> {
     use std::io::Write;
     let tmp = path.with_extension("tmp-new");
+    // lint-allow(drop-call-result): the stale temp file usually does not exist
     let _ = std::fs::remove_file(&tmp);
     let written = std::fs::OpenOptions::new()
         .write(true)
@@ -54,6 +57,7 @@ pub fn write_private_file(path: &Path, text: &str) -> std::io::Result<()> {
         .and_then(|mut f| f.write_all(text.as_bytes()))
         .and_then(|()| std::fs::rename(&tmp, path));
     if written.is_err() {
+        // lint-allow(drop-call-result): best effort removal of the half-written temp file
         let _ = std::fs::remove_file(&tmp);
     }
     written
@@ -89,7 +93,7 @@ pub fn command(hub: &Hub, op: &str, f: &Form) -> Option<Result<String, String>> 
 
 /// `bananasplit.exe` is a console program: its window process gets no
 /// console window of its own, and does not keep the mixer's open.
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+pub(crate) const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// The window process, not started yet: this program again, without a console.
 pub fn window_command() -> Result<Command, String> {

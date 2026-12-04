@@ -177,15 +177,15 @@ fn version_info(version: &str, description: &str) -> Vec<u8> {
     .map(|(k, v)| {
         let value = utf16z(v);
         // For text, the value length counts UTF-16 units, the NUL included.
-        block(k, &value, (value.len() / 2) as u16, true, &[])
+        block(k, &value, (value.len() / 2) as u16, /* text = */ true, &[])
     })
     .collect();
-    let table = block("040904B0", &[], 0, true, &strings);
-    let string_info = block("StringFileInfo", &[], 0, true, &[table]);
+    let table = block("040904B0", &[], 0, /* text = */ true, &strings);
+    let string_info = block("StringFileInfo", &[], 0, /* text = */ true, &[table]);
     let translation = [0x09u8, 0x04, 0xB0, 0x04]; // English (US), Unicode
-    let var = block("Translation", &translation, 4, false, &[]);
-    let var_info = block("VarFileInfo", &[], 0, true, &[var]);
-    block("VS_VERSION_INFO", &fixed, fixed.len() as u16, false, &[string_info, var_info])
+    let var = block("Translation", &translation, 4, /* text = */ false, &[]);
+    let var_info = block("VarFileInfo", &[], 0, /* text = */ true, &[var]);
+    block("VS_VERSION_INFO", &fixed, fixed.len() as u16, /* text = */ false, &[string_info, var_info])
 }
 
 /// Common Controls 6 (themed dialogs), Windows 10/11 behaviour, per-monitor

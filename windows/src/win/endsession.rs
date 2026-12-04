@@ -62,7 +62,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, w: usize, l: isize) -> i
 
 /// Start listening for the end of the session (once, early in the mixer).
 pub fn watch() {
-    let _ = std::thread::Builder::new().name("bs-endsession".into()).spawn(|| {
+    let spawned = std::thread::Builder::new().name("bs-endsession".into()).spawn(|| {
         // SAFETY: plain Win32 calls; the window and its class live on this
         // thread, which runs its message loop until the process ends.
         unsafe {
@@ -112,6 +112,9 @@ pub fn watch() {
             }
         }
     });
+    if let Err(e) = spawned {
+        eprintln!("bananasplit: cannot watch for the end of the session: {e}");
+    }
 }
 
 #[cfg(test)]

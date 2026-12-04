@@ -46,7 +46,7 @@ use std::sync::atomic::Ordering::{Relaxed, SeqCst};
 use std::time::{Duration, Instant};
 use win::{SERVER_GONE, Session};
 
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+use update::VERSION;
 
 const HELP: &str = concat!(
     "BananaSplit ",
@@ -202,7 +202,7 @@ fn run_headless(ctx: &mut Ctx, cfg: &Config, notes: Vec<String>) -> Result<(), S
     let mut apps = win::apppolicy::AppRestore::new(&ctx.path);
     while !sys::QUIT.load(SeqCst) {
         if ctx.session.take_changed() {
-            let (_, errs) = ctx.session.connect(cfg, false);
+            let (_, errs) = ctx.session.connect(cfg, /* force = */ false);
             for e in errs {
                 eprintln!("bananasplit: {e}");
             }
@@ -329,7 +329,7 @@ impl Window {
             Some(p) if alive => p.send(gui::ToWindow::Show(None)),
             _ => {
                 self.proc = None;
-                self.start(cfg, false);
+                self.start(cfg, /* hidden = */ false);
             }
         }
     }
@@ -425,7 +425,7 @@ fn run_gui(ctx: &mut Ctx, cfg: &mut Config, notes: Vec<String>, opts: &GuiOpts) 
             match req {
                 Request::Quit => quit = true,
                 Request::Reconnect => {
-                    let (_, errs) = ctx.session.connect(cfg, true);
+                    let (_, errs) = ctx.session.connect(cfg, /* force = */ true);
                     status =
                         if errs.is_empty() { "all configured connections made".to_string() } else { errs.join(" | ") };
                     dev_rev += 1;
@@ -505,7 +505,7 @@ fn run_gui(ctx: &mut Ctx, cfg: &mut Config, notes: Vec<String>, opts: &GuiOpts) 
                             Ok(m) => status = m.clone(),
                             Err(e) => status = e.clone(),
                         }
-                        let (_, errs) = ctx.session.connect(cfg, true);
+                        let (_, errs) = ctx.session.connect(cfg, /* force = */ true);
                         if !errs.is_empty() {
                             status = errs.join(" | ");
                         }
@@ -544,7 +544,7 @@ fn run_gui(ctx: &mut Ctx, cfg: &mut Config, notes: Vec<String>, opts: &GuiOpts) 
         }
 
         if ctx.session.take_changed() {
-            let (_, errs) = ctx.session.connect(cfg, false);
+            let (_, errs) = ctx.session.connect(cfg, /* force = */ false);
             if !errs.is_empty() {
                 status = errs.join(" | ");
             }
@@ -784,7 +784,7 @@ fn main() -> ExitCode {
         if !gui::request_show(port, "") && !gui_platform::open_window(&gui::running_page_url(&cfg.client_name, port)) {
             return fail(
                 &format!("BananaSplit is already running at {url}, but its window could not be opened"),
-                false,
+                /* headless = */ false,
             );
         }
         return ExitCode::SUCCESS;
@@ -808,7 +808,7 @@ fn main() -> ExitCode {
             {
                 return fail(
                     &format!("BananaSplit is already running at {url}, but its window could not be opened"),
-                    false,
+                    /* headless = */ false,
                 );
             }
             return ExitCode::SUCCESS;
@@ -846,7 +846,7 @@ fn main() -> ExitCode {
     let mut ctx = Ctx { path: args.path.clone(), shared: shared.clone(), rec: recorder, vban, player, session };
     // The graph Session::open built (opening every device again would only
     // take time); its connection errors.
-    let (_, errs) = ctx.session.connect(&cfg, false);
+    let (_, errs) = ctx.session.connect(&cfg, /* force = */ false);
     notes.extend(errs);
 
     // Logoff, shutdown and `taskkill` (without /f) save and stop it.
@@ -876,7 +876,7 @@ fn main() -> ExitCode {
                     &format!(
                         "BananaSplit was updated, but could not start again: {e}\n\nStart it from the Start Menu."
                     ),
-                    false,
+                    /* headless = */ false,
                 ),
             }
         }

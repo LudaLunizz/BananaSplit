@@ -96,7 +96,12 @@ fn read_devs() -> Result<Devs, String> {
             .chain(super::asio::entries(&drivers, capture).into_iter().map(|e| e.info))
             .collect())
     };
-    Ok(Devs { caps: info(true)?, rens: info(false)?, def_cap: en.default_id(true), def_ren: en.default_id(false) })
+    Ok(Devs {
+        caps: info(true)?,
+        rens: info(false)?,
+        def_cap: en.default_id(/* capture = */ true),
+        def_ren: en.default_id(/* capture = */ false),
+    })
 }
 
 /// The plan for the devices read, or why there is none.

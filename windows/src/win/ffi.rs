@@ -124,7 +124,6 @@ pub const AudioSessionStateExpired: u32 = 2;
 pub const AUDCLNT_S_NO_SINGLE_PROCESS: HRESULT = 0x0889_000D;
 pub const RPC_E_CHANGED_MODE: HRESULT = 0x8001_0106_u32 as i32;
 
-// Waits
 pub const WAIT_OBJECT_0: u32 = 0;
 pub const WAIT_TIMEOUT: u32 = 0x102;
 
