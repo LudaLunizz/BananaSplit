@@ -190,6 +190,7 @@ pub struct AppHomes {
 }
 
 fn mtime(path: &Path) -> Option<SystemTime> {
+    // lint-allow(swallowed-error): a missing file simply has no timestamp
     std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 
@@ -227,7 +228,9 @@ impl AppHomes {
         }
         // whole or not at all (a crash in the middle of a plain write left it empty)
         let tmp = self.path.with_extension("tmp");
+        // lint-allow(flattened-error): the text is shown to the user and io errors have no deeper source
         std::fs::write(&tmp, render(&self.homes)).and_then(|()| std::fs::rename(&tmp, &self.path)).map_err(|e| {
+            // lint-allow(drop-call-result): best effort removal of the half-written temp file
             let _ = std::fs::remove_file(&tmp);
             format!("cannot save {}: {e}", self.path.display())
         })?;
@@ -304,6 +307,7 @@ mod tests {
     #[test]
     fn an_unreadable_file_is_kept_not_overwritten() {
         let d = std::env::temp_dir().join(format!("bs-wapphome-{}", std::process::id()));
+        // lint-allow(drop-call-result): scratch folder of this test may not exist yet
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         // not there: an empty list
@@ -325,6 +329,7 @@ mod tests {
         a.save().unwrap();
         assert_eq!(parse(&std::fs::read_to_string(&file).unwrap()).len(), 2);
         assert!(!file.with_extension("tmp").exists(), "no temporary file left");
+        // lint-allow(drop-call-result): best effort cleanup of the test scratch folder
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -467,6 +472,7 @@ mod tests {
     #[test]
     fn poll_moves_learns_and_saves() {
         let d = std::env::temp_dir().join(format!("bs-win-apphome-{}", std::process::id()));
+        // lint-allow(drop-call-result): scratch folder of this test may not exist yet
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         let file = d.join(FILE);
@@ -501,6 +507,7 @@ mod tests {
         // Discord sits on strip 2's cable on purpose: that is learned, not undone
         assert!(put.is_empty());
         assert_eq!(parse(&std::fs::read_to_string(&file).unwrap()), homes(&[("Discord", 1)]));
+        // lint-allow(drop-call-result): best effort cleanup of the test scratch folder
         let _ = std::fs::remove_dir_all(&d);
     }
 }

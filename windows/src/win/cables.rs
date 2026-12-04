@@ -18,7 +18,7 @@ fn infos(en: &Enumerator, capture: bool) -> Result<Vec<DevInfo>, String> {
 /// Report missing drivers (a note for the status line). True if none is
 /// installed, by the same test as the channel menus (`chanmenu::has_cables`).
 pub fn first_run(en: &Enumerator, _cfg: &mut Config, headless: bool, notes: &mut Vec<String>) -> bool {
-    let (caps, rens) = match (infos(en, true), infos(en, false)) {
+    let (caps, rens) = match (infos(en, /* capture = */ true), infos(en, /* capture = */ false)) {
         (Ok(c), Ok(r)) => (c, r),
         (Err(e), _) | (_, Err(e)) => {
             notes.push(e);
@@ -44,8 +44,13 @@ pub fn first_run(en: &Enumerator, _cfg: &mut Config, headless: bool, notes: &mut
 pub fn report() -> Result<String, String> {
     let _com = super::ffi::ComInit::mta()?;
     let en = Enumerator::new()?;
-    let (caps, rens) = (infos(&en, true)?, infos(&en, false)?);
-    Ok(report_json(&caps, &rens, en.default_id(true).as_deref(), en.default_id(false).as_deref()))
+    let (caps, rens) = (infos(&en, /* capture = */ true)?, infos(&en, /* capture = */ false)?);
+    Ok(report_json(
+        &caps,
+        &rens,
+        en.default_id(/* capture = */ true).as_deref(),
+        en.default_id(/* capture = */ false).as_deref(),
+    ))
 }
 
 fn report_json(caps: &[DevInfo], rens: &[DevInfo], def_cap: Option<&str>, def_ren: Option<&str>) -> String {

@@ -234,6 +234,7 @@ pub fn learn(drivers: &[Driver], connect: &[&str]) -> Vec<String> {
             Err(e) => Err(format!("cannot start the ASIO thread: {e}")),
             Ok(t) => match rx.recv_timeout(ANSWER_WITHIN) {
                 Ok(r) => {
+                    // lint-allow(drop-call-result): the probe already answered so a late panic changes nothing
                     let _ = t.join();
                     r
                 }
@@ -345,6 +346,7 @@ impl Host {
         let thread = std::thread::Builder::new()
             .name("vmix-asio".into())
             .spawn(move || host_thread(d, ins, outs, ready_tx, proc_rx, &halt, &stats))
+            // lint-allow(flattened-error): the error type of this module is plain text for the user
             .map_err(|e| format!("cannot start the ASIO thread: {e}"))?;
         let mut host = Host { stop, proc_tx: Some(proc_tx), thread: Some(thread) };
         match ready_rx.recv_timeout(ANSWER_WITHIN) {

@@ -176,7 +176,9 @@ impl AppRestore {
         let Some(policy) = &self.policy else { return Vec::new() };
         let Ok(_com) = ComInit::mta() else { return Vec::new() };
         let Ok(en) = wasapi::Enumerator::new() else { return Vec::new() };
-        let (Ok(caps), Ok(rens)) = (en.devices(true), en.devices(false)) else { return Vec::new() };
+        let (Ok(caps), Ok(rens)) = (en.devices(/* capture = */ true), en.devices(/* capture = */ false)) else {
+            return Vec::new();
+        };
         let me = std::process::id();
         let mut pids: Vec<u32> = Vec::new();
         for d in &rens {

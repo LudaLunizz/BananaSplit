@@ -471,8 +471,8 @@ impl Graph {
         vban_tap: Arc<VbanTap>,
         play_tap: Option<Arc<PlayTap>>,
     ) -> Result<Graph, String> {
-        let caps = en.devices(true)?;
-        let rens = en.devices(false)?;
+        let caps = en.devices(/* capture = */ true)?;
+        let rens = en.devices(/* capture = */ false)?;
         // ASIO entries come after the WASAPI devices: index `caps.len() + k`
         // is `asio_caps[k]` (the same for buses).
         let drivers = asio::drivers();
@@ -484,14 +484,14 @@ impl Graph {
             .map(String::as_str)
             .collect();
         let asio_notes = asio::learn(&drivers, &named);
-        let asio_caps = asio::entries(&drivers, true);
-        let asio_rens = asio::entries(&drivers, false);
+        let asio_caps = asio::entries(&drivers, /* capture = */ true);
+        let asio_rens = asio::entries(&drivers, /* capture = */ false);
         let cap_info: Vec<DevInfo> =
             caps.iter().map(|d| d.info.clone()).chain(asio_caps.iter().map(|e| e.info.clone())).collect();
         let ren_info: Vec<DevInfo> =
             rens.iter().map(|d| d.info.clone()).chain(asio_rens.iter().map(|e| e.info.clone())).collect();
-        let def_cap = en.default_id(true);
-        let def_ren = en.default_id(false);
+        let def_cap = en.default_id(/* capture = */ true);
+        let def_ren = en.default_id(/* capture = */ false);
         // Virtual cables switched on in the channel menus become ordinary
         // connect entries: strips capture the cable's Output, buses play to
         // its Input. The same assignment is shown in the menus.
@@ -582,7 +582,7 @@ impl Graph {
         let mut sink_streams: Vec<(usize, Stream)> = Vec::new();
         for (b, idx) in bus_devs.iter().enumerate() {
             for &i in idx.iter().filter(|&&i| i < rens.len()) {
-                match open_stream(&rens[i], false) {
+                match open_stream(&rens[i], /* capture = */ false) {
                     Ok(s) if master.is_none() && !asio_on => master = Some((b, s)),
                     Ok(s) => sink_streams.push((b, s)),
                     Err(e) => errs.push(format!("bus {}: {e}", BUS_IDS[b])),
@@ -620,7 +620,7 @@ impl Graph {
         let mut max_in_lat = asio_host.as_ref().map_or(0, |(_, o)| o.lat_in);
         for (st, idx) in strip_devs.iter().enumerate() {
             for &i in idx.iter().filter(|&&i| i < caps.len()) {
-                match open_stream(&caps[i], true) {
+                match open_stream(&caps[i], /* capture = */ true) {
                     Ok(s) => {
                         let (prod, cons) = ring(RING_FRAMES);
                         let target = master_period + s.period_frames as usize + RING_MARGIN;

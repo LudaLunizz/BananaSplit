@@ -74,6 +74,7 @@ pub fn parse_args(args: &[String]) -> Result<Opts, String> {
                 let v = it.next().ok_or("--size needs WxH")?;
                 let (w, h) = v.split_once('x').ok_or("--size needs WxH")?;
                 let (w, h) =
+                    // lint-allow(flattened-error): argument errors are plain text shown to the user
                     (w.parse::<u32>().map_err(|e| e.to_string())?, h.parse::<u32>().map_err(|e| e.to_string())?);
                 o.size = Some((w.clamp(640, 8192), h.clamp(480, 8192)));
             }
@@ -103,6 +104,7 @@ pub fn fit_size(want: Option<(u32, u32)>, screen: Option<(u32, u32)>) -> (u32, u
 fn tell(msg: &str) {
     let mut out = std::io::stdout().lock();
     let _ = writeln!(out, "{msg}");
+    // lint-allow(drop-call-result): nobody may be reading the mixer pipe any more
     let _ = out.flush();
 }
 
@@ -181,6 +183,7 @@ impl Host for WinHost {
             let tx = self.tx.clone();
             let spawned = std::thread::Builder::new().name("bs-window-input".into()).spawn(move || {
                 for line in std::io::stdin().lock().lines() {
+                    // lint-allow(swallowed-error): a broken stdin means the mixer is gone and the window quits below
                     let Ok(line) = line else { break };
                     if tx.send(FromMixer::Line(line.trim().to_string())).is_err() {
                         return;
