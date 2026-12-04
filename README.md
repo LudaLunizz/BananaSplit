@@ -9,6 +9,7 @@
 [![CI](https://github.com/LudaLunizz/BananaSplit/actions/workflows/ci.yml/badge.svg)](https://github.com/LudaLunizz/BananaSplit/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/LudaLunizz/BananaSplit)](https://github.com/LudaLunizz/BananaSplit/releases)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
+[![As seen on Open Source Alternatives](https://www.opensourcealternatives.to/badge-osa.svg)](https://www.opensourcealternatives.to)
 
 <img src="docs/screenshots/dark.png" alt="BananaSplit mixer window" width="900">
 
