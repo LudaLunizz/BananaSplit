@@ -325,15 +325,17 @@ impl DriftReader {
 /// the lower of the two rates (flat to 21 kHz at 48 kHz), tabulated at 512
 /// points per zero crossing and interpolated linearly. The kernel of
 /// `vban::resample`, which converts network streams the same way.
-const ZEROS: usize = 48;
-const RES: usize = 512;
-const BETA: f64 = 8.96;
-const BW: f64 = 0.4725;
+pub(crate) const ZEROS: usize = 48;
+pub(crate) const RES: usize = 512;
+pub(crate) const BETA: f64 = 8.96;
+pub(crate) const BW: f64 = 0.4725;
 /// The largest ratio between the two rates a [`RateReader`] converts:
 /// 384 kHz to 48 kHz, 48 kHz to 6 kHz.
 pub const MAX_RATIO: f64 = 8.0;
 
-fn bessel_i0(x: f64) -> f64 {
+/// The zeroth-order modified Bessel function of the first kind, summed as a
+/// series; the Kaiser window of both resampler kernels needs it.
+pub(crate) fn bessel_i0(x: f64) -> f64 {
     let (mut sum, mut term) = (1.0f64, 1.0f64);
     let q = x * x / 4.0;
     for k in 1..200 {

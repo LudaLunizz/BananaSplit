@@ -30,8 +30,7 @@ pub const NUM_IN: usize = 8;
 pub const NUM_OUT: usize = 8;
 /// "No strip" / "no source".
 pub const NONE: u8 = u8::MAX;
-/// Ring size in samples (stereo frames x 2): 1.36 s at 48 kHz.
-pub const RING_SAMPLES: usize = 1 << 17;
+pub use crate::player::RING_SAMPLES;
 
 /// The engine's side of one incoming stream: its ring and the flags it
 /// shares with the receiver thread.

@@ -16,25 +16,10 @@
 //!
 //! This runs on the network thread, never in the audio callback.
 
-const ZEROS: usize = 48;
-const RES: usize = 512;
-const BETA: f64 = 8.96;
-const BW: f64 = 0.4725;
+use crate::ring::{BETA, BW, RES, ZEROS, bessel_i0};
+
 /// Highest input/output rate ratio supported (192 kHz into 48 kHz).
 pub const MAX_DOWN: f64 = 4.0;
-
-fn bessel_i0(x: f64) -> f64 {
-    let (mut sum, mut term) = (1.0f64, 1.0f64);
-    let q = x * x / 4.0;
-    for k in 1..200 {
-        term *= q / (k * k) as f64;
-        sum += term;
-        if term < sum * 1e-17 {
-            break;
-        }
-    }
-    sum
-}
 
 /// A stereo resampler from one fixed pair of rates, with a ratio that can be
 /// nudged per call (see [`Resampler::process`]).

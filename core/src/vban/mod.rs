@@ -628,6 +628,7 @@ const REBIND_EVERY: Duration = Duration::from_secs(2);
 const SEEN_FOR: Duration = Duration::from_secs(5);
 
 fn bind(port: u16) -> Result<UdpSocket, String> {
+    // lint-allow(flattened-error): the error type is String, shown as the stream's status; an io::Error has no source
     let s = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, port)).map_err(|e| {
         if e.kind() == std::io::ErrorKind::AddrInUse {
             format!("UDP port {port} is in use by another program; incoming VBAN streams are off")
@@ -636,6 +637,7 @@ fn bind(port: u16) -> Result<UdpSocket, String> {
         }
     })?;
     let _ = s.set_broadcast(true);
+    // lint-allow(flattened-error): the error type is String, shown as the stream's status; an io::Error has no source
     s.set_read_timeout(Some(Duration::from_millis(20))).map_err(|e| e.to_string())?;
     Ok(s)
 }
