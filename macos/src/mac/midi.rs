@@ -278,20 +278,20 @@ impl Io for CoreMidi {
         if self.client().is_err() {
             return Vec::new();
         }
-        endpoints(true).into_iter().map(|(n, _)| n).collect()
+        endpoints(/* input = */ true).into_iter().map(|(n, _)| n).collect()
     }
 
     fn outputs(&mut self) -> Vec<String> {
         if self.client().is_err() {
             return Vec::new();
         }
-        endpoints(false).into_iter().map(|(n, _)| n).collect()
+        endpoints(/* input = */ false).into_iter().map(|(n, _)| n).collect()
     }
 
     fn open_input(&mut self, name: &str, inbox: Arc<Inbox>) -> Result<(), String> {
         self.close_input();
         let port = self.client()?.input;
-        let src = find(true, name)?;
+        let src = find(/* input = */ true, name)?;
         let conn = Box::into_raw(Box::new(Conn { inbox, parser: UnsafeCell::new(Parser::default()) }));
         // SAFETY: our input port, a source CoreMIDI listed, and a refCon that
         // stays alive until the client is disposed.
@@ -329,7 +329,7 @@ impl Io for CoreMidi {
     fn open_output(&mut self, name: &str) -> Result<(), String> {
         self.close_output();
         self.client()?;
-        self.dest = Some(find(false, name)?);
+        self.dest = Some(find(/* input = */ false, name)?);
         Ok(())
     }
 

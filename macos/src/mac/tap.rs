@@ -116,12 +116,13 @@ impl TapRoute {
         let tap = Tap(ffi::create_process_tap(processes)?);
         let tap_uid = ffi::tap_uid(tap.0).ok_or("cannot read the tap's UID")?;
         let tap_channels = ffi::tap_channels(tap.0).unwrap_or(2);
-        let out = ffi::default_device(false).ok_or("there is no default output device to clock the tap")?;
+        let out =
+            ffi::default_device(/* input = */ false).ok_or("there is no default output device to clock the tap")?;
         let out_uid = ffi::uid(out).ok_or("cannot read the default output device's UID")?;
         let uid = format!("io.github.ludalunizz.bananasplit.tap.{}.{}", std::process::id(), tap.0);
         let name = "BananaSplit app tap";
         let aggregate = Aggregate(ffi::create_private_aggregate(&uid, name, &out_uid, &tap_uid)?);
-        let inputs = ffi::channel_count(aggregate.0, true);
+        let inputs = ffi::channel_count(aggregate.0, /* input = */ true);
         let offset = pure::tap_channel_offset(inputs, tap_channels)
             .ok_or_else(|| format!("the aggregate device has {inputs} inputs, fewer than the tap's {tap_channels}"))?;
         let pair = pure::tap_pair(offset, tap_channels);
@@ -131,13 +132,13 @@ impl TapRoute {
             info: DevInfo { name: name.into(), id: uid, virt: true },
             id: aggregate.0,
             inputs,
-            outputs: ffi::channel_count(aggregate.0, false),
+            outputs: ffi::channel_count(aggregate.0, /* input = */ false),
             rate,
         };
         // a second of audio: the reader takes it every few milliseconds
         let (prod, cons) = ring(rate.round() as usize);
         let stats = Arc::new(Stats::default());
-        let proc = launch(&dev, TapCapture { prod, pair }, pair, true, &stats, shared)
+        let proc = launch(&dev, TapCapture { prod, pair }, pair, /* input = */ true, &stats, shared)
             .map_err(|(e, _)| format!("cannot start reading the tap: {e}"))?;
         Ok(TapRoute { _proc: proc, _aggregate: aggregate, _tap: tap, cons })
     }

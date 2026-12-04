@@ -41,7 +41,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering::{Relaxed, SeqCst};
 use std::time::{Duration, Instant};
 
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+use update::VERSION;
 
 const HELP: &str = concat!(
     "BananaSplit ",
@@ -186,7 +186,7 @@ fn run_headless(ctx: &mut Ctx, cfg: &Config, notes: Vec<String>) -> Result<(), S
     let mut last = Instant::now();
     while !sys::QUIT.load(SeqCst) {
         if ctx.session.take_changed() {
-            let (_, errs) = ctx.session.connect(cfg, false);
+            let (_, errs) = ctx.session.connect(cfg, /* force = */ false);
             for e in errs {
                 eprintln!("bananasplit: {e}");
             }
@@ -260,11 +260,13 @@ impl Window<'_> {
     /// Bring it up (BananaSplit was started again, or the menu asked).
     fn show(&mut self, cfg: &Config) {
         if self.failed {
-            let _ = desktop::open_page(&self.url);
+            if let Err(e) = desktop::open_page(&self.url) {
+                eprintln!("bananasplit: cannot open the mixer page: {e}");
+            }
         } else if self.started {
             self.ui.send(ToUi::Window(gui::ToWindow::Show(None)));
         } else {
-            self.start(cfg, false);
+            self.start(cfg, /* hidden = */ false);
         }
     }
 }
@@ -336,7 +338,7 @@ fn run_gui(ctx: &mut Ctx, cfg: &mut Config, notes: Vec<String>, opts: &GuiOpts, 
             match req {
                 Request::Quit => quit = true,
                 Request::Reconnect => {
-                    let (_, errs) = ctx.session.connect(cfg, true);
+                    let (_, errs) = ctx.session.connect(cfg, /* force = */ true);
                     status =
                         if errs.is_empty() { "all configured connections made".to_string() } else { errs.join(" | ") };
                     dev_rev += 1;
@@ -416,7 +418,7 @@ fn run_gui(ctx: &mut Ctx, cfg: &mut Config, notes: Vec<String>, opts: &GuiOpts, 
                             Ok(m) => status = m.clone(),
                             Err(e) => status = e.clone(),
                         }
-                        let (_, errs) = ctx.session.connect(cfg, true);
+                        let (_, errs) = ctx.session.connect(cfg, /* force = */ true);
                         if !errs.is_empty() {
                             status = errs.join(" | ");
                         }
@@ -460,7 +462,7 @@ fn run_gui(ctx: &mut Ctx, cfg: &mut Config, notes: Vec<String>, opts: &GuiOpts, 
         }
 
         if ctx.session.take_changed() {
-            let (_, errs) = ctx.session.connect(cfg, false);
+            let (_, errs) = ctx.session.connect(cfg, /* force = */ false);
             if !errs.is_empty() {
                 status = errs.join(" | ");
             }
@@ -604,7 +606,10 @@ fn show_running(client: &str, port: u16, no_open: bool) -> ExitCode {
         return ExitCode::SUCCESS;
     }
     if !gui::request_show(port, "") && desktop::open_page(&gui::running_page_url(client, port)).is_err() {
-        return fail(&format!("BananaSplit is already running at {url}, but its window could not be opened"), false);
+        return fail(
+            &format!("BananaSplit is already running at {url}, but its window could not be opened"),
+            /* headless = */ false,
+        );
     }
     ExitCode::SUCCESS
 }
@@ -619,13 +624,16 @@ fn mixer_thread(mut ctx: Ctx, mut cfg: Config, notes: Vec<String>, opts: GuiOpts
         Ok(()) if update::RESTART.load(SeqCst) => match update::spawn_restarted(&[]) {
             Ok(()) => 0,
             Err(e) => {
-                let _ = fail(&format!("BananaSplit was updated, but could not start again: {e}"), false);
+                let _ = fail(
+                    &format!("BananaSplit was updated, but could not start again: {e}"),
+                    /* headless = */ false,
+                );
                 1
             }
         },
         Ok(()) => 0,
         Err(e) => {
-            let _ = fail(&e, false);
+            let _ = fail(&e, /* headless = */ false);
             1
         }
     }
@@ -793,7 +801,7 @@ fn main() -> ExitCode {
     let mut ctx = Ctx { path: args.path.clone(), shared: shared.clone(), rec: recorder, vban, player, session };
     // The graph Session::open built (opening every device again would only
     // take time); its connection errors.
-    let (_, errs) = ctx.session.connect(&cfg, false);
+    let (_, errs) = ctx.session.connect(&cfg, /* force = */ false);
     notes.extend(errs);
 
     if args.headless {
@@ -802,7 +810,7 @@ fn main() -> ExitCode {
         drop(ctx);
         return match result {
             Ok(()) => ExitCode::SUCCESS,
-            Err(e) => fail(&e, true),
+            Err(e) => fail(&e, /* headless = */ true),
         };
     }
 
@@ -825,7 +833,7 @@ fn main() -> ExitCode {
         ui.send(ToUi::Exit(code));
     });
     if let Err(e) = spawned {
-        return fail(&format!("cannot start the mixer: {e}"), false);
+        return fail(&format!("cannot start the mixer: {e}"), /* headless = */ false);
     }
     app::run(event_loop, tx, done)
 }

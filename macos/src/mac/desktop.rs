@@ -14,6 +14,7 @@ fn home() -> Option<PathBuf> {
 /// The program file that runs (inside BananaSplit.app when it runs from
 /// the app).
 pub fn program_path() -> Option<PathBuf> {
+    // lint-allow(swallowed-error): a path that cannot be resolved is used as it is
     std::env::current_exe().ok().map(|p| std::fs::canonicalize(&p).unwrap_or(p))
 }
 
@@ -35,6 +36,7 @@ fn run_detached(program: &str, args: &[&str]) -> Result<(), String> {
         .stderr(Stdio::null())
         .process_group(0) // not stopped by a terminal's Ctrl-C
         .spawn()
+        // lint-allow(flattened-error): the text is shown to the user and String is this function's error type
         .map_err(|e| format!("cannot run {program}: {e}"))?;
     std::thread::spawn(move || {
         let mut c = child;
@@ -45,6 +47,7 @@ fn run_detached(program: &str, args: &[&str]) -> Result<(), String> {
 
 /// Show a folder in Finder (made first if it isn't there yet).
 pub fn open_folder(path: &Path) -> Result<(), String> {
+    // lint-allow(flattened-error): the text is shown to the user and names the folder
     std::fs::create_dir_all(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let p = path.to_str().ok_or("the folder's name is not valid UTF-8")?;
     run_detached("/usr/bin/open", &[p])
@@ -131,6 +134,7 @@ pub fn set_autostart(enable: bool) -> Result<String, String> {
             return Err("BananaSplit runs from a temporary copy macOS made of it, because it was opened where it was downloaded: drag BananaSplit into Applications in Finder, open it from there, then switch this on again".into());
         }
         if let Some(d) = f.parent() {
+            // lint-allow(flattened-error): the text is shown to the user and names the folder
             std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
         }
         bananasplit::config::write_replacing(&f, &agent_plist(&exe))?;
@@ -152,10 +156,19 @@ pub fn set_autostart(enable: bool) -> Result<String, String> {
 /// here.
 pub fn autostart_enabled() -> bool {
     let (Some(f), Some(exe)) = (agent_file(), program_path()) else { return false };
-    std::fs::read_to_string(f)
-        .ok()
-        .and_then(|t| agent_program(&t))
-        .is_some_and(|p| std::fs::canonicalize(&p).unwrap_or_else(|_| PathBuf::from(&p)) == exe)
+    let text = match std::fs::read_to_string(&f) {
+        Ok(t) => t,
+        Err(e) => {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                eprintln!("bananasplit: cannot read {}: {e}", f.display());
+            }
+            return false;
+        }
+    };
+    agent_program(&text).is_some_and(|p| {
+        // lint-allow(result-to-default): a program path that cannot be resolved is compared as it is
+        std::fs::canonicalize(&p).unwrap_or_else(|_| PathBuf::from(&p)) == exe
+    })
 }
 
 /// On macOS the app is put into Applications by dragging it there: there
@@ -210,7 +223,7 @@ fn dialog(text: &str, critical: bool) {
 /// Show an error to someone who started BananaSplit from Finder (no
 /// terminal to print to): a dialog.
 pub fn error_dialog(text: &str) {
-    dialog(text, true);
+    dialog(text, /* critical = */ true);
 }
 
 /// The app window could not open. The mixer runs anyway, so its page opens
@@ -218,9 +231,11 @@ pub fn error_dialog(text: &str) {
 pub fn no_window(why: &str, mixer_url: &str) {
     dialog(
         &format!("BananaSplit's window could not open:\n{why}\n\nThe mixer is running, and opens in your web browser."),
-        false,
+        /* critical = */ false,
     );
-    let _ = open_page(mixer_url);
+    if let Err(e) = open_page(mixer_url) {
+        eprintln!("bananasplit: cannot open the mixer page: {e}");
+    }
 }
 
 #[cfg(test)]

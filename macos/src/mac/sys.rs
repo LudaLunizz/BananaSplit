@@ -137,9 +137,13 @@ pub fn cloexec_all() {
     const F_SETFD: c_int = 2;
     const FD_CLOEXEC: c_int = 1;
     // macOS lists a process's own descriptors in /dev/fd
-    let fds: Vec<c_int> = std::fs::read_dir("/dev/fd")
-        .map(|d| d.filter_map(|e| e.ok()?.file_name().to_str()?.parse().ok()).collect())
-        .unwrap_or_default();
+    let fds: Vec<c_int> = match std::fs::read_dir("/dev/fd") {
+        Ok(d) => d.filter_map(|e| e.ok()?.file_name().to_str()?.parse().ok()).collect(),
+        Err(e) => {
+            eprintln!("bananasplit: cannot list /dev/fd: {e}");
+            Vec::new()
+        }
+    };
     for fd in fds.into_iter().filter(|&fd| fd > 2) {
         // SAFETY: F_GETFD/F_SETFD only change this process's descriptor
         // flags; a descriptor that is already gone just returns -1.
@@ -440,6 +444,7 @@ mod tests {
         assert!(instance_lock(&p).unwrap().is_none(), "held by the first");
         drop(first);
         assert!(instance_lock(&p).unwrap().is_some(), "let go");
+        // lint-allow(drop-call-result): test cleanup of a scratch file
         let _ = std::fs::remove_file(&p);
     }
 
