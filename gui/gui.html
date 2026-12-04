@@ -1900,7 +1900,8 @@ function makeKnob({ cls, label, min, max, def, step, fine, fmt, onChange }) {
   k.addEventListener("pointerup", end);
   k.addEventListener("pointercancel", end);
   k.addEventListener("dblclick", (e) => set(def, true, e.ctrlKey || e.metaKey));
-  k.addEventListener("wheel", (e) => { if (e.ctrlKey || e.metaKey) return; e.preventDefault(); set(st.v + (e.deltaY < 0 ? 1 : -1) * (e.shiftKey ? fine : step), false); }, { passive: false });
+  // Ctrl: the knob's whole group goes to this one's new value (as Ctrl+drag)
+  k.addEventListener("wheel", (e) => { e.preventDefault(); set(st.v + (e.deltaY < 0 ? 1 : -1) * (e.shiftKey ? fine : step), false, e.ctrlKey || e.metaKey); }, { passive: false });
   k.addEventListener("keydown", (e) => {
     const all = e.ctrlKey || e.metaKey;
     if (all && ["0", "-", "=", "+"].includes(e.key)) return; // (the page's zoom)
@@ -2189,7 +2190,8 @@ function wireFader(u) {
   f.addEventListener("pointerup", end);
   f.addEventListener("pointercancel", end);
   f.addEventListener("dblclick", (e) => setGain(u, 0, e.ctrlKey || e.metaKey));
-  f.addEventListener("wheel", (e) => { if (e.ctrlKey || e.metaKey) return; e.preventDefault(); setGain(u, u.gain + (e.deltaY < 0 ? 1 : -1) * (e.shiftKey ? 0.1 : 0.5)); }, { passive: false });
+  // Ctrl: every strip (or every bus) goes to this fader's new level (as Ctrl+drag)
+  f.addEventListener("wheel", (e) => { e.preventDefault(); setGain(u, u.gain + (e.deltaY < 0 ? 1 : -1) * (e.shiftKey ? 0.1 : 0.5), e.ctrlKey || e.metaKey); }, { passive: false });
   f.addEventListener("keydown", (e) => {
     const all = e.ctrlKey || e.metaKey;
     if (all && ["0", "-", "=", "+"].includes(e.key)) return; // (the page's zoom)
@@ -2258,7 +2260,7 @@ function showLimit(u, db) {
   u.limBox.setAttribute("aria-valuetext", off ? "off" : fmtDb(db) + " dB");
   u.limBox.title = off
     ? `Limiter of ${id}: off. Drag it down the meter to set a level ${id} never goes over.`
-    : `Limiter of ${id}: ${fmtDb(db)} dB. Nothing leaves ${id} louder than this, whatever the fader says. Drag on the meter or scroll; double-click, Home or Delete: off. Hold Ctrl while dragging: every bus's limiter follows.`;
+    : `Limiter of ${id}: ${fmtDb(db)} dB. Nothing leaves ${id} louder than this, whatever the fader says. Drag on the meter or scroll; double-click, Home or Delete: off. Hold Ctrl while dragging or scrolling: every bus's limiter follows.`;
 }
 // `all`: every bus's limiter goes to this level (Ctrl held), not just this one;
 // `keep`: the level as it is (a limit above 0 dB from the config, a scene, MIDI
@@ -2315,11 +2317,11 @@ function wireLimiter(u) {
   b.addEventListener("pointercancel", end);
   b.addEventListener("dblclick", (e) => { e.stopPropagation(); setLimit(u, LIM_OFF, e.ctrlKey || e.metaKey); });
   m.addEventListener("wheel", (e) => {
-    if (e.ctrlKey || e.metaKey) return; // (the page's zoom)
     e.preventDefault();
+    const all = e.ctrlKey || e.metaKey; // Ctrl: every limiter to this one's new level
     const step = (e.deltaY < 0 ? 1 : -1) * (e.shiftKey ? 0.1 : 0.5);
-    if (u.limit >= LIM_OFF && step > 0) return;
-    setLimit(u, limStep(u.limit, step));
+    if (u.limit >= LIM_OFF && step > 0) { if (all) setLimit(u, LIM_OFF, true); return; }
+    setLimit(u, limStep(u.limit, step), all);
   }, { passive: false });
   b.addEventListener("keydown", (e) => {
     const all = e.ctrlKey || e.metaKey; // Ctrl: every limiter to this one's new level
