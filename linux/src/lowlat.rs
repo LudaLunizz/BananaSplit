@@ -266,16 +266,15 @@ mod tests {
 
     #[test]
     fn a_file_that_is_not_text_is_never_overwritten() {
-        let dir = std::env::temp_dir().join(format!("bs-lowlat-bin-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir); // lint-allow(drop-call-result): best effort cleanup of scratch test files
-        let [(path, _), _] = targets(&dir);
+        let scratch = bananasplit_core::scratch::Scratch::new("lowlat-bin");
+        let dir = scratch.path();
+        let [(path, _), _] = targets(dir);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, b"# caf\xe9 \xff\xfe").unwrap();
-        assert_eq!(state(&dir), State::Changed);
-        let out = install(&dir).unwrap();
+        assert_eq!(state(dir), State::Changed);
+        let out = install(dir).unwrap();
         assert!(out.iter().any(|l| l.starts_with("left alone")), "{out:?}");
         assert_eq!(std::fs::read(&path).unwrap(), b"# caf\xe9 \xff\xfe");
-        let _ = std::fs::remove_dir_all(&dir); // lint-allow(drop-call-result): best effort cleanup of scratch test files
     }
 
     fn facts(period: u32, lat_in: u32, lat_out: u32, state: State) -> Facts {
@@ -331,28 +330,28 @@ mod tests {
 
     #[test]
     fn install_and_remove() {
-        let dir = std::env::temp_dir().join(format!("bananasplit-lowlat-{}", std::process::id()));
-        assert_eq!(state(&dir), State::Missing);
-        let l = install(&dir).unwrap();
+        let scratch = bananasplit_core::scratch::Scratch::new("lowlat");
+        let dir = scratch.path();
+        assert_eq!(state(dir), State::Missing);
+        let l = install(dir).unwrap();
         assert!(l.iter().all(|s| s.starts_with("installed")), "{l:?}");
-        assert_eq!(state(&dir), State::Installed);
+        assert_eq!(state(dir), State::Installed);
         assert_eq!(std::fs::read_to_string(dir.join("pipewire.conf.d").join(FILE)).unwrap(), PW_CONF);
-        assert!(install(&dir).unwrap().iter().all(|s| s.starts_with("already")));
+        assert!(install(dir).unwrap().iter().all(|s| s.starts_with("already")));
         // a file the user changed is never touched
         let pulse = dir.join("pipewire-pulse.conf.d").join(FILE);
         std::fs::write(&pulse, "# mine\n").unwrap();
-        let l = remove(&dir).unwrap();
+        let l = remove(dir).unwrap();
         assert!(l[0].starts_with("removed") && l[1].starts_with("left alone"), "{l:?}");
         assert_eq!(std::fs::read_to_string(&pulse).unwrap(), "# mine\n");
-        assert_eq!(state(&dir), State::Missing);
-        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(state(dir), State::Missing);
         assert!(PW_CONF.contains("max-quantum   = 128"));
     }
 
     #[test]
     fn vmix_files_are_recognised_replaced_and_removed() {
-        let dir = std::env::temp_dir().join(format!("bananasplit-lowlat-legacy-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir); // lint-allow(drop-call-result): best effort cleanup of scratch test files
+        let scratch = bananasplit_core::scratch::Scratch::new("lowlat-legacy");
+        let dir = scratch.path();
         let put = |sub: &str, text: &str| {
             std::fs::create_dir_all(dir.join(sub)).unwrap();
             std::fs::write(dir.join(sub).join(LEGACY_FILE), text).unwrap();
@@ -362,41 +361,39 @@ mod tests {
         put("pipewire.conf.d", LEGACY_PW_CONF);
         put("pipewire-pulse.conf.d", LEGACY_PULSE_CONF);
         // vmix --low-latency was run: no advice to run it again
-        assert_eq!(state(&dir), State::Installed);
+        assert_eq!(state(dir), State::Installed);
         // --low-latency off removes vmix's files
-        let l = remove(&dir).unwrap();
+        let l = remove(dir).unwrap();
         assert_eq!(l.iter().filter(|s| s.contains("(installed by vmix)")).count(), 2, "{l:?}");
         assert!(!old_pw.exists() && !old_pulse.exists());
-        assert_eq!(state(&dir), State::Missing);
+        assert_eq!(state(dir), State::Missing);
         // --low-latency replaces them by ours
         put("pipewire.conf.d", LEGACY_PW_CONF);
         put("pipewire-pulse.conf.d", LEGACY_PULSE_CONF);
-        let l = install(&dir).unwrap();
+        let l = install(dir).unwrap();
         assert_eq!(l.iter().filter(|s| s.starts_with("installed")).count(), 2, "{l:?}");
         assert!(!old_pw.exists() && !old_pulse.exists(), "{l:?}");
-        assert_eq!(state(&dir), State::Installed);
+        assert_eq!(state(dir), State::Installed);
         // a vmix file someone edited is never touched
         put("pipewire.conf.d", "# mine\n");
-        remove(&dir).unwrap();
+        remove(dir).unwrap();
         assert_eq!(std::fs::read_to_string(&old_pw).unwrap(), "# mine\n");
         // the old files hold the same settings as ours
         for key in ["clock.rate", "min-quantum", "max-quantum", "default.clock.quantum"] {
             let line = |c: &str| c.lines().find(|l| l.contains(key)).map(str::trim).map(String::from);
             assert_eq!(line(LEGACY_PW_CONF), line(PW_CONF), "{key}");
         }
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn a_failed_write_leaves_no_file_pipewire_would_load() {
-        let dir = std::env::temp_dir().join(format!("bs-lowlat-fail-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir); // lint-allow(drop-call-result): best effort cleanup of scratch test files
-        let [(path, _), _] = targets(&dir);
+        let scratch = bananasplit_core::scratch::Scratch::new("lowlat-fail");
+        let dir = scratch.path();
+        let [(path, _), _] = targets(dir);
         // the temporary file's place is taken, so writing it fails
         std::fs::create_dir_all(path.with_extension("bananasplit-tmp")).unwrap();
-        assert!(install(&dir).is_err());
+        assert!(install(dir).is_err());
         assert!(!path.exists(), "nothing half-written in pipewire.conf.d");
-        assert_eq!(state(&dir), State::Missing);
-        let _ = std::fs::remove_dir_all(&dir); // lint-allow(drop-call-result): best effort cleanup of scratch test files
+        assert_eq!(state(dir), State::Missing);
     }
 }

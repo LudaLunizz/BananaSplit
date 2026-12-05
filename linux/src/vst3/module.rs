@@ -276,7 +276,8 @@ mod tests {
 
     #[test]
     fn library_of_a_bundle() {
-        let dir = std::env::temp_dir().join(format!("bs-vst3-lib-{}", std::process::id()));
+        let scratch = bananasplit_core::scratch::Scratch::new("vst3-lib");
+        let dir = scratch.path();
         let b = dir.join("Thing.vst3");
         let arch = b.join("Contents").join(ARCH);
         std::fs::create_dir_all(&arch).unwrap();
@@ -288,6 +289,5 @@ mod tests {
         let single = dir.join("Single.vst3");
         std::fs::write(&single, b"").unwrap();
         assert_eq!(library_of(&single).unwrap(), single);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

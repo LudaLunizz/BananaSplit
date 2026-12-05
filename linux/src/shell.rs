@@ -1691,15 +1691,15 @@ mod tests {
 
     #[test]
     fn a_card_drives_a_screen_when_a_connector_says_connected() {
-        let node = std::env::temp_dir().join(format!("bs-drm-{}", std::process::id()));
+        let scratch = bananasplit_core::scratch::Scratch::new("drm");
+        let node = scratch.path();
         let out = node.join("device/drm/card0/card0-HDMI-A-2");
         std::fs::create_dir_all(&out).unwrap();
         std::fs::create_dir_all(node.join("device/drm/renderD129")).unwrap();
         std::fs::write(out.join("status"), "disconnected\n").unwrap();
-        assert!(!drives_screen(&node), "render offload GPU");
+        assert!(!drives_screen(node), "render offload GPU");
         std::fs::write(out.join("status"), "connected\n").unwrap();
-        assert!(drives_screen(&node));
-        std::fs::remove_dir_all(&node).unwrap();
+        assert!(drives_screen(node));
     }
 
     /// A web page that crashes at every start is reloaded a few times, then

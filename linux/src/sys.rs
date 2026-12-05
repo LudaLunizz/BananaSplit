@@ -324,6 +324,7 @@ pub struct LocalIp {
     pub iface: String,
     pub ip: std::net::Ipv4Addr,
     /// Its network's broadcast address, if it has one.
+    // lint-allow(write-only-field): read by the shared gui/mod.rs (vban_json), outside this crate
     pub broadcast: Option<std::net::Ipv4Addr>,
 }
 
@@ -576,7 +577,8 @@ mod tests {
 
     #[test]
     fn disk_space_of_a_folder_that_does_not_exist_yet() {
-        let (total, free) = disk_space(&std::env::temp_dir().join("bs-no-such-dir/a/b")).unwrap();
+        let scratch = bananasplit_core::scratch::Scratch::new("no-such-dir");
+        let (total, free) = disk_space(&scratch.join("a/b")).unwrap();
         assert!(total > 0 && free <= total, "{total} {free}");
     }
 

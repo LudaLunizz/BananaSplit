@@ -424,9 +424,8 @@ mod tests {
     /// A save that cannot be done leaves the file as it was (it was emptied).
     #[test]
     fn a_failed_save_keeps_the_old_file() {
-        let d = std::env::temp_dir().join(format!("bs-apphome-atomic-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d); // lint-allow(drop-call-result): best effort cleanup of scratch test files
-        std::fs::create_dir_all(&d).unwrap();
+        let scratch = bananasplit_core::scratch::Scratch::new("apphome-atomic");
+        let d = scratch.path();
         let file = d.join(FILE);
         std::fs::write(&file, "2 Discord\n5 strawberry\n").unwrap();
         let mut a = AppHomes::load(&d.join("bananasplit.ini"));
@@ -434,14 +433,12 @@ mod tests {
         std::fs::create_dir_all(file.with_extension("bananasplit-tmp")).unwrap();
         assert!(a.set("vlc", Some(3)).is_err());
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "2 Discord\n5 strawberry\n", "untouched");
-        let _ = std::fs::remove_dir_all(&d); // lint-allow(drop-call-result): best effort cleanup of scratch test files
     }
 
     #[test]
     fn the_menu_notes_and_forgets_apps_and_hand_edits_apply() {
-        let d = std::env::temp_dir().join(format!("bs-apphome-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d); // lint-allow(drop-call-result): best effort cleanup of scratch test files
-        std::fs::create_dir_all(&d).unwrap();
+        let scratch = bananasplit_core::scratch::Scratch::new("apphome");
+        let d = scratch.path();
         let file = d.join(FILE);
         std::fs::write(&file, "2 Discord\n").unwrap();
         let mut a = AppHomes::load(&d.join("bananasplit.ini"));
@@ -462,7 +459,6 @@ mod tests {
         a.reload();
         assert_eq!(a.homes, homes(&[("Discord", 1), ("strawberry", 4)]));
         assert!(a.done.is_empty(), "the new list applies to the streams playing now");
-        let _ = std::fs::remove_dir_all(&d); // lint-allow(drop-call-result): best effort cleanup of scratch test files
     }
 
     #[test]
@@ -491,9 +487,8 @@ mod tests {
 
     #[test]
     fn a_file_that_is_not_text_is_never_saved_over() {
-        let d = std::env::temp_dir().join(format!("bs-apphome-bad-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d); // lint-allow(drop-call-result): best effort cleanup of scratch test files
-        std::fs::create_dir_all(&d).unwrap();
+        let scratch = bananasplit_core::scratch::Scratch::new("apphome-bad");
+        let d = scratch.path();
         let file = d.join(FILE);
         let mine: &[u8] = b"1 Discord\n2 caf\xe9\n3 obs\n";
         std::fs::write(&file, mine).unwrap();
@@ -506,6 +501,5 @@ mod tests {
         std::fs::File::options().write(true).open(&file).unwrap().set_modified(later).unwrap();
         a.set("Strawberry", Some(4)).unwrap();
         assert_eq!(parse(&std::fs::read_to_string(&file).unwrap()), homes(&[("Discord", 0), ("Strawberry", 4)]));
-        let _ = std::fs::remove_dir_all(&d); // lint-allow(drop-call-result): best effort cleanup of scratch test files
     }
 }

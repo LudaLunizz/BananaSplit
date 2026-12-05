@@ -1307,7 +1307,7 @@ mod tests {
         let yeti_in = &d.list[2];
         assert_eq!(client_score(yeti_in, "Yeti Stereo Microphone Analog Stereo"), 3);
         assert_eq!(client_score(yeti_in, "Yeti Stereo Microphone Analog Stereo-63"), 2);
-        assert_eq!(client_score(yeti_in, "Yeti Stereo Microphone"), 3); // nick (jack.short-name)
+        assert_eq!(client_score(yeti_in, "Yeti Stereo Microphone"), 3); // matches the nick, which is the jack.short-name property
         assert_eq!(client_score(yeti_in, "Yeti Stereo Microphone Analog Stereo-6x"), 0);
         assert_eq!(client_score(yeti_in, "Yeti"), 0);
         assert_eq!(client_score(&d.list[1], "Yeti Stereo Microphone Analog Stereo"), 0);

@@ -161,9 +161,9 @@ fn real_plugin_on_a_running_engine() {
             drop(eng); // what is still on the strip goes with the engine
         })
     };
-    let dir = std::env::temp_dir().join(format!("bs-vst3-host-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir); // lint-allow(drop-call-result): best effort cleanup of scratch test files
-    let mut h = Host::new(tap.clone(), shared.clone(), dir.clone());
+    let scratch = bananasplit_core::scratch::Scratch::new("vst3-host");
+    let dir = scratch.path();
+    let mut h = Host::new(tap.clone(), shared.clone(), dir.to_path_buf());
     let saved = Saved { bundle, cid: c.cid, name: c.name.clone(), bypass: false };
     // on, off and on again, with the engine running all the time
     for round in 0..3 {
@@ -206,5 +206,4 @@ fn real_plugin_on_a_running_engine() {
     // the plug-in was heard: some cycles differ from the plain sine's level
     let plain = rms(&sine(256, 0));
     assert!(r.iter().any(|x| (x - plain).abs() > 0.01), "the reverb never changed the strip");
-    std::fs::remove_dir_all(&dir).unwrap();
 }
