@@ -653,6 +653,10 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### What's new in 2.9.33
+
+* **Last of the code clean-up** (#342, PR #343). No change to how the mixer looks or sounds. The Soundboard and the shared window no longer print their connection token if their debug text ends up in a log. Tests now work in their own throw-away folders, and a test that used to pass quietly when `tar`, `gzip` or `sha256sum` was missing now fails there. Redundant docs, an unused MP3 decoder bookkeeping struct and an unused Windows helper are gone, and every crate's lint baseline is now empty.
+
 ### What's new in 2.9.32
 
 * **Clean-up of how failures are handled** (#338, PR #339). No change to how the mixer looks or sounds. Where an error used to vanish silently (a thread that could not start, a failed clean-up of a temporary file, an unreadable port, font or state file), the app now writes a line to its error output, quietly skipping a file that is simply not there. Where an error was kept as plain text for the user, the code now says so. Shared constants and helpers replace a few copies, bare `true`/`false` arguments are named, and a lint baseline per crate keeps new findings from creeping back in.

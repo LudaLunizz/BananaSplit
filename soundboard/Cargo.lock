@@ -179,7 +179,7 @@ version = "0.1.0"
 
 [[package]]
 name = "bananasplit-soundboard"
-version = "2.9.32"
+version = "2.9.33"
 dependencies = [
  "bananasplit-core",
  "eframe",

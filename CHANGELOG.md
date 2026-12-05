@@ -9,6 +9,10 @@ The text of each release is the "What's new" note of that release, kept in
 tag could not be found. Each release's files, checksums and signature are on
 the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
+## [2.9.33] - 2026-12-05
+
+* **Last of the code clean-up** (#342, PR #343). No change to how the mixer looks or sounds. The Soundboard and the shared window no longer print their connection token in debug text. Tests use unique throw-away folders (`bananasplit_core::scratch`), and tests that used to pass silently when a tool such as `tar` or `sha256sum` was missing now fail. Redundant docs, unused MP3 decoder bookkeeping and an unused Windows helper are removed; every crate's lint baseline is empty.
+
 ## [2.9.32] - 2026-12-05
 
 * **Clean-up of how failures are handled** (#338, PR #339). No change to how the mixer looks or sounds. Where an error used to vanish silently (a thread that could not start, a failed clean-up of a temporary file, an unreadable port, font or state file), the app now writes a line to its error output, quietly skipping a file that is simply not there. Where an error was kept as plain text for the user, the code now says so. Shared constants and helpers replace a few copies, bare `true`/`false` arguments are named, and a lint baseline per crate keeps new findings from creeping back in.
