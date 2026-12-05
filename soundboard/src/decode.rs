@@ -354,6 +354,7 @@ mod tests {
         assert_eq!(pick_ffmpeg(None, None, &[], |_| false), "ffmpeg");
     }
     use super::*;
+    use bananasplit_core::scratch::Scratch;
     use std::io::Write;
 
     /// A 16-bit PCM WAV file with `frames` frames of a 440 Hz tone.
@@ -382,15 +383,10 @@ mod tests {
         f.write_all(&h).unwrap();
     }
 
-    fn tmp(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("sb-decode-{}", std::process::id()));
-        std::fs::create_dir_all(&d).unwrap();
-        d.join(name)
-    }
-
     #[test]
     fn a_48k_stereo_wav_is_read_as_is() {
-        let p = tmp("a.wav");
+        let dir = Scratch::new("decode");
+        let p = dir.join("a.wav");
         wav(&p, 48_000, 2, 4800);
         let c = load(&p).unwrap();
         assert_eq!(c.via, Via::Symphonia);
@@ -403,7 +399,8 @@ mod tests {
 
     #[test]
     fn mono_44k1_becomes_stereo_48k_of_the_same_length() {
-        let p = tmp("b.wav");
+        let dir = Scratch::new("decode");
+        let p = dir.join("b.wav");
         wav(&p, 44_100, 1, 44_100);
         let c = load(&p).unwrap();
         assert!((c.len() as i64 - 48_000).abs() <= 2, "{} frames", c.len());
@@ -415,22 +412,24 @@ mod tests {
 
     #[test]
     fn not_a_sound_file_is_an_error() {
-        let p = tmp("c.wav");
+        let dir = Scratch::new("decode");
+        let p = dir.join("c.wav");
         std::fs::write(&p, b"this is not audio at all, just text").unwrap();
         // With or without FFmpeg, it fails with a message.
         assert!(load(&p).is_err());
-        assert!(load(&tmp("missing.wav")).unwrap_err().contains("missing.wav"));
+        assert!(load(&dir.join("missing.wav")).unwrap_err().contains("missing.wav"));
     }
 
     #[test]
     fn ffmpeg_reads_what_symphonia_cannot() {
+        let dir = Scratch::new("decode");
         if !ffmpeg_available() {
             eprintln!("skipped: ffmpeg is not installed");
             return;
         }
-        let src = tmp("d.wav");
+        let src = dir.join("d.wav");
         wav(&src, 48_000, 2, 9600);
-        let opus = tmp("d.opus");
+        let opus = dir.join("d.opus");
         let ok = Command::new("ffmpeg")
             .args(["-nostdin", "-loglevel", "error", "-y", "-i"])
             .arg(&src)

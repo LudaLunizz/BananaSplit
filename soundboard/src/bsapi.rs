@@ -30,10 +30,16 @@ fn note_dir() -> PathBuf {
 }
 
 /// The running mixer's port and token.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Mixer {
     port: u16,
     token: String,
+}
+
+impl std::fmt::Debug for Mixer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Mixer").field("port", &self.port).field("token", &"<hidden>").finish()
+    }
 }
 
 impl Mixer {
@@ -261,6 +267,14 @@ mod tests {
             posts
         });
         (Mixer { port, token: "tok".into() }, h)
+    }
+
+    #[test]
+    fn the_token_stays_out_of_debug_output() {
+        let m = Mixer { port: 8790, token: "s3cret-token".into() };
+        let shown = format!("{m:?}");
+        assert!(!shown.contains("s3cret-token"), "{shown}");
+        assert!(shown.contains("<hidden>") && shown.contains("8790"), "{shown}");
     }
 
     #[test]
