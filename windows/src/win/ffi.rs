@@ -8,14 +8,19 @@
 //! three IUnknown slots, and methods are listed in header order, because the
 //! slot position is the ABI.
 
-#![allow(
+// Win32 names keep the spelling of Microsoft's headers (`HRESULT`, `GetMessageW`, `sin_family`) so they can be
+// found in the SDK; the lints fire on nearly every item here, so one module-wide expect is the narrowest form.
+#![expect(
     non_snake_case,
     non_camel_case_types,
     non_upper_case_globals,
     clippy::upper_case_acronyms,
-    dead_code,
-    reason = "Win32 names as Microsoft writes them, and whole vtables of which only some slots are called"
+    reason = "Win32 names as Microsoft writes them"
 )]
+// Vtables list every slot in header order because the slot position is the ABI, and the constants and structs
+// of the headers are declared whole; which of them the program calls differs between the binary and its tests,
+// so an expect would fail in one of the two builds.
+#![allow(dead_code, reason = "whole vtables and header tables, of which only some entries are called")]
 
 use std::ffi::c_void;
 
@@ -390,7 +395,8 @@ pub struct WndClassExW {
     pub icon_sm: HANDLE,
 }
 
-/// `MSG`.
+/// A window message as `GetMessageW` and `PeekMessageW` fill it in (Win32 `MSG`); `pt` is the cursor's
+/// screen position when the message was posted.
 #[repr(C)]
 pub struct Msg {
     pub hwnd: HWND,
@@ -402,7 +408,7 @@ pub struct Msg {
     pub private: u32,
 }
 
-/// `POINT`.
+/// A position in screen pixels (Win32 `POINT`), as `GetCursorPos` gives it.
 #[repr(C)]
 #[derive(Default)]
 pub struct Point {
@@ -431,7 +437,8 @@ pub struct RawSockaddr {
     pub data: [u8; 14],
 }
 
-/// `SOCKET_ADDRESS`.
+/// An address inside an adapter list (Win32 `SOCKET_ADDRESS`): `sock` points into the same buffer and
+/// `len` is its size in bytes.
 #[repr(C)]
 pub struct SocketAddress {
     pub sock: *const RawSockaddr,
@@ -483,7 +490,7 @@ pub struct IpAdapterAddresses {
     pub first_wins: *mut c_void,
 }
 
-/// `SOCKADDR_IN`.
+/// An IPv4 socket address (Win32 `SOCKADDR_IN`); the port and `sin_addr` are in network byte order.
 #[repr(C)]
 pub struct SockaddrIn {
     pub sin_family: u16,

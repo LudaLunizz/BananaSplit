@@ -1741,6 +1741,7 @@ pub fn cli(running: bool) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bananasplit_core::scratch::Scratch;
 
     #[test]
     fn this_version_is_a_version() {
@@ -1775,8 +1776,6 @@ mod tests {
         clean_cache(&cd);
         assert!(gd.join("bananasplit_9.9.9_amd64.deb").is_file());
         assert_eq!(std::fs::read_dir(&cd).unwrap().count(), 0);
-        // lint-allow(drop-call-result): best effort cleanup of the test scratch folder
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -1793,12 +1792,8 @@ mod tests {
         assert!(!redirected_to_http(""));
     }
 
-    fn temp(tag: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("bs-update-{tag}-{}", std::process::id()));
-        // lint-allow(drop-call-result): scratch folder of this test may not exist yet
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
+    fn temp(tag: &str) -> Scratch {
+        Scratch::new(&format!("update-{tag}"))
     }
 
     fn offer_for(file: &Path, digest: Option<[u8; 32]>) -> Offer {
@@ -1833,8 +1828,6 @@ mod tests {
         let mut o = offer_for(&f, Some(good));
         o.asset.size += 1;
         assert!(verify(&f, &o, None).unwrap_err().contains("bytes"));
-        // lint-allow(drop-call-result): best effort cleanup of the test scratch folder
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -1971,8 +1964,6 @@ mod tests {
             fetch(&Source::github(), &format!("http://127.0.0.1:{port}/f"), &dest, 1000, false, &never, &mut |_| {})
                 .unwrap_err();
         assert!(!e.is_empty());
-        // lint-allow(drop-call-result): best effort cleanup of the test scratch folder
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[cfg(unix)]
@@ -1996,8 +1987,6 @@ mod tests {
         assert!(e.contains("changed after it was checked"), "{e}");
         assert_eq!(std::fs::read(&t).unwrap(), b"old");
         assert_eq!(std::fs::read_dir(&d).unwrap().count(), 2, "the staged copy is removed");
-        // lint-allow(drop-call-result): best effort cleanup of the test scratch folder
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[cfg(unix)]
@@ -2039,8 +2028,6 @@ mod tests {
         assert_eq!(std::fs::read_dir(&a).unwrap().count(), 1);
         assert!(check_program(&t1, "9.9.9").is_ok());
         assert!(check_program(&t1, "9.9").is_err(), "the whole version");
-        // lint-allow(drop-call-result): best effort cleanup of the test scratch folder
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[cfg(unix)]
@@ -2073,16 +2060,12 @@ mod tests {
         assert_eq!(std::fs::read(&t2).unwrap(), b"old");
         // lint-allow(drop-call-result): restoring permissions for cleanup is best effort
         let _ = std::fs::set_permissions(&b, std::fs::Permissions::from_mode(0o755));
-        // lint-allow(drop-call-result): best effort cleanup of the test scratch folder
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[cfg(unix)]
     #[test]
     fn a_package_goes_through_pkexec_apt_get() {
-        if which("sha256sum").is_none() || which("mktemp").is_none() {
-            return;
-        }
+        assert!(which("sha256sum").is_some() && which("mktemp").is_some(), "the test needs sha256sum and mktemp");
         let d = temp("deb");
         let log = d.join("log");
         let pkexec = d.join("pkexec");
@@ -2146,8 +2129,6 @@ mod tests {
                 .unwrap_err()
                 .contains("not 9.9.9")
         );
-        // lint-allow(drop-call-result): best effort cleanup of the test scratch folder
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[cfg(unix)]
@@ -2165,9 +2146,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_package_unpacks_to_its_program_only() {
-        if which("tar").is_none() || which("gzip").is_none() {
-            return;
-        }
+        assert!(which("tar").is_some() && which("gzip").is_some(), "the test needs tar and gzip");
         let d = temp("unpack");
         let top = d.join("src").join("bananasplit-9.9.9-linux-x86_64");
         std::fs::create_dir_all(&top).unwrap();
@@ -2187,8 +2166,6 @@ mod tests {
         assert_eq!(std::fs::read(&bin).unwrap(), b"program");
         assert!(!bin.parent().unwrap().join("install.sh").exists(), "only the program");
         assert!(unpack(&tgz, "9.9.8").is_err(), "the version's folder");
-        // lint-allow(drop-call-result): best effort cleanup of the test scratch folder
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[cfg(unix)]

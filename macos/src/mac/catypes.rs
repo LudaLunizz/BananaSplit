@@ -6,7 +6,10 @@
 //! `AudioHardware.h`, `AudioHardwareBase.h`), as the objc2-core-audio
 //! bindings, generated from them, also have them.
 
-#![allow(non_upper_case_globals, non_snake_case, reason = "Core Audio names as Apple writes them")]
+// Core Audio's constants and struct fields keep the spelling of Apple's headers (`kAudioObjectUnknown`,
+// `mSelector`) so they can be found in the SDK; the lints fire on nearly every item here, so one module-wide
+// expect is the narrowest form, not hundreds of per-item ones.
+#![expect(non_upper_case_globals, non_snake_case, reason = "Core Audio names as Apple writes them")]
 
 use bananasplit::ring::Producer;
 use std::ffi::c_void;
@@ -98,7 +101,8 @@ pub const kAudioTapPropertyFormat: u32 = 0x7466_6d74; // 'tfmt'
 /// `CATapMutedWhenTapped` (a CATapMuteBehavior, an NSInteger): the tapped
 /// process is silent on its device while something reads the tap.
 pub const CATapMutedWhenTapped: isize = 2;
-/// `kCFNumberSInt64Type`.
+/// `kCFNumberSInt64Type`: a CFNumber holding a signed 64-bit integer, which
+/// `CFNumberCreate` reads through a pointer to an `i64`.
 pub const kCFNumberSInt64Type: isize = 4;
 
 // Keys of an aggregate device's description (CFStrings in the dictionary).

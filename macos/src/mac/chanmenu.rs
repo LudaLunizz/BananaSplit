@@ -489,7 +489,7 @@ mod tests {
         held[0] = Some("BlackHole 16ch".into());
         let c = plan(&cfg, &s.caps, &s.rens, &held);
         assert_eq!(names(&c), [(0, "BlackHole 16ch"), (1, "BlackHole 2ch")]);
-        // BlackHole 2ch is gone (a driver update): strip 2 has none for now,
+        // BlackHole 2ch is gone (a driver update): strip 2 has none until it is back,
         // and keeps its claim
         let (caps, rens) =
             (devs(&["MacBook Pro Microphone", "BlackHole 16ch"]), devs(&["MacBook Pro Speakers", "BlackHole 16ch"]));

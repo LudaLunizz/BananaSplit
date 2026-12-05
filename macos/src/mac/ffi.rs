@@ -666,7 +666,8 @@ pub fn destroy_aggregate(device: AudioObjectID) {
     unsafe { AudioHardwareDestroyAggregateDevice(device) };
 }
 
-/// An `AudioObjectPropertyListenerProc`.
+/// A HAL property listener (`AudioObjectPropertyListenerProc`): called on the HAL's own thread with the object,
+/// the number of changed addresses, the address array and the client pointer given when it was added.
 type ListenerProc =
     unsafe extern "C" fn(AudioObjectID, u32, *const AudioObjectPropertyAddress, *mut c_void) -> OSStatus;
 

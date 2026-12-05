@@ -306,10 +306,7 @@ mod tests {
     /// A file that cannot be read now is no empty list, and is not saved over.
     #[test]
     fn an_unreadable_file_is_kept_not_overwritten() {
-        let d = std::env::temp_dir().join(format!("bs-wapphome-{}", std::process::id()));
-        // lint-allow(drop-call-result): scratch folder of this test may not exist yet
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
+        let d = bananasplit_core::scratch::Scratch::new("win-apphome");
         // not there: an empty list
         assert_eq!(read_homes(&d.join("missing")), Ok(BTreeMap::new()));
         // there but not readable (a folder stands for a sharing violation): an error
@@ -329,8 +326,6 @@ mod tests {
         a.save().unwrap();
         assert_eq!(parse(&std::fs::read_to_string(&file).unwrap()).len(), 2);
         assert!(!file.with_extension("tmp").exists(), "no temporary file left");
-        // lint-allow(drop-call-result): best effort cleanup of the test scratch folder
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     // endpoints: "spk" = speakers, "s1".."s6" = the strips' cables, "b1" = a bus cable
@@ -471,10 +466,7 @@ mod tests {
 
     #[test]
     fn poll_moves_learns_and_saves() {
-        let d = std::env::temp_dir().join(format!("bs-win-apphome-{}", std::process::id()));
-        // lint-allow(drop-call-result): scratch folder of this test may not exist yet
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
+        let d = bananasplit_core::scratch::Scratch::new("win-apphome");
         let file = d.join(FILE);
         std::fs::write(&file, "2 Discord\n").unwrap();
         let mut a = AppHomes::load(&d.join("bananasplit.ini"));
@@ -507,7 +499,5 @@ mod tests {
         // Discord sits on strip 2's cable on purpose: that is learned, not undone
         assert!(put.is_empty());
         assert_eq!(parse(&std::fs::read_to_string(&file).unwrap()), homes(&[("Discord", 1)]));
-        // lint-allow(drop-call-result): best effort cleanup of the test scratch folder
-        let _ = std::fs::remove_dir_all(&d);
     }
 }

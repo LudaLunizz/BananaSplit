@@ -278,7 +278,7 @@ pub fn open_sound_settings() -> Result<(), String> {
 
 /// The desktop window could not start (no graphics driver it can draw
 /// with: Direct3D 12, Vulkan or OpenGL 3). The mixer runs anyway, so its
-/// page opens in the browser for now.
+/// page opens in the browser instead.
 pub fn no_window(why: &str, mixer_url: &str) {
     let text = format!(
         "BananaSplit's window could not open:\n{why}\n\nIt draws with the graphics card (Direct3D 12, Vulkan or \

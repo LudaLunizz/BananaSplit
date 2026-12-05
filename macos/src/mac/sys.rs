@@ -383,6 +383,8 @@ mod tests {
     fn local_addresses() {
         let ips = local_ipv4();
         assert!(ips.iter().all(|x| !x.ip.is_loopback() && !x.iface.is_empty()), "{ips:?}");
+        // a broadcast address is another address than the host's own
+        assert!(ips.iter().all(|x| x.broadcast.is_none_or(|b| b != x.ip)), "{ips:?}");
         assert!(
             virtual_iface("utun3")
                 && virtual_iface("bridge100")
@@ -394,7 +396,8 @@ mod tests {
 
     #[test]
     fn disk_space_of_a_folder_that_does_not_exist_yet() {
-        let (total, free) = disk_space(&std::env::temp_dir().join("bs-no-such-dir/a/b")).unwrap();
+        let scratch = bananasplit_core::scratch::Scratch::new("disk");
+        let (total, free) = disk_space(&scratch.join("no-such-dir/a/b")).unwrap();
         assert!(total > 0 && free <= total, "{total} {free}");
     }
 
@@ -438,14 +441,13 @@ mod tests {
 
     #[test]
     fn one_instance_per_lock_file() {
-        let p = std::env::temp_dir().join(format!("bs-instance-{}.lock", std::process::id()));
+        let scratch = bananasplit_core::scratch::Scratch::new("instance");
+        let p = scratch.join("instance.lock");
         let first = instance_lock(&p).unwrap();
         assert!(first.is_some());
         assert!(instance_lock(&p).unwrap().is_none(), "held by the first");
         drop(first);
         assert!(instance_lock(&p).unwrap().is_some(), "let go");
-        // lint-allow(drop-call-result): test cleanup of a scratch file
-        let _ = std::fs::remove_file(&p);
     }
 
     #[test]
