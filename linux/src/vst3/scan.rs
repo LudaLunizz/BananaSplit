@@ -277,21 +277,19 @@ mod tests {
 
     #[test]
     fn bundles_are_found_in_vendor_folders_once() {
-        let dir = std::env::temp_dir().join(format!("bs-vst3-scan-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir); // lint-allow(drop-call-result): best effort cleanup of scratch test files
+        let scratch = bananasplit_core::scratch::Scratch::new("vst3-scan");
+        let dir = scratch.path();
         std::fs::create_dir_all(dir.join("Vendor/A.vst3/Contents/inner.vst3")).unwrap();
         std::fs::create_dir_all(dir.join("B.vst3")).unwrap();
         std::fs::write(dir.join("C.vst3"), b"").unwrap();
         std::fs::write(dir.join("notes.txt"), b"").unwrap();
         std::os::unix::fs::symlink(dir.join("B.vst3"), dir.join("Vendor/B-link.vst3")).unwrap();
-        let found = bundles(std::slice::from_ref(&dir));
-        let names: Vec<_> =
-            found.iter().map(|p| p.strip_prefix(&dir).unwrap().to_string_lossy().into_owned()).collect();
+        let found = bundles(&[dir.to_path_buf()]);
+        let names: Vec<_> = found.iter().map(|p| p.strip_prefix(dir).unwrap().to_string_lossy().into_owned()).collect();
         assert_eq!(names.len(), 3, "{names:?}");
         assert!(names.contains(&"Vendor/A.vst3".to_string()));
         assert!(names.contains(&"C.vst3".to_string()));
         assert!(names.iter().any(|n| n.ends_with("B.vst3") || n.ends_with("B-link.vst3")));
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -232,7 +232,8 @@ fn autostart_entry_keeping(exec: &str, old: &str) -> String {
     autostart_text(&try_exec(exec), &exec_quote(exec), APP_ID, &config_of_entry(old))
 }
 
-/// The autostart entry of the Flatpak `id`.
+/// The autostart entry of the Flatpak `id`: it starts the app through `flatpak run`, so
+/// `config` must be the path as the sandbox sees it.
 pub fn flatpak_autostart_entry(id: &str, config: Option<&Path>) -> String {
     // (the path as the sandbox sees it, which is where it runs again)
     autostart_text("", &format!("flatpak run --command={APP_ID} {id}"), id, &config_arg_or_none(config))
@@ -545,13 +546,12 @@ mod tests {
 
     #[test]
     fn a_failed_write_leaves_no_temp_file() {
-        let dir = std::env::temp_dir().join(format!("bs-atomic-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir); // lint-allow(drop-call-result): best effort cleanup of scratch test files
+        let scratch = bananasplit_core::scratch::Scratch::new("atomic");
+        let dir = scratch.path();
         let target = dir.join("x.desktop");
         std::fs::create_dir_all(&target).unwrap(); // a folder where the file should go
         assert!(write_atomic(&target, b"data").is_err());
         assert!(!dir.join("x.bananasplit-tmp").exists());
-        let _ = std::fs::remove_dir_all(&dir); // lint-allow(drop-call-result): best effort cleanup of scratch test files
     }
 
     /// A program written with its mode arrives executable in one step,
@@ -559,9 +559,8 @@ mod tests {
     #[test]
     fn a_program_is_written_executable_in_one_step() {
         use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::temp_dir().join(format!("bs-atomic-mode-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir); // lint-allow(drop-call-result): best effort cleanup of scratch test files
-        std::fs::create_dir_all(&dir).unwrap();
+        let scratch = bananasplit_core::scratch::Scratch::new("atomic-mode");
+        let dir = scratch.path();
         let bin = dir.join("bananasplit");
         std::fs::write(&bin, b"old").unwrap();
         std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o644)).unwrap();
@@ -573,7 +572,6 @@ mod tests {
         let note = dir.join("note.txt");
         write_atomic(&note, b"x").unwrap();
         assert_eq!(std::fs::metadata(&note).unwrap().permissions().mode() & 0o111, 0);
-        let _ = std::fs::remove_dir_all(&dir); // lint-allow(drop-call-result): best effort cleanup of scratch test files
     }
 
     /// The autostart entry of a mixer started with --config starts that
@@ -657,8 +655,8 @@ mod tests {
 
     #[test]
     fn replaced_program_paths() {
-        let d = std::env::temp_dir().join(format!("bs-desktop-{}", std::process::id()));
-        std::fs::create_dir_all(&d).unwrap();
+        let scratch = bananasplit_core::scratch::Scratch::new("desktop");
+        let d = scratch.path();
         let p = d.join("bananasplit");
         std::fs::write(&p, b"x").unwrap();
         let deleted = PathBuf::from(format!("{} (deleted)", p.display()));
@@ -667,7 +665,6 @@ mod tests {
         assert_eq!(installed_path(deleted.clone()), deleted, "nothing there: unchanged");
         assert_eq!(installed_path(PathBuf::from("/usr/bin/bananasplit")), PathBuf::from("/usr/bin/bananasplit"));
         assert!(helper_exe().unwrap().is_file());
-        let _ = std::fs::remove_dir_all(&d); // lint-allow(drop-call-result): best effort cleanup of scratch test files
     }
 
     #[test]

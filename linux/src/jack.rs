@@ -473,11 +473,14 @@ mod tests {
     #[test]
     fn pipewire_libjack_locations() {
         let c = pipewire_libjack_candidates();
-        if std::env::var_os("BANANASPLIT_PIPEWIRE_LIBJACK").is_none() {
-            assert!(c.iter().all(|p| p.ends_with("/pipewire-0.3/jack/libjack.so.0")));
-            assert!(c.contains(&"/usr/lib64/pipewire-0.3/jack/libjack.so.0".to_string()));
-            #[cfg(target_arch = "x86_64")]
-            assert_eq!(c[0], "/usr/lib/x86_64-linux-gnu/pipewire-0.3/jack/libjack.so.0");
+        match std::env::var_os("BANANASPLIT_PIPEWIRE_LIBJACK").filter(|p| !p.is_empty()) {
+            None => {
+                assert!(c.iter().all(|p| p.ends_with("/pipewire-0.3/jack/libjack.so.0")));
+                assert!(c.contains(&"/usr/lib64/pipewire-0.3/jack/libjack.so.0".to_string()));
+                #[cfg(target_arch = "x86_64")]
+                assert_eq!(c[0], "/usr/lib/x86_64-linux-gnu/pipewire-0.3/jack/libjack.so.0");
+            }
+            Some(over) => assert_eq!(c, [over.to_string_lossy().into_owned()], "the override replaces the list"),
         }
     }
 

@@ -119,9 +119,8 @@ fn libmpg123_plays_our_files_at_their_length() {
         eprintln!("libmpg123 is not installed: skipped");
         return;
     };
-    let dir = std::env::temp_dir().join(format!("bs-mp3-mpg123-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir); // lint-allow(drop-call-result): best effort cleanup of scratch test files
-    std::fs::create_dir_all(&dir).unwrap();
+    let scratch = bananasplit_core::scratch::Scratch::new("mp3-mpg123");
+    let dir = scratch.path();
     let mut seed = 1u32;
     let mut noise = move || {
         seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
@@ -153,5 +152,4 @@ fn libmpg123_plays_our_files_at_their_length() {
         let worst = theirs.iter().zip(&mine).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
         assert!(worst < 1e-5, "{rate} Hz {kbps} kbps: decoders differ by {worst}");
     }
-    let _ = std::fs::remove_dir_all(&dir); // lint-allow(drop-call-result): best effort cleanup of scratch test files
 }

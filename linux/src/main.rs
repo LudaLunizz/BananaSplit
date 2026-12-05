@@ -1782,8 +1782,8 @@ mod tests {
 
     #[test]
     fn quit_with_a_broken_config_quits_nothing() {
-        let d = std::env::temp_dir().join(format!("bs-quit-client-{}", std::process::id()));
-        std::fs::create_dir_all(&d).unwrap();
+        let scratch = bananasplit_core::scratch::Scratch::new("quit-client");
+        let d = scratch.path();
         let (studio, broken, default) = (d.join("studio.ini"), d.join("broken.ini"), d.join("bananasplit.ini"));
         std::fs::write(&studio, "[global]\nclient_name = Studio\n").unwrap();
         std::fs::write(&broken, "[global]\nclient_name = Studio\nnot a line\n").unwrap();
@@ -1792,7 +1792,6 @@ mod tests {
         assert_eq!(quit_client(&d.join("missing.ini"), &default).unwrap(), "BananaSplit", "no file: the default");
         std::fs::write(&default, "not a line\n").unwrap();
         assert_eq!(quit_client(&default, &default).unwrap(), "BananaSplit", "the default config may be broken");
-        let _ = std::fs::remove_dir_all(&d); // lint-allow(drop-call-result): best effort cleanup of scratch test files
     }
     use std::ffi::OsString;
     use std::os::unix::ffi::OsStringExt;

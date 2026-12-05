@@ -88,8 +88,10 @@ fn sanitize(s: &str) -> String {
 /// cables that exist under an older name (a channel renamed while it runs).
 #[derive(Debug, Clone)]
 pub struct CableSet {
-    pub strips: Vec<CableSpec>, // NUM_STRIPS
-    pub buses: Vec<CableSpec>,  // NUM_BUSES (V1..B2)
+    /// One per strip.
+    pub strips: Vec<CableSpec>,
+    /// One per bus, the virtual ones (V1 to V3) and the hardware ones (B1, B2).
+    pub buses: Vec<CableSpec>,
     /// Live cables whose description is not the configured one any more.
     pub older: Vec<CableSpec>,
 }

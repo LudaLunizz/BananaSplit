@@ -16,6 +16,9 @@
 //! of 4-byte ones starts on the next 8 (`ProcessSetup::sampleRate` at 16, not
 //! 12). The `const` checks at the bottom pin each size and offset.
 
+// A module-wide allow on purpose: this file mirrors the VST 3 C headers, so about 180 names
+// (vtable methods, struct fields, constants) must keep their C spelling, and `dead_code` fires
+// only on the constants a given build leaves unused, so no `#[expect]` holds in every build.
 #![allow(non_snake_case, non_upper_case_globals, dead_code, reason = "names as in the VST 3 headers")]
 
 use std::ffi::{c_char, c_void};

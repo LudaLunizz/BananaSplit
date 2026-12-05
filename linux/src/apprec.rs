@@ -433,9 +433,8 @@ mod tests {
 
     #[test]
     fn the_menu_notes_and_forgets_streams_and_hand_edits_apply() {
-        let d = std::env::temp_dir().join(format!("bs-apprec-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d); // lint-allow(drop-call-result): best effort cleanup of scratch test files
-        std::fs::create_dir_all(&d).unwrap();
+        let scratch = bananasplit_core::scratch::Scratch::new("apprec");
+        let d = scratch.path();
         let file = d.join(FILE);
         std::fs::write(&file, "B1 obs\n").unwrap();
         let mut a = AppBuses::load(&d.join("bananasplit.ini"));
@@ -470,20 +469,17 @@ mod tests {
         a.reload();
         assert_eq!(a.rules.len(), 1);
         assert!(a.done.is_empty(), "streams are looked at again");
-        let _ = std::fs::remove_dir_all(&d); // lint-allow(drop-call-result): best effort cleanup of scratch test files
     }
 
     #[test]
     fn a_file_that_is_not_text_is_never_saved_over() {
-        let d = std::env::temp_dir().join(format!("bs-apprec-bad-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d); // lint-allow(drop-call-result): best effort cleanup of scratch test files
-        std::fs::create_dir_all(&d).unwrap();
+        let scratch = bananasplit_core::scratch::Scratch::new("apprec-bad");
+        let d = scratch.path();
         let file = d.join(FILE);
         let mine: &[u8] = b"B1 obs\nB2 caf\xe9\n";
         std::fs::write(&file, mine).unwrap();
         let mut a = AppBuses::load(&d.join("bananasplit.ini"));
         assert!(a.set("vesktop", "", Some(4)).unwrap_err().contains("cannot be read"));
         assert_eq!(std::fs::read(&file).unwrap(), mine, "the hand edit is kept");
-        let _ = std::fs::remove_dir_all(&d); // lint-allow(drop-call-result): best effort cleanup of scratch test files
     }
 }
