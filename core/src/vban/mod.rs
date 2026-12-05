@@ -353,6 +353,7 @@ pub struct InStatus {
     pub latency_ms: Option<f32>,
     /// The sender's measured clock drift against the mixer, in parts per
     /// million (positive = sender faster).
+    // lint-allow(write-only-field): read by the state API in the apps' shared gui code
     pub clock_ppm: f32,
     /// Audio packets taken since the stream was switched on.
     pub packets: u64,

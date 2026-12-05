@@ -427,16 +427,6 @@ impl Layout {
 // Decoder
 // ---------------------------------------------------------------------------
 
-/// What one frame decoded to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Frame {
-    /// The frame's header.
-    pub header: Header,
-    /// False if the frame decoded as silence: its bit reservoir was missing
-    /// (right after a seek) or its side information was damaged.
-    pub complete: bool,
-}
-
 /// A Layer III decoder. It keeps what one frame needs from the ones before
 /// it (bit reservoir, overlap, filter state), so frames must be given in
 /// order; use [`Decoder::reset`] after a jump.
@@ -490,10 +480,12 @@ impl Decoder {
 
     /// Decode one frame (`frame` starts with its header; bytes past its
     /// length are ignored). Appends `samples()` stereo frames to `out`
-    /// (L R L R …; mono plays on both sides). `None` if it is no Layer III
-    /// frame header.
-    pub fn decode(&mut self, frame: &[u8], out: &mut Vec<f32>) -> Option<Frame> {
-        let h = Header::parse(frame)?;
+    /// (L R L R …; mono plays on both sides). A frame whose bit reservoir is
+    /// missing (right after a seek) or whose side information is damaged
+    /// decodes as silence. `false`, with `out` untouched, if `frame` starts
+    /// with no Layer III header.
+    pub fn decode(&mut self, frame: &[u8], out: &mut Vec<f32>) -> bool {
+        let Some(h) = Header::parse(frame) else { return false };
         let frame = &frame[..frame.len().min(h.frame_len)];
         let side_start = 4 + if h.crc { 2 } else { 0 };
         let main = frame.get(h.main_offset()..).unwrap_or(&[]);
@@ -508,9 +500,7 @@ impl Decoder {
         let ngr = if h.mpeg1 { 2 } else { 1 };
         let base = out.len();
         out.resize(base + 2 * h.samples(), 0.0);
-        let mut complete = false;
         if let Some(mdb) = main_data_begin.filter(|&m| m <= self.reservoir.len()) {
-            complete = true;
             let mut data = std::mem::take(&mut self.data);
             data.clear();
             data.extend_from_slice(&self.reservoir[self.reservoir.len() - mdb..]);
@@ -544,7 +534,7 @@ impl Decoder {
             let cut = self.reservoir.len() - 511;
             self.reservoir.drain(..cut);
         }
-        Some(Frame { header: h, complete })
+        true
     }
 
     /// Scalefactors and Huffman data of one channel into `xr[ch]`.

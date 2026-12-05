@@ -161,7 +161,7 @@ pub struct AudioHeader {
     pub samples: usize,
     /// 1..=256.
     pub channels: usize,
-    /// The sample format of the data.
+    /// How the bytes of the data are read; the sender chooses it per packet.
     pub format: SampleFormat,
     /// The stream name, zero-padded to [`NAME_LEN`] bytes.
     pub name: [u8; NAME_LEN],

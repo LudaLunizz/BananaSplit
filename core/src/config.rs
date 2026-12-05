@@ -214,9 +214,9 @@ pub struct StripConfig {
     pub trim_db: f32,
     /// Pan, -1 (left) .. +1 (right) (`pan`).
     pub pan: f32,
-    /// Muted (`mute`).
+    /// Silences the strip without moving its fader (`mute`).
     pub mute: bool,
-    /// Soloed (`solo`).
+    /// Plays only the soloed strips; the others are silenced (`solo`).
     pub solo: bool,
     /// Left and right are mixed to mono (`mono`).
     pub mono: bool,
@@ -245,7 +245,7 @@ pub struct BusConfig {
     pub trim_db: f32,
     /// Balance, -1 (left) .. +1 (right) (`pan`).
     pub pan: f32,
-    /// Muted (`mute`).
+    /// Silences the bus without moving its fader (`mute`).
     pub mute: bool,
     /// Left and right are mixed to mono (`mono`).
     pub mono: bool,
@@ -1440,8 +1440,8 @@ mod tests {
     #[test]
     fn saving_keeps_a_symlink_and_the_permissions() {
         use std::os::unix::fs::PermissionsExt;
-        let d = std::env::temp_dir().join(format!("bs-cfg-link-{}", std::process::id()));
-        crate::util::scrub_dir(&d);
+        let scratch = crate::scratch::Scratch::new("cfg-link");
+        let d = scratch.path();
         std::fs::create_dir_all(d.join("dotfiles")).unwrap();
         std::fs::create_dir_all(d.join("cfg")).unwrap();
         let real = d.join("dotfiles/bananasplit.ini");
@@ -1460,7 +1460,6 @@ mod tests {
         c.save(&link).unwrap();
         assert!(real.is_file() && std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
         assert!(!d.join("cfg/bananasplit.ini.tmp").exists() && !d.join("dotfiles/bananasplit.ini.tmp").exists());
-        crate::util::scrub_dir(&d);
     }
 
     #[test]
@@ -1895,9 +1894,8 @@ mod tests {
 
     #[test]
     fn load_or_default_never_writes() {
-        let path = std::env::temp_dir()
-            .join(format!("bananasplit-test-nowrite-{}", std::process::id()))
-            .join("bananasplit.ini");
+        let scratch = crate::scratch::Scratch::new("cfg-nowrite");
+        let path = scratch.join("sub").join("bananasplit.ini");
         assert_eq!(Config::load_or_default(&path).unwrap(), Config::default());
         assert!(!path.exists() && !path.parent().unwrap().exists());
     }
@@ -1986,15 +1984,14 @@ mod tests {
 
     #[test]
     fn save_and_load() {
-        let dir = std::env::temp_dir().join(format!("bananasplit-test-{}", std::process::id()));
-        let path = dir.join("sub").join("bananasplit.ini");
+        let scratch = crate::scratch::Scratch::new("cfg-save");
+        let path = scratch.join("sub").join("bananasplit.ini");
         let c = Config::load_or_create(&path).unwrap();
         assert_eq!(c, Config::default());
         let mut c2 = c.clone();
         c2.strips[0].name = "Voice".into();
         c2.save(&path).unwrap();
         assert_eq!(Config::load_or_create(&path).unwrap(), c2);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// A write that fails half way (here: /dev/full, "no space left") leaves
@@ -2002,9 +1999,8 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn a_failed_write_leaves_no_temporary_file() {
-        let dir = std::env::temp_dir().join(format!("bananasplit-test-full-{}", std::process::id()));
-        crate::util::scrub_dir(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let scratch = crate::scratch::Scratch::new("cfg-full");
+        let dir = scratch.path();
         let path = dir.join("x.ini");
         write_replacing(&path, "old\n").unwrap();
         assert!(!dir.join("x.ini.tmp").exists());
@@ -2013,13 +2009,12 @@ mod tests {
         assert!(write_replacing(&path, "new\n").is_err());
         assert!(std::fs::symlink_metadata(dir.join("x.ini.tmp")).is_err(), "the .tmp file was left behind");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "old\n");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn migrates_the_vmix_config_once() {
-        let dir = std::env::temp_dir().join(format!("bananasplit-test-migrate-{}", std::process::id()));
-        crate::util::scrub_dir(&dir);
+        let scratch = crate::scratch::Scratch::new("cfg-migrate");
+        let dir = scratch.path();
         let legacy = dir.join("vmix").join("vmix.ini");
         let path = dir.join("bananasplit").join("bananasplit.ini");
         // nothing to copy
@@ -2046,14 +2041,12 @@ mod tests {
         let note = Config::migrate_legacy(&path, &legacy).unwrap().unwrap();
         assert!(!note.contains("pick them again"), "{note}");
         assert_eq!(Config::load_or_default(&path).unwrap().client_name, "studio");
-        crate::util::scrub_dir(&dir);
     }
 
     #[test]
     fn load_errors_say_which_kind_and_which_file() {
-        let dir = std::env::temp_dir().join(format!("bananasplit-test-errors-{}", std::process::id()));
-        crate::util::scrub_dir(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let scratch = crate::scratch::Scratch::new("cfg-errors");
+        let dir = scratch.path();
 
         // a bad file: Parse, with the line and the file name in the text
         let bad = dir.join("bad.ini");
@@ -2081,6 +2074,5 @@ mod tests {
         // the message still converts to the String the apps show
         let shown: String = Config::load_or_default(&bad).unwrap_err().into();
         assert!(shown.starts_with(&bad.display().to_string()), "{shown}");
-        crate::util::scrub_dir(&dir);
     }
 }

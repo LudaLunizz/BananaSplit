@@ -2264,10 +2264,8 @@ mod tests {
         }
     }
 
-    fn tmpdir(tag: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("bananasplit-rec-{tag}-{}", std::process::id()));
-        crate::util::scrub_dir(&d);
-        d
+    fn tmpdir(tag: &str) -> crate::scratch::Scratch {
+        crate::scratch::Scratch::new(&format!("rec-{tag}"))
     }
 
     fn spec(format: Format, rate: u32, max_data_bytes: u64, split_secs: u64) -> Spec {
@@ -2587,10 +2585,11 @@ mod tests {
 
     #[test]
     fn take_splits_parts_at_the_same_frame_and_files_are_valid() {
-        let dir = tmpdir("split");
+        let scratch = tmpdir("split");
+        let dir = scratch.path();
         let labels = vec!["1-Mic".to_string(), "A1-Out".to_string()];
         // 6 bytes per frame (wav24) -> 100 frames per part
-        let mut t = Take::create(&dir, "S", &labels, spec(Format::Wav24, 48000, 600, 0), no_clock).unwrap();
+        let mut t = Take::create(dir, "S", &labels, spec(Format::Wav24, 48000, 600, 0), no_clock).unwrap();
         t.emit(250, |tr, f| ((f as f32) / 1000.0, if tr == 0 { 0.5 } else { -0.5 })).unwrap();
         let files = t.files().to_vec();
         t.finish().unwrap();
@@ -2620,39 +2619,38 @@ mod tests {
             }
         }
         // same stamp again -> "-2" instead of overwriting
-        let t2 = Take::create(&dir, "S", &labels, spec(Format::Wav16, 48000, MAX_WAV_DATA_BYTES, 0), no_clock).unwrap();
+        let t2 = Take::create(dir, "S", &labels, spec(Format::Wav16, 48000, MAX_WAV_DATA_BYTES, 0), no_clock).unwrap();
         assert!(t2.files()[0].ends_with("S-2_1-Mic.wav"));
         t2.finish().unwrap();
         // another take in that second with other tracks (a mix take after a
         // multi-track one): a key of its own, not one take with S's files
         let t3 =
-            Take::create(&dir, "S", &["mix".to_string()], spec(Format::Wav16, 48000, MAX_WAV_DATA_BYTES, 0), no_clock)
+            Take::create(dir, "S", &["mix".to_string()], spec(Format::Wav16, 48000, MAX_WAV_DATA_BYTES, 0), no_clock)
                 .unwrap();
         assert!(t3.files()[0].ends_with("S-3_mix.wav"), "{:?}", t3.files());
         t3.finish().unwrap();
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn quiet_time_is_in_seconds_of_the_server() {
-        let dir = tmpdir("quiet-rate");
+        let scratch = tmpdir("quiet-rate");
+        let dir = scratch.path();
         let labels = vec!["1-Mic".to_string()];
         // an MP3 take at 96 kHz (files at 48): 0.1 s of silence is 0.1 s
-        let mut t =
-            Take::create(&dir, "Q", &labels, spec(Format::Mp3, 96000, MAX_WAV_DATA_BYTES, 0), no_clock).unwrap();
+        let mut t = Take::create(dir, "Q", &labels, spec(Format::Mp3, 96000, MAX_WAV_DATA_BYTES, 0), no_clock).unwrap();
         t.emit(9600, |_, _| (0.0, 0.0)).unwrap();
         assert!((t.quiet_secs() - 0.1).abs() < 1e-6, "{}", t.quiet_secs());
         t.finish().unwrap();
         // heard just now, then the rate changes: still just heard
         let mut t =
-            Take::create(&dir, "Q2", &labels, spec(Format::Wav16, 48000, MAX_WAV_DATA_BYTES, 0), no_clock).unwrap();
+            Take::create(dir, "Q2", &labels, spec(Format::Wav16, 48000, MAX_WAV_DATA_BYTES, 0), no_clock).unwrap();
         t.emit(4800, |_, _| (0.25, -0.25)).unwrap();
         t.change_rate(44100).unwrap();
         assert!(t.quiet_secs() < 0.001, "{}", t.quiet_secs());
         t.finish().unwrap();
         // 1 s of silence at 48 kHz, then the rate doubles: still 1 s
         let mut t =
-            Take::create(&dir, "Q3", &labels, spec(Format::Wav16, 48000, MAX_WAV_DATA_BYTES, 0), no_clock).unwrap();
+            Take::create(dir, "Q3", &labels, spec(Format::Wav16, 48000, MAX_WAV_DATA_BYTES, 0), no_clock).unwrap();
         t.emit(480, |_, _| (0.25, -0.25)).unwrap();
         t.emit(48000, |_, _| (0.0, 0.0)).unwrap();
         t.change_rate(96000).unwrap();
@@ -2661,7 +2659,6 @@ mod tests {
         t.change_rate(44100).unwrap();
         assert!((t.quiet_secs() - 1.0).abs() < 1e-3, "and down to 44.1 kHz: {}", t.quiet_secs());
         t.finish().unwrap();
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -2669,26 +2666,27 @@ mod tests {
         fn probe(_: &Path) -> Option<(u64, u64)> {
             Some((1, 1))
         }
-        let dir = tmpdir("rate-guard");
+        let scratch = tmpdir("rate-guard");
+        let dir = scratch.path();
         let labels = vec!["1-Mic".to_string()];
         let mut t =
-            Take::create(&dir, "G", &labels, spec(Format::Wav16, 48000, MAX_WAV_DATA_BYTES, 0), no_clock).unwrap();
+            Take::create(dir, "G", &labels, spec(Format::Wav16, 48000, MAX_WAV_DATA_BYTES, 0), no_clock).unwrap();
         (t.free_space, t.disk_every) = (Some(probe as FreeSpace), Duration::from_millis(7));
         t.emit(480, |_, _| (0.25, -0.25)).unwrap();
         t.change_rate(44100).unwrap();
         assert!(t.free_space.is_some(), "the guard went with the old files");
         assert_eq!(t.disk_every, Duration::from_millis(7));
         t.finish().unwrap();
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn take_follows_the_servers_sample_rate() {
-        let dir = tmpdir("rate");
+        let scratch = tmpdir("rate");
+        let dir = scratch.path();
         let labels = vec!["1-Mic".to_string()];
         // Before any frame is written, the files just take the new rate.
         let mut t =
-            Take::create(&dir, "R", &labels, spec(Format::Wav16, 48000, MAX_WAV_DATA_BYTES, 0), no_clock).unwrap();
+            Take::create(dir, "R", &labels, spec(Format::Wav16, 48000, MAX_WAV_DATA_BYTES, 0), no_clock).unwrap();
         t.change_rate(44100).unwrap();
         t.emit(441, |_, _| (0.25, -0.25)).unwrap();
         assert!(t.rate_note.is_none());
@@ -2711,7 +2709,6 @@ mod tests {
         let (_, _, rate, _, s) = read_wav(&files[1]);
         assert_eq!((rate, s.len()), (96000, 2 * 960));
         assert!((s[1] + 0.5).abs() < 1e-4);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// The engine tells the recorder its rate, puts it in every block, and
@@ -2719,7 +2716,8 @@ mod tests {
     #[test]
     fn recorded_files_carry_the_rate_the_server_runs_at() {
         const N: usize = 64;
-        let dir = tmpdir("server-rate");
+        let scratch = tmpdir("server-rate");
+        let dir = scratch.path();
         let sh = Shared::new();
         let tap = RecTap::new();
         let mut eng = Engine::new(sh.clone());
@@ -2771,14 +2769,14 @@ mod tests {
         assert_eq!(read_wav(&st.files[1]).4.len(), 2 * 5 * N);
         assert!((st.seconds() - (10.0 * N as f64 / 44100.0 + 5.0 * N as f64 / 32000.0)).abs() < 1e-9);
         assert!(st.note.as_deref().is_some_and(|n| n.contains("44.1 to 32 kHz")), "{st:?}");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// Real engine -> recorder -> WAV files, checked sample by sample.
     #[test]
     fn engine_to_files_multi_and_mix_are_sample_aligned() {
         const N: usize = 128;
-        let dir = tmpdir("engine");
+        let scratch = tmpdir("engine");
+        let dir = scratch.path();
         let sh = Shared::new();
         let tap = RecTap::new();
         let mut eng = Engine::new(sh.clone());
@@ -2874,16 +2872,16 @@ mod tests {
         let at = 2 * N + 77;
         assert!((m[2 * at] - 1.0625).abs() < 1e-5 && (m[2 * at + 1] - 0.53125).abs() < 1e-5);
         assert_eq!(m.iter().filter(|&&x| x != 0.0).count(), 2);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn take_continues_in_a_new_file_every_split() {
-        let dir = tmpdir("hourly");
+        let scratch = tmpdir("hourly");
+        let dir = scratch.path();
         let labels = vec!["1-Mic".to_string(), "2-Discord".to_string()];
         // 2000 frames per part at 1 kHz
         let mut t =
-            Take::create(&dir, "H", &labels, spec(Format::Wav16, 1000, MAX_WAV_DATA_BYTES, 2), no_clock).unwrap();
+            Take::create(dir, "H", &labels, spec(Format::Wav16, 1000, MAX_WAV_DATA_BYTES, 2), no_clock).unwrap();
         t.emit(1500, |_, _| (0.25, -0.25)).unwrap();
         t.emit(3000, |tr, _| (0.5 * tr as f32, 0.0)).unwrap();
         // The server changes its rate: still 2 s per part (4000 frames at 2 kHz).
@@ -2911,7 +2909,6 @@ mod tests {
         let len = |i: usize| read_wav(&files[i]).4.len() / 2;
         assert_eq!([len(0), len(1), len(2), len(3), len(4), len(5)], [2000, 2000, 2000, 2000, 500, 500]);
         assert_eq!([len(6), len(7), len(8), len(9)], [4000, 4000, 1000, 1000]);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// The local time `test_clock` gives (only the day-folder tests use it).
@@ -2931,13 +2928,14 @@ mod tests {
 
     #[test]
     fn takes_go_into_the_folder_of_each_files_day() {
-        let dir = tmpdir("days");
+        let scratch = tmpdir("days");
+        let dir = scratch.path();
         let labels = vec!["mix".to_string()];
-        let rel = |p: &PathBuf| p.strip_prefix(&dir).unwrap().to_string_lossy().replace('\\', "/");
+        let rel = |p: &PathBuf| p.strip_prefix(dir).unwrap().to_string_lossy().replace('\\', "/");
         // A take without a clock goes into the folder of its stamp's day;
         // one without a date in its stamp straight into the folder.
         let t = Take::create(
-            &dir,
+            dir,
             "2026-10-27_10-00-00",
             &labels,
             spec(Format::Wav16, 1000, MAX_WAV_DATA_BYTES, 0),
@@ -2946,14 +2944,14 @@ mod tests {
         .unwrap();
         assert_eq!(rel(&t.files()[0]), "2026-10-27/2026-10-27_10-00-00_mix.wav");
         t.finish().unwrap();
-        let t = Take::create(&dir, "T", &labels, spec(Format::Wav16, 1000, MAX_WAV_DATA_BYTES, 0), no_clock).unwrap();
+        let t = Take::create(dir, "T", &labels, spec(Format::Wav16, 1000, MAX_WAV_DATA_BYTES, 0), no_clock).unwrap();
         assert_eq!(rel(&t.files()[0]), "T_mix.wav");
         t.finish().unwrap();
 
         // 2000 frames per part at 1 kHz; midnight comes during part 1.
         *lock(&TEST_NOW) = "2026-10-28_23-59-58";
         let mut t = Take::create(
-            &dir,
+            dir,
             "2026-10-28_23-59-58",
             &labels,
             spec(Format::Wav16, 1000, MAX_WAV_DATA_BYTES, 2),
@@ -2980,7 +2978,7 @@ mod tests {
         // key that is new in both.
         *lock(&TEST_NOW) = "2026-10-30_23-59-59";
         let mut t = Take::create(
-            &dir,
+            dir,
             "2026-10-30_23-59-59",
             &labels,
             spec(Format::Wav16, 1000, MAX_WAV_DATA_BYTES, 0),
@@ -2997,12 +2995,12 @@ mod tests {
             files.iter().map(rel).collect::<Vec<_>>(),
             ["2026-10-30/2026-10-30_23-59-59_mix.wav", "2026-10-31/2026-10-30_23-59-59-2_mix.wav"]
         );
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn writer_error_stops_the_take_and_reports_it() {
-        let dir = tmpdir("err");
+        let scratch = tmpdir("err");
+        let dir = scratch.path();
         let tap = RecTap::new();
         let rec = Recorder::with_max_data_bytes(
             tap.clone(),
@@ -3033,7 +3031,6 @@ mod tests {
         let (_, _, _, _, s) = read_wav(&dir.join("E_mix.wav"));
         assert_eq!(s.len(), 100, "first part finalized with its 50 frames");
         rec.shutdown();
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -3064,23 +3061,23 @@ mod tests {
         fn unknown(_: &Path) -> Option<(u64, u64)> {
             None
         }
-        let dir = tmpdir("full");
+        let scratch = tmpdir("full");
+        let dir = scratch.path();
         let tap = RecTap::new();
-        let rec = Recorder::new(tap.clone(), 48000, wav_settings(&dir)).with_free_space(full);
+        let rec = Recorder::new(tap.clone(), 48000, wav_settings(dir)).with_free_space(full);
         let names: Vec<String> = (0..NUM_SOURCES).map(|i| i.to_string()).collect();
         let e = rec.start(1, &names, "F").unwrap_err();
         assert_eq!(e, format!("not recording: less than 1 GB free on the disk of {}", dir.display()));
         let st = rec.status();
         assert!(!st.on && !tap.is_active());
         assert_eq!(st.error.as_deref(), Some(e.as_str()), "the reason is in the state too");
-        assert!(std::fs::read_dir(&dir).map_or(true, |mut d| d.next().is_none()), "no file made");
+        assert!(std::fs::read_dir(dir).map_or(true, |mut d| d.next().is_none()), "no file made");
         rec.shutdown();
         // free space not known: records
-        let rec = Recorder::new(tap.clone(), 48000, wav_settings(&dir)).with_free_space(unknown);
+        let rec = Recorder::new(tap.clone(), 48000, wav_settings(dir)).with_free_space(unknown);
         rec.start(1, &names, "U").unwrap();
         assert_eq!(rec.status().error, None);
         rec.shutdown();
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// A take that changes its rate on one day and again on a later one
@@ -3090,7 +3087,8 @@ mod tests {
         fn day3() -> String {
             "2026-12-03_10-00-00".into()
         }
-        let dir = tmpdir("key-days");
+        let scratch = tmpdir("key-days");
+        let dir = scratch.path();
         let stamp = "2026-12-01_09-00-00";
         for f in ["2026-12-01/2026-12-01_09-00-00_mix.wav", "2026-12-02/2026-12-01_09-00-00-2_mix.wav"] {
             let p = dir.join(f);
@@ -3098,20 +3096,20 @@ mod tests {
             std::fs::write(&p, b"").unwrap();
         }
         let labels = vec!["mix".to_string()];
-        let t = Take::create(&dir, stamp, &labels, spec(Format::Wav16, 48000, MAX_WAV_DATA_BYTES, 0), day3).unwrap();
+        let t = Take::create(dir, stamp, &labels, spec(Format::Wav16, 48000, MAX_WAV_DATA_BYTES, 0), day3).unwrap();
         let name = t.files()[0].file_name().unwrap().to_str().unwrap().to_string();
         assert_eq!(name, "2026-12-01_09-00-00-3_mix.wav", "not the -2 the second day already has");
         drop(t);
-        crate::util::scrub_dir(&dir);
     }
 
     /// A start after the writer thread ended (a panic) says so and leaves
     /// no empty files behind.
     #[test]
     fn a_start_without_a_writer_leaves_no_files() {
-        let dir = tmpdir("no-writer");
+        let scratch = tmpdir("no-writer");
+        let dir = scratch.path();
         let tap = RecTap::new();
-        let rec = Recorder::new(tap.clone(), 48000, wav_settings(&dir));
+        let rec = Recorder::new(tap.clone(), 48000, wav_settings(dir));
         // the writer ends while the recorder still holds its sender
         let tx = lock(&rec.inner).tx.clone().unwrap();
         tx.send(Cmd::Exit).unwrap();
@@ -3130,18 +3128,18 @@ mod tests {
                 .map(|p| if p.is_dir() { files(&p) } else { 1 })
                 .sum()
         }
-        assert_eq!(files(&dir), 0, "no empty takes left behind");
+        assert_eq!(files(dir), 0, "no empty takes left behind");
         rec.shutdown();
-        crate::util::scrub_dir(&dir);
     }
 
     /// A start that gives up waiting for the writer leaves no take behind:
     /// either it says so and its files are gone, or it records.
     #[test]
     fn a_start_given_up_on_leaves_no_files() {
-        let dir = tmpdir("start-wait");
+        let scratch = tmpdir("start-wait");
+        let dir = scratch.path();
         let tap = RecTap::new();
-        let mut rec = Recorder::new(tap.clone(), 48000, wav_settings(&dir));
+        let mut rec = Recorder::new(tap.clone(), 48000, wav_settings(dir));
         rec.start_wait = Duration::ZERO;
         let names: Vec<String> = (0..NUM_SOURCES).map(|i| i.to_string()).collect();
         let (mut gave_up, mut went) = (0, 0);
@@ -3175,10 +3173,9 @@ mod tests {
                 .map(|p| if p.is_dir() { wavs(&p) } else { usize::from(p.extension().is_some_and(|e| e == "wav")) })
                 .sum()
         }
-        let wavs = wavs(&dir);
+        let wavs = wavs(dir);
         assert_eq!(wavs, went, "{gave_up} given up, {went} recorded");
         assert!(gave_up > 0, "the zero wait never ran out (try again)");
-        crate::util::scrub_dir(&dir);
     }
 
     #[test]
@@ -3187,9 +3184,10 @@ mod tests {
         fn probe(_: &Path) -> Option<(u64, u64)> {
             Some((64_000_000_000, FREE.load(SeqCst)))
         }
-        let dir = tmpdir("fills");
+        let scratch = tmpdir("fills");
+        let dir = scratch.path();
         let tap = RecTap::new();
-        let mut rec = Recorder::new(tap.clone(), 48000, wav_settings(&dir)).with_free_space(probe);
+        let mut rec = Recorder::new(tap.clone(), 48000, wav_settings(dir)).with_free_space(probe);
         rec.disk_every = Duration::from_millis(5);
         let names: Vec<String> = (0..NUM_SOURCES).map(|i| i.to_string()).collect();
         rec.start(1, &names, "D").unwrap();
@@ -3221,37 +3219,37 @@ mod tests {
         rec.shutdown();
         let (_, ch, _, _, s) = read_wav(&dir.join("D_mix.wav"));
         assert_eq!((ch, s.len()), (2, 2 * 192));
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn clipping_is_counted_only_for_integer_formats() {
-        let dir = tmpdir("clip");
+        let scratch = tmpdir("clip");
+        let dir = scratch.path();
         let labels = vec!["mix".to_string()];
         let mut t =
-            Take::create(&dir, "C", &labels, spec(Format::Wav16, 48000, MAX_WAV_DATA_BYTES, 0), no_clock).unwrap();
+            Take::create(dir, "C", &labels, spec(Format::Wav16, 48000, MAX_WAV_DATA_BYTES, 0), no_clock).unwrap();
         t.emit(10, |_, f| (if f < 4 { 1.5 } else { 0.5 }, -1.0)).unwrap(); // exactly 1.0 is not clipping
         assert_eq!(t.clipped(), 4);
         t.finish().unwrap();
         let mut t =
-            Take::create(&dir, "F", &labels, spec(Format::Wav32f, 48000, MAX_WAV_DATA_BYTES, 0), no_clock).unwrap();
+            Take::create(dir, "F", &labels, spec(Format::Wav32f, 48000, MAX_WAV_DATA_BYTES, 0), no_clock).unwrap();
         t.emit(10, |_, _| (1.5, -3.0)).unwrap();
         assert_eq!(t.clipped(), 0, "float keeps values above full scale");
         let f = t.files()[0].clone();
         t.finish().unwrap();
         let (_, _, _, _, s) = read_wav(&f);
         assert_eq!(&s[..2], &[1.5, -3.0]);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// A take whose armed channels get no sound says so (the 2.8.6 update
     /// left Discord on another strip, and a take recorded only silence).
     #[test]
     fn a_take_knows_how_long_it_has_been_silent() {
-        let dir = tmpdir("quiet");
+        let scratch = tmpdir("quiet");
+        let dir = scratch.path();
         let labels = vec!["1-Mic".to_string(), "B2-Stream".to_string()];
         let mut t =
-            Take::create(&dir, "Q", &labels, spec(Format::Wav16, 1000, MAX_WAV_DATA_BYTES, 0), no_clock).unwrap();
+            Take::create(dir, "Q", &labels, spec(Format::Wav16, 1000, MAX_WAV_DATA_BYTES, 0), no_clock).unwrap();
         t.emit(3000, |_, _| (0.0, 0.0)).unwrap();
         assert_eq!(t.quiet_secs(), 3.0, "silent from the start");
         t.emit(1000, |tr, f| if tr == 1 && f == 499 { (0.0, 0.01) } else { (5e-5, -5e-5) }).unwrap();
@@ -3259,7 +3257,6 @@ mod tests {
         t.emit(10, |_, _| (0.2, 0.2)).unwrap();
         assert_eq!(t.quiet_secs(), 0.0);
         t.finish().unwrap();
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// An MP3 file decoded the way the player reads it: (rate, samples L R …).
@@ -3288,12 +3285,12 @@ mod tests {
     /// they meet.
     #[test]
     fn mp3_parts_play_back_to_back() {
-        let dir = tmpdir("mp3-split");
+        let scratch = tmpdir("mp3-split");
+        let dir = scratch.path();
         let labels = vec!["1-Mic".to_string(), "A1-Out".to_string()];
         let n = 120_000; // 2.5 s at 48 kHz, parts of 1 s
         let tone = |t: usize, f: f64| (0.5 * (2.0 * std::f64::consts::PI * f * t as f64 / 48000.0).sin()) as f32;
-        let mut t =
-            Take::create(&dir, "M", &labels, spec(Format::Mp3, 48000, MAX_WAV_DATA_BYTES, 1), no_clock).unwrap();
+        let mut t = Take::create(dir, "M", &labels, spec(Format::Mp3, 48000, MAX_WAV_DATA_BYTES, 1), no_clock).unwrap();
         // uneven blocks, as the audio thread delivers them
         let mut done = 0;
         for k in 0.. {
@@ -3345,7 +3342,6 @@ mod tests {
                 assert!(here < 1.41 * elsewhere, "track {track} at {at}: {here} against {elsewhere}");
             }
         }
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// The audio server at 96 kHz: MP3 cannot hold that, so the take is
@@ -3353,11 +3349,12 @@ mod tests {
     /// meet at the same sample.
     #[test]
     fn mp3_takes_at_96_khz_are_converted_to_48() {
-        let dir = tmpdir("mp3-96k");
+        let scratch = tmpdir("mp3-96k");
+        let dir = scratch.path();
         let n = 240_000; // 2.5 s at 96 kHz
         let tone = |i: usize| (0.5 * (2.0 * std::f64::consts::PI * 1000.0 * i as f64 / 96000.0).sin()) as f32;
         let mut t =
-            Take::create(&dir, "K", &["mix".to_string()], spec(Format::Mp3, 96000, MAX_WAV_DATA_BYTES, 1), no_clock)
+            Take::create(dir, "K", &["mix".to_string()], spec(Format::Mp3, 96000, MAX_WAV_DATA_BYTES, 1), no_clock)
                 .unwrap();
         assert_eq!(t.sample_rate(), 48000);
         assert!(
@@ -3386,15 +3383,14 @@ mod tests {
             let s = snr(&want, &all, at - 1200..at + 1200);
             assert!(s > 40.0, "at {at}: {s:.1} dB");
         }
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn mp3_take_follows_the_servers_sample_rate() {
-        let dir = tmpdir("mp3-rate");
+        let scratch = tmpdir("mp3-rate");
+        let dir = scratch.path();
         let labels = vec!["1-Mic".to_string()];
-        let mut t =
-            Take::create(&dir, "R", &labels, spec(Format::Mp3, 48000, MAX_WAV_DATA_BYTES, 0), no_clock).unwrap();
+        let mut t = Take::create(dir, "R", &labels, spec(Format::Mp3, 48000, MAX_WAV_DATA_BYTES, 0), no_clock).unwrap();
         // before anything is written the file just takes the new rate
         t.change_rate(44100).unwrap();
         t.emit(4410, |_, f| ((f as f32 / 4410.0) - 0.5, 0.25)).unwrap();
@@ -3413,7 +3409,6 @@ mod tests {
         let (r1, a) = read_mp3(&files[0]);
         let (r2, b) = read_mp3(&files[1]);
         assert_eq!((r1, a.len() / 2, r2, b.len() / 2), (44100, 4410, 48000, 4800));
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// Real engine -> recorder -> MP3 files: every track starts on the same
@@ -3421,7 +3416,8 @@ mod tests {
     #[test]
     fn engine_to_mp3_files_are_sample_aligned() {
         const N: usize = 256;
-        let dir = tmpdir("engine-mp3");
+        let scratch = tmpdir("engine-mp3");
+        let dir = scratch.path();
         let sh = Shared::new();
         let tap = RecTap::new();
         let mut eng = Engine::new(sh.clone());
@@ -3476,12 +3472,12 @@ mod tests {
         let peak = |v: &[f32]| (0..v.len() / 2).max_by(|&a, &b| v[2 * a].abs().total_cmp(&v[2 * b].abs())).unwrap();
         assert_eq!(peak(&strip), 77 * N + 100, "the impulse where it was recorded");
         assert_eq!(peak(&bus), peak(&strip), "both tracks on the same sample");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn recorder_refuses_bad_starts() {
-        let dir = tmpdir("refuse");
+        let scratch = tmpdir("refuse");
+        let dir = scratch.path();
         let rec =
             Recorder::new(RecTap::new(), 48000, Settings { folder: dir.display().to_string(), ..Settings::default() });
         let names: Vec<String> = (0..NUM_SOURCES).map(|i| format!("ch{i}")).collect();
@@ -3493,6 +3489,5 @@ mod tests {
         rec.shutdown();
         assert!(!rec.tap().is_active());
         assert!(rec.start(1, &names, "y").is_err(), "no starts after shutdown");
-        crate::util::scrub_dir(&dir);
     }
 }
