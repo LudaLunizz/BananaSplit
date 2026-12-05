@@ -38,6 +38,8 @@ pub mod release;
 pub mod ring;
 pub mod rnnoise;
 pub mod scenes;
+#[doc(hidden)]
+pub mod scratch;
 pub mod tui;
 mod util;
 pub mod vban;
