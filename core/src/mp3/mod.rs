@@ -602,7 +602,7 @@ impl Reader {
             frame.extend_from_slice(self.bytes_at(at, n)?);
             self.file_pos += n as u64;
             self.next_frame += 1;
-            let ok = self.dec.decode(&frame, &mut self.pcm).is_some();
+            let ok = self.dec.decode(&frame, &mut self.pcm);
             self.frame = frame;
             if ok {
                 return Ok(true);
@@ -657,13 +657,9 @@ mod tests {
     use super::enc::{CODEC_DELAY, DECODER_DELAY, Encoder, FRAME, crc16};
     use super::*;
     use std::f64::consts::PI;
-    use std::path::PathBuf;
 
-    fn tmpdir(tag: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("bs-mp3-{tag}-{}", std::process::id()));
-        crate::util::scrub_dir(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
+    fn tmpdir(tag: &str) -> crate::scratch::Scratch {
+        crate::scratch::Scratch::new(&format!("mp3-{tag}"))
     }
 
     /// A whole file as the recorder writes it: Info frame, frames, Info again.
@@ -710,7 +706,8 @@ mod tests {
     /// encoder up) is longer than the audio so far, and is not played.
     #[test]
     fn a_new_part_read_after_its_first_frame_plays_no_lead_in() {
-        let d = tmpdir("lead-in");
+        let scratch = tmpdir("lead-in");
+        let d = scratch.path();
         let tone: Vec<f32> = (0..FRAME).flat_map(|i| [(i as f32 * 0.13).sin() * 0.9; 2]).collect();
         let mut e = Encoder::new(48000, 320).unwrap();
         let mut body = Vec::new();
@@ -724,7 +721,6 @@ mod tests {
         assert!(info.exact && info.frames == 1, "one frame so far: {} frames", info.frames);
         let loud = out.iter().fold(0.0f32, |m, v| m.max(v.abs()));
         assert!(loud < 0.01, "{} samples, the lead-in's tone ({loud}) is played", out.len() / 2);
-        crate::util::scrub_dir(d);
     }
 
     #[test]
@@ -761,7 +757,8 @@ mod tests {
     /// delay and padding removed), the same level, little noise.
     #[test]
     fn round_trip_keeps_length_level_and_timing() {
-        let d = tmpdir("roundtrip");
+        let scratch = tmpdir("roundtrip");
+        let d = scratch.path();
         for rate in [32000, 44100, 48000] {
             for kbps in [128, 320] {
                 let n = 61_237;
@@ -789,12 +786,12 @@ mod tests {
                 assert!(snr > if kbps == 320 { 40.0 } else { 30.0 }, "{rate} {kbps}: SNR {snr:.1} dB");
             }
         }
-        crate::util::scrub_dir(d);
     }
 
     #[test]
     fn short_and_empty_streams_keep_their_length() {
-        let d = tmpdir("short");
+        let scratch = tmpdir("short");
+        let d = scratch.path();
         for n in [0usize, 1, 575, 576, 1151, 1152, 1153, 2304, 4000] {
             let p = d.join(format!("{n}.mp3"));
             std::fs::write(&p, encode(48000, 320, &signal(48000, n))).unwrap();
@@ -809,13 +806,13 @@ mod tests {
                 "{n}: {padding}"
             );
         }
-        crate::util::scrub_dir(d);
     }
 
     /// A seek lands on exactly the sample a straight read gives there.
     #[test]
     fn seeking_is_sample_exact() {
-        let d = tmpdir("seek");
+        let scratch = tmpdir("seek");
+        let d = scratch.path();
         for rate in [44100, 48000] {
             let n = 3 * rate as usize + 123;
             let p = d.join(format!("{rate}.mp3"));
@@ -832,14 +829,14 @@ mod tests {
                 assert!(got == want, "{rate}: samples differ after a seek to {pos}");
             }
         }
-        crate::util::scrub_dir(d);
     }
 
     /// A seek in a VBR file (frames of very different sizes, no table of
     /// contents to lean on) lands on exactly the sample a straight read gives.
     #[test]
     fn seeking_in_vbr_is_sample_exact() {
-        let d = tmpdir("seek-vbr");
+        let scratch = tmpdir("seek-vbr");
+        let d = scratch.path();
         let drop_info = |b: Vec<u8>| {
             let skip = Header::parse(&b).unwrap().frame_len;
             b[skip..].to_vec()
@@ -860,7 +857,6 @@ mod tests {
             assert_eq!(got.len(), want.len(), "at {pos}");
             assert!(got == want, "samples differ after a seek to {pos}");
         }
-        crate::util::scrub_dir(d);
     }
 
     /// A bitrate whose frame is too short for the Info frame is refused, not a panic.
@@ -921,7 +917,8 @@ mod tests {
 
     #[test]
     fn tags_around_the_frames_are_skipped() {
-        let d = tmpdir("tags");
+        let scratch = tmpdir("tags");
+        let d = scratch.path();
         let n = 20_000;
         let body = encode(48000, 192, &signal(48000, n));
         let plain = d.join("plain.mp3");
@@ -959,14 +956,14 @@ mod tests {
         // the same audio, CODEC_DELAY later
         let skip = 2 * CODEC_DELAY as usize;
         assert_eq!(&out[skip..skip + 2 * n], &want[..]);
-        crate::util::scrub_dir(d);
     }
 
     /// A VBR stream with no Xing/VBRI frame: counted frame by frame, so the
     /// count is what the decoder gives (not a guess from the first frame).
     #[test]
     fn vbr_without_a_header_is_counted() {
-        let d = tmpdir("vbr-raw");
+        let scratch = tmpdir("vbr-raw");
+        let d = scratch.path();
         let drop_info = |b: Vec<u8>| {
             let skip = Header::parse(&b).unwrap().frame_len;
             b[skip..].to_vec()
@@ -978,28 +975,28 @@ mod tests {
         let (info, out) = read_all(&p);
         assert!(info.vbr && !info.exact);
         assert_eq!(info.samples * 2, out.len() as u64, "{:.2} s counted", info.secs());
-        crate::util::scrub_dir(d);
     }
 
     /// Four bytes that look like a frame header near the end of a small
     /// file, with no frame behind them, do not make it an MP3.
     #[test]
     fn a_lone_false_sync_is_not_an_mp3() {
-        let d = tmpdir("false-sync");
+        let scratch = tmpdir("false-sync");
+        let d = scratch.path();
         let p = d.join("notes.mp3");
         let mut b = vec![0u8; 300];
         b.extend_from_slice(&[0xFF, 0xFB, 0x90, 0x64]); // 128 kbit/s, 44.1 kHz: 417 bytes
         b.extend_from_slice(&[0u8; 100]);
         std::fs::write(&p, &b).unwrap();
         assert!(probe(&p).is_err_and(|e| e.contains("not an MP3")));
-        crate::util::scrub_dir(d);
     }
 
     /// A walk cut short (by its limit, or trailing data that is no tag) is
     /// finished from the frames' average size, not the first frame's.
     #[test]
     fn a_short_walk_is_finished_from_the_average() {
-        let d = tmpdir("vbr-short");
+        let scratch = tmpdir("vbr-short");
+        let d = scratch.path();
         let drop_info = |b: Vec<u8>| {
             let skip = Header::parse(&b).unwrap().frame_len;
             b[skip..].to_vec()
@@ -1022,13 +1019,13 @@ mod tests {
         assert!((half as f64 - exact as f64).abs() / (exact as f64) < 0.35, "{half} of {exact}");
         info.audio_end = info.audio_start; // nothing to walk
         assert_eq!(count_frames(&mut f, &info, &first, u64::MAX).unwrap(), None);
-        crate::util::scrub_dir(d);
     }
 
     /// Damaged files never panic, and decode to finite samples.
     #[test]
     fn damaged_input_never_panics() {
-        let d = tmpdir("damaged");
+        let scratch = tmpdir("damaged");
+        let d = scratch.path();
         let good = encode(48000, 320, &signal(48000, 30_000));
         let mut seed = 99u32;
         let mut rnd = || {
@@ -1078,7 +1075,6 @@ mod tests {
                 assert!(out.iter().all(|v| v.is_finite()));
             }
         }
-        crate::util::scrub_dir(d);
     }
 
     /// Mid/side for the same sound on both sides, left/right for a sound on one.
@@ -1105,7 +1101,8 @@ mod tests {
     /// before them (pre-echo).
     #[test]
     fn attacks_get_short_blocks() {
-        let d = tmpdir("attack");
+        let scratch = tmpdir("attack");
+        let d = scratch.path();
         let rate = 48000;
         let n = rate as usize;
         let src: Vec<f32> = (0..n)
@@ -1145,12 +1142,12 @@ mod tests {
             let pre = (at - 960..at - 192).map(|i| out[2 * i].abs()).fold(0f32, f32::max);
             assert!(pre < 0.7 * 0.0018, "click {c}: {pre} before it");
         }
-        crate::util::scrub_dir(d);
     }
 
     #[test]
     fn samples_beyond_full_scale_are_clipped_and_nan_is_silence() {
-        let d = tmpdir("clip");
+        let scratch = tmpdir("clip");
+        let d = scratch.path();
         let lr: Vec<f32> =
             (0..10_000).flat_map(|i| if i % 100 == 0 { [f32::NAN, f32::INFINITY] } else { [3.0, -3.0] }).collect();
         let p = d.join("x.mp3");
@@ -1158,6 +1155,5 @@ mod tests {
         let (_, out) = read_all(&p);
         assert_eq!(out.len(), 20_000);
         assert!(out.iter().all(|v| v.is_finite() && v.abs() < 1.3));
-        crate::util::scrub_dir(d);
     }
 }

@@ -248,7 +248,7 @@ pub struct BandParams {
     pub freq: AtomicF32,
     /// Gain, dB (ignored by cuts and the notch).
     pub gain_db: AtomicF32,
-    /// Q.
+    /// Width of the band, `MIN_Q`..`MAX_Q` (a plain number, no unit; higher is narrower).
     pub q: AtomicF32,
 }
 

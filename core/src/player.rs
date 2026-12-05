@@ -1585,11 +1585,8 @@ mod tests {
     use crate::recorder::{Format, wav_header};
     use std::io::Write;
 
-    fn tmpdir(tag: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("bs-player-{tag}-{}", std::process::id()));
-        crate::util::scrub_dir(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
+    fn tmpdir(tag: &str) -> crate::scratch::Scratch {
+        crate::scratch::Scratch::new(&format!("player-{tag}"))
     }
 
     /// A WAV file with `frames` stereo frames from `f(frame) -> (l, r)`.
@@ -1656,7 +1653,8 @@ mod tests {
 
     #[test]
     fn reads_our_own_formats_exactly() {
-        let d = tmpdir("own");
+        let scratch = tmpdir("own");
+        let d = scratch.path();
         for (fmtk, tol) in [(Format::Wav16, 1.0 / 32767.0), (Format::Wav24, 1.0 / 8_388_607.0), (Format::Wav32f, 0.0)] {
             let p = d.join(format!("{}.wav", fmtk.as_str()));
             write_wav(&p, fmtk, 44_100, 1000, |i| ((i as f32 / 1000.0) - 0.5, -0.25));
@@ -1669,12 +1667,12 @@ mod tests {
                 assert!((v[2 * i + 1] + 0.25).abs() <= tol * 1.01);
             }
         }
-        crate::util::scrub_dir(d);
     }
 
     #[test]
     fn reads_other_wav_flavours() {
-        let d = tmpdir("flavours");
+        let scratch = tmpdir("flavours");
+        let d = scratch.path();
         // mono 8-bit, an odd-sized LIST chunk before the data
         let p = d.join("u8.wav");
         raw_wav(&p, &fmt(1, 1, 8000, 8), &[0, 128, 255], b"LIST\x03\x00\x00\x00abc\x00");
@@ -1727,7 +1725,6 @@ mod tests {
         assert!(read_wav_info(&p).unwrap_err().contains("RF64"));
         std::fs::write(&p, b"RIFF").unwrap();
         assert!(read_wav_info(&p).is_err());
-        crate::util::scrub_dir(d);
     }
 
     #[test]
@@ -1748,7 +1745,8 @@ mod tests {
 
     #[test]
     fn scan_groups_files() {
-        let d = tmpdir("scan");
+        let scratch = tmpdir("scan");
+        let d = scratch.path();
         let w = |name: &str, frames: usize| write_wav(&d.join(name), Format::Wav16, 48000, frames, |_| (0.1, 0.1));
         w("2026-10-21_14-03-05_mix.wav", 100);
         w("2026-10-21_14-03-05_mix_part2.wav", 50);
@@ -1759,7 +1757,7 @@ mod tests {
         std::fs::write(d.join("broken.wav"), b"nope").unwrap();
         std::fs::write(d.join("notes.txt"), b"x").unwrap();
         let mut cache = ScanCache::default();
-        let t = scan(&d, &mut cache);
+        let t = scan(d, &mut cache);
         let keys: Vec<&str> = t.iter().map(|t| t.key.as_str()).collect();
         assert_eq!(keys, ["Song", "2026-10-21_09-00-00", "2026-10-21_14-03-05"], "{t:?}");
         assert_eq!(t[1].tracks.iter().map(|t| t.label.as_str()).collect::<Vec<_>>(), ["mix", "1-Mic", "A1-Speakers"]);
@@ -1771,16 +1769,16 @@ mod tests {
         assert_eq!(t[0].when, None);
         assert_eq!(t[0].label(), "Song");
         // cached: same result, and a removed file disappears
-        assert_eq!(scan(&d, &mut cache), t);
+        assert_eq!(scan(d, &mut cache), t);
         std::fs::remove_file(d.join("Song.WAV")).unwrap();
-        assert_eq!(scan(&d, &mut cache).len(), 2);
+        assert_eq!(scan(d, &mut cache).len(), 2);
         assert!(scan(&d.join("missing"), &mut cache).is_empty());
-        crate::util::scrub_dir(d);
     }
 
     #[test]
     fn scan_changed_skips_unchanged_folders() {
-        let d = tmpdir("scanchanged");
+        let scratch = tmpdir("scanchanged");
+        let d = scratch.path();
         let day = d.join("2026-10-21");
         std::fs::create_dir_all(&day).unwrap();
         // (folder times can be as coarse as a timer tick, so changes wait)
@@ -1794,36 +1792,36 @@ mod tests {
         w(day.join("2026-10-21_09-00-00_mix.wav"));
         w(d.join("Song.wav"));
         let mut cache = ScanCache::default();
-        assert_eq!(scan_changed(&d, &mut cache, false).unwrap().len(), 2);
+        assert_eq!(scan_changed(d, &mut cache, false).unwrap().len(), 2);
         // nothing changed: no rescan, unless forced
         let before = cache.last.as_ref().map(|l| (l.sig.clone(), l.live));
-        let again = scan_changed(&d, &mut cache, false).map(|t| t.len());
+        let again = scan_changed(d, &mut cache, false).map(|t| t.len());
         let after = cache.last.as_ref().map(|l| (l.sig.clone(), l.live));
         assert_eq!(again, None, "rescanned: {before:?} -> {after:?}");
-        assert_eq!(scan_changed(&d, &mut cache, true).unwrap().len(), 2);
-        assert_eq!(scan_changed(&d, &mut cache, false), None);
+        assert_eq!(scan_changed(d, &mut cache, true).unwrap().len(), 2);
+        assert_eq!(scan_changed(d, &mut cache, false), None);
         // a new file in a day folder is noticed
         w(day.join("2026-10-21_10-00-00_mix.wav"));
-        assert_eq!(scan_changed(&d, &mut cache, false).unwrap().len(), 3);
-        assert_eq!(scan_changed(&d, &mut cache, false), None);
+        assert_eq!(scan_changed(d, &mut cache, false).unwrap().len(), 3);
+        assert_eq!(scan_changed(d, &mut cache, false), None);
         // a removed file in the main folder too
         std::thread::sleep(Duration::from_millis(50));
         std::fs::remove_file(d.join("Song.wav")).unwrap();
-        assert_eq!(scan_changed(&d, &mut cache, false).unwrap().len(), 2);
+        assert_eq!(scan_changed(d, &mut cache, false).unwrap().len(), 2);
         // another folder is always scanned
         assert_eq!(scan_changed(&d.join("missing"), &mut cache, false), Some(Vec::new()));
         assert_eq!(scan_changed(&d.join("missing"), &mut cache, false), Some(Vec::new()));
-        assert_eq!(scan_changed(&d, &mut cache, false).unwrap().len(), 2);
+        assert_eq!(scan_changed(d, &mut cache, false).unwrap().len(), 2);
         // a file written just now may still grow: rescanned every time
         w(day.join("2026-10-21_11-00-00_mix.wav"));
-        assert_eq!(scan_changed_at(&d, &mut cache, false, now).unwrap().len(), 3);
-        assert_eq!(scan_changed_at(&d, &mut cache, false, now).unwrap().len(), 3);
-        crate::util::scrub_dir(d);
+        assert_eq!(scan_changed_at(d, &mut cache, false, now).unwrap().len(), 3);
+        assert_eq!(scan_changed_at(d, &mut cache, false, now).unwrap().len(), 3);
     }
 
     #[test]
     fn scan_reads_the_day_folders() {
-        let d = tmpdir("days");
+        let scratch = tmpdir("days");
+        let d = scratch.path();
         let w = |name: &str, frames: usize| {
             let p = d.join(name);
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -1834,10 +1832,10 @@ mod tests {
         w("2026-10-29/2026-10-28_23-30-00_mix_part2.wav", 50);
         w("2026-10-29/2026-10-29_08-00-00_mix.wav", 20);
         w("other/2026-10-29_09-00-00_mix.wav", 20); // not a day folder
-        let t = scan(&d, &mut ScanCache::default());
+        let t = scan(d, &mut ScanCache::default());
         let keys: Vec<&str> = t.iter().map(|t| t.key.as_str()).collect();
         assert_eq!(keys, ["2026-10-20_12-00-00", "2026-10-28_23-30-00", "2026-10-29_08-00-00"], "{t:?}");
-        let parts: Vec<&Path> = t[1].tracks[0].parts.iter().map(|(p, _)| p.strip_prefix(&d).unwrap()).collect();
+        let parts: Vec<&Path> = t[1].tracks[0].parts.iter().map(|(p, _)| p.strip_prefix(d).unwrap()).collect();
         assert_eq!(
             parts,
             [
@@ -1846,7 +1844,6 @@ mod tests {
             ]
         );
         assert_eq!(t[1].frames, 150);
-        crate::util::scrub_dir(d);
     }
 
     /// A file of its own (no time stamp) in a day folder and one of the same
@@ -1855,11 +1852,12 @@ mod tests {
     /// same second (a take being finished), is read again.
     #[test]
     fn a_header_rewritten_in_the_same_second_is_read_again() {
-        let d = tmpdir("header-cache");
+        let scratch = tmpdir("header-cache");
+        let d = scratch.path();
         let p = d.join("2026-10-21_14-03-05_mix.wav");
         write_wav(&p, Format::Wav16, 48000, 100, |_| (0.1, 0.1));
         let mut cache = ScanCache::default();
-        assert_eq!(scan(&d, &mut cache)[0].frames, 100);
+        assert_eq!(scan(d, &mut cache)[0].frames, 100);
         // the same size, the header now says 40 frames
         std::thread::sleep(std::time::Duration::from_millis(30));
         let mut bytes = std::fs::read(&p).unwrap();
@@ -1874,24 +1872,23 @@ mod tests {
             .unwrap()
             .set_modified(t + std::time::Duration::from_millis(500))
             .unwrap();
-        assert_eq!(scan(&d, &mut cache)[0].frames, 40, "the new header, not the cached one");
-        crate::util::scrub_dir(d);
+        assert_eq!(scan(d, &mut cache)[0].frames, 40, "the new header, not the cached one");
     }
 
     #[test]
     fn same_named_files_in_two_folders_are_two_takes() {
-        let d = tmpdir("same-name");
+        let scratch = tmpdir("same-name");
+        let d = scratch.path();
         for name in ["Song.wav", "2026-10-21/Song.wav"] {
             let p = d.join(name);
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             write_wav(&p, Format::Wav16, 48000, 10, |_| (0.1, 0.1));
         }
-        let t = scan(&d, &mut ScanCache::default());
+        let t = scan(d, &mut ScanCache::default());
         let mut keys: Vec<&str> = t.iter().map(|t| t.key.as_str()).collect();
         keys.sort_unstable();
         assert_eq!(keys, ["2026-10-21/Song", "Song"], "{t:?}");
         assert!(t.iter().all(|t| t.frames == 10 && t.tracks[0].parts.len() == 1), "not one take twice as long");
-        crate::util::scrub_dir(d);
     }
 
     #[test]
@@ -1899,7 +1896,8 @@ mod tests {
         assert_eq!(naive_secs("2026-10-25_00-00-00_mix"), Some(1_792_886_400));
         assert_eq!(naive_secs("2024-02-29_23-59-59-2_mix"), Some(1_709_251_199));
         assert_eq!((stamp_suffix("2026-10-25_00-00-00"), stamp_suffix("2026-10-25_00-00-00-10")), (1, 10));
-        let d = tmpdir("order");
+        let scratch = tmpdir("order");
+        let d = scratch.path();
         // a 1 s take named `stamp`, whose file was last written at `utc_end`
         // (a stamp read as UTC), or now (copied without its times)
         let take = |stamp: &str, utc_end: Option<&str>| {
@@ -1911,10 +1909,10 @@ mod tests {
                 f.set_modified(UNIX_EPOCH + Duration::from_secs(secs)).unwrap();
             }
         };
-        let keys = || scan(&d, &mut ScanCache::default()).into_iter().map(|t| t.key).collect::<Vec<_>>();
+        let keys = || scan(d, &mut ScanCache::default()).into_iter().map(|t| t.key).collect::<Vec<_>>();
         let empty = || {
-            crate::util::scrub_dir(&d);
-            std::fs::create_dir_all(&d).unwrap();
+            crate::util::scrub_dir(d);
+            std::fs::create_dir_all(d).unwrap();
         };
         // three takes in one second: -10 after -2
         take("2026-10-21_10-00-00", None);
@@ -1943,23 +1941,22 @@ mod tests {
         take("2026-07-01_20-00-00", Some("2026-07-01_18-00-01"));
         take("2026-07-01_20-30-00", Some("2026-07-01_18-30-01"));
         assert_eq!(keys(), ["2026-07-01_20-00-00", "2026-07-01_20-30-00"]);
-        crate::util::scrub_dir(&d);
     }
 
     #[test]
     fn a_channel_called_part2_stays_one_track() {
         // what the recorder names the files of a channel "Guitar part2"
         // whose take went on past 4 GiB
-        let d = tmpdir("part2");
+        let scratch = tmpdir("part2");
+        let d = scratch.path();
         let label = crate::recorder::source_label(0, "Guitar part2");
         for f in [format!("S_{label}.wav"), format!("S_{label}_part2.wav")] {
             write_wav(&d.join(f.replace('S', "2026-10-21_14-03-05")), Format::Wav16, 48000, 10, |_| (0.1, 0.1));
         }
-        let t = scan(&d, &mut ScanCache::default());
+        let t = scan(d, &mut ScanCache::default());
         assert_eq!(t.len(), 1);
         assert_eq!(t[0].tracks.len(), 1, "{:?}", t[0].tracks);
         assert_eq!((t[0].tracks[0].label.as_str(), t[0].tracks[0].parts.len()), ("1-Guitar-part2", 2));
-        crate::util::scrub_dir(d);
     }
 
     #[test]
@@ -1967,28 +1964,28 @@ mod tests {
         // A name whose last four bytes start inside a character (a folder
         // `録音`, a file `Größe`) used to panic the scan, and with it the
         // thread that keeps the take list up to date, for good.
-        let d = tmpdir("scan-utf8");
+        let scratch = tmpdir("scan-utf8");
+        let d = scratch.path();
         std::fs::create_dir_all(d.join("録音")).unwrap();
         std::fs::write(d.join("Größe"), b"x").unwrap();
         std::fs::write(d.join("新建文件夹.txt"), b"x").unwrap();
         write_wav(&d.join("Bässe.wav"), Format::Wav16, 48000, 10, |_| (0.1, 0.1));
         write_wav(&d.join("2026-10-21_14-03-05_1-Gitarre ä.wav"), Format::Wav16, 48000, 10, |_| (0.1, 0.1));
-        let t = scan(&d, &mut ScanCache::default());
+        let t = scan(d, &mut ScanCache::default());
         let keys: Vec<&str> = t.iter().map(|t| t.key.as_str()).collect();
         assert_eq!(keys, ["Bässe", "2026-10-21_14-03-05"], "{t:?}");
         assert_eq!(t[1].tracks[0].label, "1-Gitarre ä");
-        crate::util::scrub_dir(d);
     }
 
     #[test]
     fn overview_shows_where_it_is_loud() {
-        let d = tmpdir("overview");
+        let scratch = tmpdir("overview");
+        let d = scratch.path();
         // first half silent, second half at -6 dBFS
         write_wav(&d.join("x.wav"), Format::Wav32f, 48000, 48000, |i| if i < 24000 { (0.0, 0.0) } else { (0.5, -0.5) });
-        let t = scan(&d, &mut ScanCache::default());
+        let t = scan(d, &mut ScanCache::default());
         let o = overview(&t[0], 10).unwrap();
         assert_eq!(o, [0, 0, 0, 0, 0, 50, 50, 50, 50, 50]);
-        crate::util::scrub_dir(d);
     }
 
     /// An MP3 file as the recorder writes it, from `f(frame) -> (l, r)`.
@@ -2015,7 +2012,8 @@ mod tests {
     #[test]
     fn an_mp3_of_estimated_length_plays_to_its_end() {
         use crate::mp3::enc::Encoder;
-        let d = tmpdir("mp3-estimate");
+        let scratch = tmpdir("mp3-estimate");
+        let d = scratch.path();
         let lr: Vec<f32> = (0..48_000).flat_map(|i| [tone(i, 48000), -tone(i, 48000)]).collect();
         let mut e = Encoder::new(48000, 320).unwrap();
         let mut body = Vec::new();
@@ -2041,7 +2039,6 @@ mod tests {
         let mut both = Vec::new();
         while r.read(1000, &mut both).unwrap() > 0 {}
         assert_eq!(both.len() as u64, 4 * decoded, "the next part follows");
-        crate::util::scrub_dir(d);
     }
 
     /// Seeks within an open VBR part walk its headers once, not once per
@@ -2049,7 +2046,8 @@ mod tests {
     #[test]
     fn seeks_in_one_vbr_part_walk_it_once() {
         use crate::mp3::enc::Encoder;
-        let d = tmpdir("vbr-walk-once");
+        let scratch = tmpdir("vbr-walk-once");
+        let d = scratch.path();
         let lr: Vec<f32> = (0..48_000).flat_map(|i| [tone(i, 48000), -tone(i, 48000)]).collect();
         let mut body = Vec::new();
         for kbps in [128, 320] {
@@ -2078,14 +2076,14 @@ mod tests {
             let mut fresh = TrackReader::open(&[(p.clone(), info.clone())]);
             assert!(read_at(&mut fresh, at) == got, "the same samples at {at}");
         }
-        crate::util::scrub_dir(d);
     }
 
     /// A part cut short (its header says more) does not end the take when
     /// another part follows; the last part may still be written, and ends it.
     #[test]
     fn a_cut_part_plays_on_into_the_next() {
-        let d = tmpdir("cut-part");
+        let scratch = tmpdir("cut-part");
+        let d = scratch.path();
         let (p1, p2) = (d.join("a_mix.wav"), d.join("a_mix_part2.wav"));
         write_wav(&p1, Format::Wav16, 48000, 100, |_| (0.1, 0.1));
         write_wav(&p2, Format::Wav16, 48000, 100, |_| (0.2, 0.2));
@@ -2104,13 +2102,13 @@ mod tests {
         let mut one = Vec::new();
         while r.read(30, &mut one).unwrap() > 0 {}
         assert_eq!(one.len(), 2 * 60, "the last part ends where its file does");
-        crate::util::scrub_dir(d);
     }
 
     #[test]
     fn reads_mp3_parts_as_one_track() {
         use crate::mp3::enc::{Encoder, PREROLL, TAIL};
-        let d = tmpdir("mp3-parts");
+        let scratch = tmpdir("mp3-parts");
+        let d = scratch.path();
         let lens = [30_000usize, 30_000, 12_345];
         let at: usize = lens.iter().sum();
         let lr: Vec<f32> = (0..at).flat_map(|i| [tone(i, 48000), -tone(i, 48000)]).collect();
@@ -2156,12 +2154,12 @@ mod tests {
             let want = &all[2 * pos as usize..(2 * (pos as usize + 2000)).min(all.len())];
             assert_eq!(&got[..], want, "seek to {pos}");
         }
-        crate::util::scrub_dir(d);
     }
 
     #[test]
     fn scan_lists_mp3_takes_and_keeps_same_named_files_apart() {
-        let d = tmpdir("scan-mp3");
+        let scratch = tmpdir("scan-mp3");
+        let d = scratch.path();
         let m = |name: &str, n: usize| write_mp3(&d.join(name), 48000, n, |_| (0.1, 0.1));
         m("2026-10-21_14-03-05_mix.mp3", 48000);
         m("2026-10-21_14-03-05_mix_part2.mp3", 4800);
@@ -2170,7 +2168,7 @@ mod tests {
         m("Record at noon.mp3", 1000);
         write_wav(&d.join("Record at noon.wav"), Format::Wav16, 48000, 2000, |_| (0.1, 0.1));
         std::fs::write(d.join("broken.mp3"), b"ID3 not really").unwrap();
-        let t = scan(&d, &mut ScanCache::default());
+        let t = scan(d, &mut ScanCache::default());
         let keys: Vec<&str> = t.iter().map(|t| t.key.as_str()).collect();
         assert_eq!(keys.len(), 4, "{keys:?}");
         let rec = t.iter().find(|t| t.key == "2026-10-21_14-03-05").unwrap();
@@ -2181,16 +2179,16 @@ mod tests {
         let mp3 = t.iter().find(|t| t.key == "Record at noon.mp3").unwrap();
         assert_eq!((wav.frames, wav.label()), (2000, "Record at noon.wav".to_string()));
         assert_eq!((mp3.frames, mp3.label()), (1000, "Record at noon.mp3".to_string()));
-        crate::util::scrub_dir(d);
     }
 
     /// An MP3 take at the mixer's rate plays exactly what its files decode to.
     #[test]
     fn plays_an_mp3_take_exactly() {
-        let d = tmpdir("play-mp3");
+        let scratch = tmpdir("play-mp3");
+        let d = scratch.path();
         let n = 20_000;
         write_mp3(&d.join("2026-01-01_00-00-00_mix.mp3"), 48000, n, |i| (tone(i, 48000), 0.25));
-        let takes = scan(&d, &mut ScanCache::default());
+        let takes = scan(d, &mut ScanCache::default());
         let want = read_all(&d.join("2026-01-01_00-00-00_mix.mp3"));
         assert_eq!(want.len(), 2 * n);
         let o = overview(&takes[0], 10).unwrap();
@@ -2218,7 +2216,6 @@ mod tests {
         }
         assert!(got[first + n..].iter().all(|&x| x == 0.0), "played past the end");
         p.shutdown();
-        crate::util::scrub_dir(d);
     }
 
     // ---- the real-time side ----
@@ -2358,18 +2355,18 @@ mod tests {
 
     #[test]
     fn refuses_sample_rates_it_cannot_play() {
-        let d = tmpdir("rates");
+        let scratch = tmpdir("rates");
+        let d = scratch.path();
         write_wav(&d.join("low.wav"), Format::Wav16, 1, 100, |_| (0.1, 0.1));
         write_wav(&d.join("high.wav"), Format::Wav16, 384_000, 100, |_| (0.1, 0.1));
         write_wav(&d.join("ok.wav"), Format::Wav16, 8000, 100, |_| (0.1, 0.1));
-        let takes = scan(&d, &mut ScanCache::default());
+        let takes = scan(d, &mut ScanCache::default());
         let p = Player::new(PlayTap::new(), 48000);
         let find = |k: &str| takes.iter().find(|t| t.key.contains(k)).unwrap();
         assert!(p.play(find("low"), 0.0, true).unwrap_err().contains("below 8000 Hz"));
         assert!(p.play(find("high"), 0.0, true).unwrap_err().contains("more than four times"));
         assert!(p.play(find("ok"), 0.0, true).is_ok());
         p.shutdown();
-        crate::util::scrub_dir(&d);
     }
 
     #[test]
@@ -2377,12 +2374,13 @@ mod tests {
         // feed the bus at the audio thread's pace (256 frames at 48 kHz); any
         // faster and a slow machine's decoder falls behind and underruns
         const CYCLE: Duration = Duration::from_micros(5333);
-        let d = tmpdir("play");
+        let scratch = tmpdir("play");
+        let d = scratch.path();
         // 32-bit float at the mixer's rate: what comes out is what is in the file
         write_wav(&d.join("2026-01-01_00-00-00_mix.wav"), Format::Wav32f, 48000, 30_000, |i| {
             (((i % 100) as f32 - 50.0) / 100.0, 0.25)
         });
-        let takes = scan(&d, &mut ScanCache::default());
+        let takes = scan(d, &mut ScanCache::default());
         let tap = PlayTap::new();
         let p = Player::new(tap.clone(), 48000);
         p.play(&takes[0], 0.0, true).unwrap();
@@ -2424,7 +2422,7 @@ mod tests {
             let v = 0.5 * (2.0 * std::f32::consts::PI * 1000.0 * i as f32 / 44100.0).sin();
             (v, v)
         });
-        let takes = scan(&d, &mut ScanCache::default());
+        let takes = scan(d, &mut ScanCache::default());
         p.play(&takes[1], 0.25, true).unwrap();
         let mut got = Vec::new();
         let t0 = Instant::now();
@@ -2465,7 +2463,7 @@ mod tests {
         assert_eq!((st.state, st.pos), (PlayState::Stopped, 0.0));
         // a file that disappeared is an error, not a hang
         p.play(&takes[0], 0.0, true).unwrap();
-        std::fs::remove_dir_all(&d).unwrap();
+        std::fs::remove_dir_all(d).unwrap();
         // (the reader already has the file open; the take still plays)
         let too_fast = TakeInfo { sample_rate: 400_000, ..takes[0].clone() };
         assert!(p.play(&too_fast, 0.0, true).unwrap_err().contains("four times"));

@@ -132,7 +132,7 @@ impl Source {
 /// A parsed JSON value.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Json {
-    /// `null`.
+    /// JSON's explicit "no value"; a key that is absent is not this, and [`Json::get`] answers `None` for it.
     Null,
     /// `true` or `false`.
     Bool(bool),
@@ -1175,6 +1175,7 @@ pub struct Asset {
     /// The file name.
     pub name: String,
     /// The size in bytes, as GitHub states it ([`asset_of`] never gives 0).
+    // lint-allow(write-only-field): read by the updaters of the linux, windows and macos crates
     pub size: u64,
     /// The download link; [`asset_of`] only gives one that passed
     /// [`clean_url`] against the source's download prefix and ends with `/`
