@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.33" date="2026-12-05">
+      <description>
+        <p>Last of the code clean-up: connection tokens stay out of debug text and tests use their own scratch folders. No change to how the mixer looks or sounds.</p>
+      </description>
+    </release>
     <release version="2.9.32" date="2026-12-05">
       <description>
         <p>Failures that used to vanish silently now leave a line in the error output. No change to how the mixer looks or sounds.</p>
