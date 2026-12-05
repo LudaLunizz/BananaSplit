@@ -67,7 +67,8 @@ fn hstring_text(h: HSTRING) -> String {
     String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(p, n as usize) })
 }
 
-/// `IAudioPolicyConfigFactory`.
+/// The undocumented factory behind Settings > Sound > Volume mixer that pins one app to one playback device
+/// (`IAudioPolicyConfigFactory`); it must be used on a multithreaded-apartment thread.
 struct Policy(Com<IAudioPolicyConfigFactoryVtbl>);
 
 impl Policy {

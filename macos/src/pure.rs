@@ -57,7 +57,7 @@ pub struct SigDevice<'a> {
     pub uid: &'a str,
     /// The HAL's object ID (a new one when the device comes back).
     pub id: u32,
-    /// Its name.
+    /// The name the HAL reports.
     pub name: &'a str,
     /// Input channels.
     pub inputs: u32,
@@ -347,12 +347,12 @@ pub fn tap_test_line(frames: u64, peak: f32) -> String {
     format!("tap ok: {frames} frames, peak {peak:.3}")
 }
 
-/// One device for `--status`.
+/// A device as `status_report` prints it, one line each.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StatusDevice {
-    /// Its name.
+    /// The name the HAL reports.
     pub name: String,
-    /// Its UID.
+    /// The HAL's UID, which stays the same across reconnects.
     pub uid: String,
     /// Nominal sample rate, Hz.
     pub rate: f64,

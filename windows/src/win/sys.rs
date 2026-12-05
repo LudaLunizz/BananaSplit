@@ -253,12 +253,6 @@ pub fn term_cols() -> Option<usize> {
     None
 }
 
-/// Regex port patterns are a JACK feature; Windows has none, so `None`
-/// (the pattern is treated as not compiling).
-pub fn regex_match(_pattern: &str, _text: &str) -> Option<bool> {
-    None
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -292,8 +286,20 @@ mod tests {
     fn disk_space_is_total_then_free() {
         // The system drive always holds files, so free < total; the old
         // (free, free) pair made the page's Disk line read "100% free".
-        let (total, free) = disk_space(&std::env::temp_dir().join("bs-no-such-dir/a/b")).unwrap();
+        let scratch = bananasplit_core::scratch::Scratch::new("disk");
+        let (total, free) = disk_space(&scratch.join("no-such-dir/a/b")).unwrap();
         assert!(total > 0 && free < total, "{total} {free}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn local_addresses() {
+        let ips = local_ipv4();
+        assert!(ips.iter().all(|x| !x.ip.is_loopback()), "{ips:?}");
+        // a broadcast address is another address than the host's own
+        assert!(ips.iter().all(|x| x.broadcast.is_none_or(|b| b != x.ip)), "{ips:?}");
+        // the adapter name ends where Windows' string ends
+        assert!(ips.iter().all(|x| !x.iface.contains('\0')), "{ips:?}");
     }
 
     #[test]
