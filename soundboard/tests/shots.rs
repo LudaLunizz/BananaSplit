@@ -2,6 +2,7 @@
 //! without a graphics card), with real files loading. With
 //! `SB_SHOTS=<folder>` the pictures are saved there to look at.
 
+use bananasplit_core::scratch::Scratch;
 use bananasplit_soundboard::app::App;
 use bananasplit_soundboard::board::{Board, MidiBind, Output, Pad};
 use egui_kittest::Harness;
@@ -57,9 +58,9 @@ fn board(dir: &Path) -> Board {
 
 #[test]
 fn the_board_draws() {
-    let dir = std::env::temp_dir().join(format!("sb-shots-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let b = board(&dir);
+    let scratch = Scratch::new("sb-shots");
+    let dir = scratch.path();
+    let b = board(dir);
     let app: RefCell<Option<App>> = RefCell::new(None);
     let mut h = Harness::builder().with_size([1280.0, 760.0]).wgpu().build_ui(|ui| {
         let mut a = app.borrow_mut();
@@ -88,5 +89,4 @@ fn the_board_draws() {
     if let Some(d) = std::env::var_os("SB_SHOTS") {
         img.save(Path::new(&d).join("soundboard.png")).unwrap();
     }
-    std::fs::remove_dir_all(&dir).unwrap();
 }

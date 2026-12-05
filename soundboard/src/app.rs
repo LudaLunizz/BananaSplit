@@ -1129,20 +1129,21 @@ pub fn setup(ctx: &egui::Context) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bananasplit_core::scratch::Scratch;
 
     #[test]
     fn a_folder_gives_its_sound_files_sorted() {
-        let d = std::env::temp_dir().join(format!("sb-folder-{}", std::process::id()));
+        let scratch = Scratch::new("sb-folder");
+        let d = scratch.path();
         std::fs::create_dir_all(d.join("sub")).unwrap();
         for f in ["b.mp3", "a.WAV", "notes.txt", "sub/c.opus"] {
             std::fs::write(d.join(f), b"x").unwrap();
         }
-        let (files, more) = audio_files_in(&d);
+        let (files, more) = audio_files_in(d);
         // (with / on every system: Windows gives sub\c.opus)
         let names: Vec<_> =
-            files.iter().map(|p| p.strip_prefix(&d).unwrap().to_string_lossy().replace('\\', "/")).collect();
+            files.iter().map(|p| p.strip_prefix(d).unwrap().to_string_lossy().replace('\\', "/")).collect();
         assert_eq!(names, ["a.WAV", "b.mp3", "sub/c.opus"]);
         assert!(!more);
-        std::fs::remove_dir_all(&d).unwrap();
     }
 }

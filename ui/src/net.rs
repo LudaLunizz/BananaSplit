@@ -15,12 +15,18 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// Where the server is and the key to its protected operations.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Conn {
     /// The server's port on 127.0.0.1.
     pub port: u16,
     /// The token (64 hex digits), or empty (protected operations refused).
     pub token: String,
+}
+
+impl std::fmt::Debug for Conn {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Conn").field("port", &self.port).field("token", &"<hidden>").finish()
+    }
 }
 
 /// What the background threads have to tell the window.
@@ -364,6 +370,14 @@ pub fn post(conn: &Conn, path: &str, body: &str) -> Result<String, String> {
 mod tests {
     use super::*;
     use std::net::TcpListener;
+
+    #[test]
+    fn the_token_stays_out_of_debug_output() {
+        let c = Conn { port: 8790, token: "s3cret-token".into() };
+        let shown = format!("{c:?}");
+        assert!(!shown.contains("s3cret-token"), "{shown}");
+        assert!(shown.contains("<hidden>") && shown.contains("8790"), "{shown}");
+    }
 
     #[test]
     fn a_form_is_encoded() {

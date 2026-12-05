@@ -50,6 +50,14 @@ pub struct Seen {
     pub native: isize,
 }
 
+impl Seen {
+    /// The native window handle, when it is known (not 0).
+    #[must_use]
+    pub fn handle(&self) -> Option<isize> {
+        (self.native != 0).then_some(self.native)
+    }
+}
+
 /// Wakes the window from any thread: it then asks [`Host::poll`] again.
 #[derive(Clone)]
 pub struct Waker(egui::Context);
@@ -256,15 +264,7 @@ impl eframe::App for HostedApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        let (state, online, note) = {
-            let mut g = self.link.shared.lock().unwrap_or_else(|e| e.into_inner());
-            let (note, left) = g.note_at(std::time::Instant::now());
-            if let Some(d) = left {
-                ui.ctx().request_repaint_after(d);
-            }
-            (g.state.clone(), g.online, note)
-        };
-        self.mixer.show(ui, state.as_ref(), online, note.as_deref(), &self.link);
+        crate::draw(ui, &self.link, &mut self.mixer);
     }
 }
 
@@ -371,6 +371,12 @@ fn event_loop_hook(_hidden: bool, _own_menu: bool) -> Option<eframe::EventLoopBu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unknown_window_handle_is_none() {
+        assert_eq!(Seen::default().handle(), None);
+        assert_eq!(Seen { native: 42, ..Seen::default() }.handle(), Some(42));
+    }
 
     #[test]
     fn the_saved_size_does_not_follow_the_zoom() {

@@ -309,6 +309,7 @@ pub fn save(path: &Path, board: &Board) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bananasplit_core::scratch::Scratch;
 
     #[test]
     fn midi_triggers_are_presses_only() {
@@ -372,13 +373,12 @@ mod tests {
 
     #[test]
     fn save_and_load_round_trip() {
-        let dir = std::env::temp_dir().join(format!("sb-board-{}", std::process::id()));
+        let dir = Scratch::new("sb-board");
         let path = dir.join("soundboard.json");
         assert_eq!(load(&path).unwrap(), Board::default(), "missing file = empty board");
         let mut b = Board::default();
         b.pads.push(Pad::for_file(Path::new("x.ogg")));
         save(&path, &b).unwrap();
         assert_eq!(load(&path).unwrap(), b);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -49,17 +49,23 @@ impl Sink for Link {
 
 pub use view::Sink;
 
+/// Draw the mixer from the newest state the link has; shared by the plain
+/// window ([`App`]) and the hosted one (`host`).
+pub(crate) fn draw(ui: &mut egui::Ui, link: &Link, mixer: &mut view::Mixer) {
+    let (state, online, note) = {
+        let mut g = link.shared.lock().unwrap_or_else(|e| e.into_inner());
+        let (note, left) = g.note_at(std::time::Instant::now());
+        if let Some(d) = left {
+            ui.ctx().request_repaint_after(d);
+        }
+        (g.state.clone(), g.online, note)
+    };
+    mixer.show(ui, state.as_ref(), online, note.as_deref(), link);
+}
+
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        let (state, online, note) = {
-            let mut g = self.link.shared.lock().unwrap_or_else(|e| e.into_inner());
-            let (note, left) = g.note_at(std::time::Instant::now());
-            if let Some(d) = left {
-                ui.ctx().request_repaint_after(d);
-            }
-            (g.state.clone(), g.online, note)
-        };
-        self.mixer.show(ui, state.as_ref(), online, note.as_deref(), &self.link);
+        draw(ui, &self.link, &mut self.mixer);
     }
 }
 
