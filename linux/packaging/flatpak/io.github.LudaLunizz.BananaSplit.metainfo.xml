@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.34" date="2026-12-06">
+      <description>
+        <p>Up to 8 inputs and 8 buses (V1-V5, B1-B3): the + and − buttons next to Inputs, Virtual and Outputs set how many are in use. It starts as before, with 6 inputs, V1-V3, B1 and B2.</p>
+      </description>
+    </release>
     <release version="2.9.33" date="2026-12-05">
       <description>
         <p>Last of the code clean-up: connection tokens stay out of debug text and tests use their own scratch folders. No change to how the mixer looks or sounds.</p>

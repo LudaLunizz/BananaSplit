@@ -1,6 +1,6 @@
 [package]
 name = "bananasplit"
-version = "2.9.33"
+version = "2.9.34"
 edition = "2024"
 description = "6-strip, 5-bus low-latency virtual audio mixer for Linux (JACK / PipeWire) as a desktop app, with EQ, a recorder and player, scenes and Voicemeeter-compatible VBAN"
 license = "GPL-3.0-or-later AND AGPL-3.0-only AND BSD-3-Clause AND MIT"
