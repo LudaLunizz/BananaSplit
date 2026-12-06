@@ -165,7 +165,9 @@ mod tests {
     fn report_lists_splitter_cables() {
         // all of Splitter but bus V2's microphone half ("Splitter A2") (switched off in
         // Windows), with "Splitter B1" as every app's default microphone
+        // the Splitter driver makes the classic 11 channels' cables only
         let rens: Vec<String> = (0..NUM_STRIPS + NUM_BUSES)
+            .filter(|&ch| bananasplit::engine::Layout::CLASSIC.has(ch))
             .map(|ch| {
                 let n = route::splitter_name(ch);
                 if ch < NUM_STRIPS { format!("{n} (Splitter Cables)") } else { format!("{n} Input (Splitter Cables)") }
@@ -173,7 +175,7 @@ mod tests {
             .chain(["Speakers (Realtek(R) Audio)".to_string()])
             .collect();
         let caps: Vec<String> = (0..NUM_STRIPS + NUM_BUSES)
-            .filter(|&ch| ch != NUM_STRIPS + 1)
+            .filter(|&ch| bananasplit::engine::Layout::CLASSIC.has(ch) && ch != NUM_STRIPS + 1)
             .map(|ch| {
                 let n = route::splitter_name(ch);
                 if ch < NUM_STRIPS { format!("{n} Output (Splitter Cables)") } else { format!("{n} (Splitter Cables)") }

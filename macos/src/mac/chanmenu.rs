@@ -596,7 +596,7 @@ mod tests {
         // V1 has no device of its own by default; B2 (system out) plays to the default output
         assert_eq!(v[NUM_STRIPS], ChanView { dev: "Not connected".into(), cable: false, apps: Vec::new() });
         assert_eq!(v[NUM_STRIPS + 1].dev, "External Headphones");
-        assert_eq!(v[NUM_STRIPS + 4].dev, "MacBook Pro Speakers");
+        assert_eq!(v[NUM_STRIPS + 6].dev, "MacBook Pro Speakers");
     }
 
     #[test]
@@ -647,7 +647,7 @@ mod tests {
         );
         assert!(cfg.buses[0].connect.is_empty());
         assert!(apply(DevOp::Stream { rec: false, id: 1, ch: Some(0) }, &mut cfg, &s, &mut held).is_err());
-        assert!(apply(DevOp::Nothing { ch: 11 }, &mut cfg, &s, &mut held).is_err());
+        assert!(apply(DevOp::Nothing { ch: NUM_STRIPS + NUM_BUSES }, &mut cfg, &s, &mut held).is_err());
     }
 
     #[test]
@@ -658,10 +658,10 @@ mod tests {
         for st in &mut cfg.strips {
             st.cable = false;
         }
-        cfg.buses[3].cable = false;
-        cfg.buses[4].cable = false;
+        cfg.buses[5].cable = false;
+        cfg.buses[6].cable = false;
         // B1 on: the first free cable
-        let m = apply(DevOp::Cable { ch: NUM_STRIPS + 3, on: true }, &mut cfg, &s, &mut held).unwrap();
+        let m = apply(DevOp::Cable { ch: NUM_STRIPS + 5, on: true }, &mut cfg, &s, &mut held).unwrap();
         assert!(m.starts_with("\"BlackHole 2ch\" is on: choose it as the microphone in an app to record B1"), "{m}");
         assert!(
             apply(DevOp::Cable { ch: 2, on: true }, &mut cfg, &s, &mut held)
