@@ -350,7 +350,7 @@ A channel in `ch`:
 
 | Field | |
 |---|---|
-| `id` | `1` to `6`, `V1`, `V2`, `V3`, `B1`, `B2` (until 2.8.24: `A1`, `A2`, `A3`). `name` is its name; `strip` is `true` for an input strip. |
+| `id` | `1` to `8`, `V1` to `V5`, `B1` to `B3` (until 2.8.24: `A1`, `A2`, `A3`; up to 2.9.33 `1` to `6`, `V1` to `V3`, `B1`, `B2`). `name` is its name; `strip` is `true` for an input strip. |
 | `gain`, `trim`, `pan` | dB, dB, -1 to 1. `mute`, `mono`; `link`: it is recorded; `solo` (strips only). |
 | `routes` | A bit mask over the buses (bit 0 = V1 ... bit 4 = V5, bit 5 = B1 ... bit 7 = B3): the buses a strip feeds, or a bus sends to. |
 | `from`, `via` | Buses only (from 2.8.25): what reaches the bus, as a bit mask over the channels (bits 0 to 7 = strips 1 to 8, bit 8 = V1 ... bit 12 = V5, bit 13 = B1 ... bit 15 = B3). `from`: routed or sent straight into it; `via`: reaching it only through other buses (strip 2 → V1 → B1 sets bit 1 of B1's `via`). |

@@ -141,14 +141,14 @@ async function until(pred, what, ms = 4000) {
   await strip(2).locator(".btn.solo").click();
   await until((s) => !s.anySolo, "SOLO again releases it");
   await strip(0).locator(".rt", { hasText: "B2" }).click();
-  await until((s) => (s.ch[0].routes & 16) !== 0, "route chip B2 sends strip 1 to B2");
+  await until((s) => (s.ch[0].routes & 64) !== 0, "route chip B2 sends strip 1 to B2");
   await strip(0).locator(".rt", { hasText: "B2" }).click();
-  await until((s) => (s.ch[0].routes & 16) === 0, "route chip B2 again stops it");
+  await until((s) => (s.ch[0].routes & 64) === 0, "route chip B2 again stops it");
   await strip(1).locator(".pill", { hasText: "MONO" }).click();
   await until((s) => s.ch[1].mono, "MONO makes strip 2 mono");
-  await strip(7).locator(".btn.mute").click();
-  await until((s) => s.ch[7].mute, "bus A2 MUTE");
-  await strip(7).locator(".btn.mute").click();
+  await strip(9).locator(".btn.mute").click();
+  await until((s) => s.ch[9].mute, "bus A2 MUTE");
+  await strip(9).locator(".btn.mute").click();
 
   // ---- keyboard: the selected strip ----
   await strip(4).locator(".btn.mute").click();
@@ -207,13 +207,13 @@ async function until(pred, what, ms = 4000) {
   await post({ op: "gain", ch: 3, v: -12 });
   await until((s) => s.ch[3].gain === -12, "back to -12 dB");
   // Ctrl+wheel on a fader: every strip goes to this one's new level (buses stay)
-  const busGain = (await state()).ch[6].gain;
+  const busGain = (await state()).ch[8].gain;
   await strip(3).locator(".fader").hover();
   await page.keyboard.down("Control");
   await page.mouse.wheel(0, -100);
   await page.keyboard.up("Control");
   await until((s) => [0, 1, 2, 3, 4, 5].every((c) => s.ch[c].gain === -11.5), "Ctrl+wheel up on a fader: all six strips at -11.5 dB");
-  check((await state()).ch[6].gain === busGain, "... and the buses' faders stay");
+  check((await state()).ch[8].gain === busGain, "... and the buses' faders stay");
   for (const c of [0, 1, 2, 4, 5]) await post({ op: "gain", ch: c, v: 0 });
   await post({ op: "gain", ch: 3, v: -12 });
   await until((s) => s.ch[3].gain === -12 && [0, 1, 2, 4, 5].every((c) => s.ch[c].gain === 0), "strip faders back");
@@ -251,10 +251,10 @@ async function until(pred, what, ms = 4000) {
   check((await strip(4).locator(".kval").nth(1).textContent()) === "L50", "PAN shows L50");
   await pan.dblclick();
   await until((s) => s.ch[4].pan === 0, "double-click on PAN: centre");
-  const bal = strip(6).locator(".knob").nth(1);
+  const bal = strip(8).locator(".knob").nth(1);
   await bal.focus();
   await page.keyboard.press("ArrowRight");
-  await until((s) => s.ch[6].pan === 0.05, "bus A1 BALANCE right");
+  await until((s) => s.ch[8].pan === 0.05, "bus A1 BALANCE right");
 
   // ---- rename ----
   await strip(5).locator(".name").dblclick();
@@ -290,7 +290,7 @@ async function until(pred, what, ms = 4000) {
   if (await page.locator("#eqdlg").evaluate((d) => d.open)) await page.locator("#eqclose").click();
 
   // ---- gate & compressor ----
-  check(await strip(6).locator(".pill", { hasText: "DYN" }).count() === 0, "buses have no DYN pill");
+  check(await strip(8).locator(".pill", { hasText: "DYN" }).count() === 0, "buses have no DYN pill");
   await strip(1).locator(".pill", { hasText: "DYN" }).click();
   check(await page.locator("#dyndlg").evaluate((d) => d.open), "DYN pill opens the gate and compressor editor");
   await page.locator("#gateon").click();
@@ -337,7 +337,7 @@ async function until(pred, what, ms = 4000) {
   await page.locator("[data-mode=mix]").click();
   await until((s) => s.rec.mode === "mix", "mode mix");
   await page.locator("#playto .rt", { hasText: "B1" }).click();
-  await until((s) => s.playTo === 9, "play to A1 + B1");
+  await until((s) => s.playTo === 33, "play to A1 + B1");
   await page.locator("#playto .rt", { hasText: "B1" }).click();
   await until((s) => s.playTo === 1, "play to A1 only");
 
@@ -378,11 +378,11 @@ async function until(pred, what, ms = 4000) {
   check(redraws.title === 0 && redraws.wave === 0, `an unchanged take box is left alone (1 s: ${redraws.title} title changes, ${redraws.wave} redraws)`);
   await page.locator("#playbtn").click();
   s = await until((s) => s.player.state === "playing", "PLAY plays it");
-  await until((s) => s.ch[6].m[0] > -20, "the take reaches A1 (meter above -20 dB)");
+  await until((s) => s.ch[8].m[0] > -20, "the take reaches A1 (meter above -20 dB)");
   await page.locator("#playbtn").click();
   await until((s) => s.player.state === "paused", "PAUSE pauses it");
   const pausedAt = (await state()).player.pos;
-  await until((s) => s.ch[6].m[0] < -50, "A1 goes quiet while paused", 5000);
+  await until((s) => s.ch[8].m[0] < -50, "A1 goes quiet while paused", 5000);
   check(Math.abs((await state()).player.pos - pausedAt) < 0.01, "the position holds while paused");
   const wb = await page.locator("#wavec").boundingBox();
   await page.mouse.click(wb.x + wb.width * 0.75, wb.y + wb.height / 2);
@@ -589,15 +589,15 @@ async function until(pred, what, ms = 4000) {
   await untilDev((d) => d.ch[2].conn.length === 0 && d.ch[2].connect.length === 0, "Disconnect all leaves strip 3 with nothing");
   await page.keyboard.press("Escape");
   // a bus's menu: where it plays
-  await strip(7).locator(".devb").click();
+  await strip(9).locator(".devb").click();
   await page.waitForSelector("#cmenu .ci");
   check((await page.locator("#cmenu h4").textContent()).includes("where it plays"), "a bus's menu lists where it can play");
   await menuItem("system").click();
-  await untilDev((d) => d.ch[7].conn.includes("system"), "ticking system plays A2 there");
+  await untilDev((d) => d.ch[9].conn.includes("system"), "ticking system plays A2 there");
   await menuItem("OBS").click();
-  await untilDev((d) => d.ch[7].conn.includes("OBS"), "a bus can feed a JACK program too");
+  await untilDev((d) => d.ch[9].conn.includes("OBS"), "a bus can feed a JACK program too");
   await page.locator("#cmenu .cfoot button").click();
-  await untilDev((d) => d.ch[7].conn.length === 0, "Disconnect all on A2");
+  await untilDev((d) => d.ch[9].conn.length === 0, "Disconnect all on A2");
   await page.mouse.click(5, 5);
   check(!(await page.locator("#cmenu").isVisible()), "clicking elsewhere closes the menu");
   const bad = await post({ op: "dev", ch: 0, client: "No Such Device", v: 1 });
@@ -605,60 +605,60 @@ async function until(pred, what, ms = 4000) {
 
   // ---- 2.7: a bus feeds another bus (2.8.25: set on the card of the bus it goes into) ----
   const src = (card, label) => strip(card).locator(".srcs .rt", { hasText: new RegExp("^" + label + "$") });
-  await src(6, "B1").click();
-  await until((s) => (s.ch[9].routes & 1) !== 0, "V1's FROM B1 key sends B1 into V1");
-  await until((s) => (s.ch[6].from & (1 << 9)) !== 0, "and the state says B1 goes straight into V1");
-  await untilPage(() => src(6, "B1").evaluate((e) => e.getAttribute("aria-pressed") === "true"), "the key shows it pressed");
-  await untilPage(() => src(9, "V1").evaluate((e) => e.classList.contains("loop")), "B1's V1 key is blocked (it would be a loop)");
-  await src(9, "V1").click();
+  await src(8, "B1").click();
+  await until((s) => (s.ch[13].routes & 1) !== 0, "V1's FROM B1 key sends B1 into V1");
+  await until((s) => (s.ch[8].from & (1 << 13)) !== 0, "and the state says B1 goes straight into V1");
+  await untilPage(() => src(8, "B1").evaluate((e) => e.getAttribute("aria-pressed") === "true"), "the key shows it pressed");
+  await untilPage(() => src(13, "V1").evaluate((e) => e.classList.contains("loop")), "B1's V1 key is blocked (it would be a loop)");
+  await src(13, "V1").click();
   await sleep(400);
-  check(((await state()).ch[6].routes & 8) === 0, "clicking it does not make the loop");
-  const loop = await post({ op: "route", ch: 6, bus: 3, v: 1 });
+  check(((await state()).ch[8].routes & 32) === 0, "clicking it does not make the loop");
+  const loop = await post({ op: "route", ch: 8, bus: 5, v: 1 });
   check(loop.status === 400 && loop.text.includes("loop"), "the server refuses a loop too");
-  const self = await post({ op: "route", ch: 7, bus: 1, v: 1 });
+  const self = await post({ op: "route", ch: 9, bus: 1, v: 1 });
   check(self.status === 400, "and a bus feeding itself");
-  check(await src(6, "V1").count() === 0, "a bus has no key for itself");
-  check(await strip(6).locator(".srcs .rt").count() === 10, "a bus card lists the 10 other channels");
+  check(await src(8, "V1").count() === 0, "a bus has no key for itself");
+  check(await strip(8).locator(".srcs .rt:visible").count() === 10, "a bus card lists the 10 other channels");
   // ---- 2.8.25: what reaches a bus, straight in or through another bus ----
   const routes0 = (await state()).ch[0].routes;
   await post({ op: "route", ch: 0, bus: 0, v: 0 });
-  await post({ op: "route", ch: 0, bus: 3, v: 1 });
-  await until((s) => (s.ch[6].via & 1) !== 0 && (s.ch[6].from & 1) === 0, "strip 1 → B1 → V1: V1 gets strip 1 through B1");
-  await untilPage(() => src(6, "1").evaluate((e) => e.classList.contains("via") && e.getAttribute("aria-pressed") !== "true"), "V1's key 1 is outlined, not pressed");
-  await src(6, "1").click();
-  await until((s) => (s.ch[0].routes & 1) !== 0 && (s.ch[6].from & 1) !== 0, "V1's key 1 routes strip 1 straight into V1");
-  await untilPage(() => src(6, "1").evaluate((e) => e.getAttribute("aria-pressed") === "true"), "and shows it pressed");
+  await post({ op: "route", ch: 0, bus: 5, v: 1 });
+  await until((s) => (s.ch[8].via & 1) !== 0 && (s.ch[8].from & 1) === 0, "strip 1 → B1 → V1: V1 gets strip 1 through B1");
+  await untilPage(() => src(8, "1").evaluate((e) => e.classList.contains("via") && e.getAttribute("aria-pressed") !== "true"), "V1's key 1 is outlined, not pressed");
+  await src(8, "1").click();
+  await until((s) => (s.ch[0].routes & 1) !== 0 && (s.ch[8].from & 1) !== 0, "V1's key 1 routes strip 1 straight into V1");
+  await untilPage(() => src(8, "1").evaluate((e) => e.getAttribute("aria-pressed") === "true"), "and shows it pressed");
   await untilPage(() => strip(0).locator(".foot .rt", { hasText: "V1" }).evaluate((e) => e.getAttribute("aria-pressed") === "true"), "strip 1's own V1 key agrees");
   // back as it was
   for (let b = 0; b < 5; b++) await post({ op: "route", ch: 0, bus: b, v: (routes0 >> b) & 1 });
-  await src(6, "B1").click();
-  await until((s) => (s.ch[9].routes & 1) === 0, "V1's B1 key again stops it");
+  await src(8, "B1").click();
+  await until((s) => (s.ch[13].routes & 1) === 0, "V1's B1 key again stops it");
   // ---- issue #129: the keyboard reaches the whole "From" row (1-6, then 7 8 9 0) ----
-  await strip(6).locator(".btn.mute").click();
-  await strip(6).locator(".btn.mute").click();
-  await until((s) => !s.ch[6].mute, "V1 selected, not muted");
-  check(await strip(6).evaluate((e) => e.classList.contains("sel")), "V1's card is selected");
-  check((await src(6, "B1").getAttribute("title")).includes("key 9"), "B1's key on V1's card says it is key 9");
+  await strip(8).locator(".btn.mute").click();
+  await strip(8).locator(".btn.mute").click();
+  await until((s) => !s.ch[8].mute, "V1 selected, not muted");
+  check(await strip(8).evaluate((e) => e.classList.contains("sel")), "V1's card is selected");
+  check((await src(8, "B1").getAttribute("title")).includes("key 9"), "B1's key on V1's card says it is key 9");
   await page.keyboard.press("9");
-  await until((s) => (s.ch[9].routes & 1) !== 0, "key 9 on V1's card sends B1 into V1");
+  await until((s) => (s.ch[13].routes & 1) !== 0, "key 9 on V1's card sends B1 into V1");
   await page.keyboard.press("0");
-  await until((s) => (s.ch[10].routes & 1) !== 0, "key 0 sends B2 into V1");
+  await until((s) => (s.ch[14].routes & 1) !== 0, "key 0 sends B2 into V1");
   await page.keyboard.press("0");
-  await until((s) => (s.ch[10].routes & 1) === 0, "key 0 again stops it");
+  await until((s) => (s.ch[14].routes & 1) === 0, "key 0 again stops it");
   // B1 feeds V1 now: on B1's card, V1 (key 7) would close a loop and is refused
-  await strip(9).locator(".btn.mute").click();
-  await strip(9).locator(".btn.mute").click();
-  await until((s) => !s.ch[9].mute, "B1 selected, not muted");
+  await strip(13).locator(".btn.mute").click();
+  await strip(13).locator(".btn.mute").click();
+  await until((s) => !s.ch[13].mute, "B1 selected, not muted");
   await page.keyboard.press("7");
   await sleep(400);
-  check(((await state()).ch[6].routes & 8) === 0, "key 7 on B1's card does not make the V1 → B1 loop");
-  await strip(6).locator(".btn.mute").click();
-  await strip(6).locator(".btn.mute").click();
+  check(((await state()).ch[8].routes & 32) === 0, "key 7 on B1's card does not make the V1 → B1 loop");
+  await strip(8).locator(".btn.mute").click();
+  await strip(8).locator(".btn.mute").click();
   await page.keyboard.press("9");
-  await until((s) => (s.ch[9].routes & 1) === 0, "key 9 on V1's card again stops B1 into V1");
+  await until((s) => (s.ch[13].routes & 1) === 0, "key 9 on V1's card again stops B1 into V1");
   // ---- 2.7: every output in the bottom bar ----
-  check(await page.locator("#outs .orow").count() === 5, "the bottom bar shows all five outputs");
-  check((await page.locator("#outs .orow").nth(4).textContent()).startsWith("B2"), "B2 last");
+  check(await page.locator("#outs .orow:visible").count() === 5, "the bottom bar shows all five outputs");
+  check((await page.locator("#outs .orow:visible").nth(4).textContent()).startsWith("B2"), "B2 last");
   // ---- 2.7: VBAN shows this computer's addresses ----
   await page.locator("#vbanbtn").click();
   const want = Object.values(os.networkInterfaces()).flat().filter((a) => a && a.family === "IPv4" && !a.internal).map((a) => a.address);
@@ -671,7 +671,7 @@ async function until(pred, what, ms = 4000) {
     await page.setViewportSize({ width: w, height: h });
     await sleep(250);
     const m = await page.evaluate(() => {
-      const st = [...document.querySelectorAll(".strip")].map((e) => e.getBoundingClientRect());
+      const st = [...document.querySelectorAll(".strip")].filter((e) => e.offsetParent).map((e) => e.getBoundingClientRect()); // channels not in use are hidden
       const b = document.querySelector(".bottom").getBoundingClientRect(), t = document.querySelector(".top").getBoundingClientRect();
       return { tops: st.map((x) => x.top), widths: st.map((x) => x.width), bottom: b.bottom, right: b.right, left: t.left,
                sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight };
@@ -695,10 +695,10 @@ async function until(pred, what, ms = 4000) {
     return { box, full, px: parseFloat(getComputedStyle(e).fontSize), text: e.textContent };
   });
   // (a new config leaves V2 unnamed since 2.8.25: give it a long name first)
-  await post({ op: "name", ch: 7, v: "Headphones" });
-  await untilPage(() => strip(7).locator(".name").evaluate((e) => e.textContent === "Headphones"), "V2 renamed");
+  await post({ op: "name", ch: 9, v: "Headphones" });
+  await untilPage(() => strip(9).locator(".name").evaluate((e) => e.textContent === "Headphones"), "V2 renamed");
   await sleep(250);
-  const longName = await nameFit(7), shortName = await nameFit(0);
+  const longName = await nameFit(9), shortName = await nameFit(0);
   check(longName.full <= longName.box + 0.01 && longName.px < 12.5 && shortName.px === 12.5,
     `a long name fits its strip in a smaller font (${longName.text}: ${longName.px}px, ${shortName.text}: ${shortName.px}px)`);
 
@@ -716,32 +716,32 @@ async function until(pred, what, ms = 4000) {
   await until((s) => s.ch[4].mute === muted4, "and M again unmutes it");
 
   // ---- Ctrl on a limiter set above 0 dB (2.9.22): every bus copies it, nothing is cut to 0 ----
-  await post({ op: "limit", ch: 6, v: 6 });
-  await until((s) => s.ch[6].limit === 6, "V1's limiter at +6 dB (from the API)");
+  await post({ op: "limit", ch: 8, v: 6 });
+  await until((s) => s.ch[8].limit === 6, "V1's limiter at +6 dB (from the API)");
   // the box moves with the level: wait for the page to draw it there before reading where it is
-  await untilPage(() => strip(6).locator(".limbox").evaluate((e) => e.getAttribute("aria-valuenow") === "6.0"),
+  await untilPage(() => strip(8).locator(".limbox").evaluate((e) => e.getAttribute("aria-valuenow") === "6.0"),
     "... and the page shows it there");
   await sleep(100);
-  const lb = await strip(6).locator(".limbox").boundingBox();
+  const lb = await strip(8).locator(".limbox").boundingBox();
   await page.keyboard.down("Control");
   await page.mouse.move(lb.x + lb.width / 2, lb.y + lb.height / 2);
   await page.mouse.down();
   await page.mouse.up();
   await page.keyboard.up("Control");
-  await until((s) => [6, 7, 8, 9, 10].every((c) => s.ch[c].limit === 6), "Ctrl+click on it: every bus's limiter at +6 dB, not 0");
-  for (const c of [6, 7, 8, 9, 10]) await post({ op: "limit", ch: c, v: 12 });
-  await until((s) => [6, 7, 8, 9, 10].every((c) => s.ch[c].limit === 12), "limiters off again");
+  await until((s) => [8, 9, 10, 13, 14].every((c) => s.ch[c].limit === 6), "Ctrl+click on it: every bus's limiter at +6 dB, not 0");
+  for (const c of [8, 9, 10, 13, 14]) await post({ op: "limit", ch: c, v: 12 });
+  await until((s) => [8, 9, 10, 13, 14].every((c) => s.ch[c].limit === 12), "limiters off again");
   // Ctrl+wheel down on a bus meter: every limiter goes to this one's new level
-  await post({ op: "limit", ch: 7, v: -6 });
-  await until((s) => s.ch[7].limit === -6, "V2's limiter at -6 dB");
-  await untilPage(() => strip(7).locator(".limbox").evaluate((e) => e.getAttribute("aria-valuenow") === "-6.0"), "... and the page shows it");
-  await strip(7).locator(".meter").hover();
+  await post({ op: "limit", ch: 9, v: -6 });
+  await until((s) => s.ch[9].limit === -6, "V2's limiter at -6 dB");
+  await untilPage(() => strip(9).locator(".limbox").evaluate((e) => e.getAttribute("aria-valuenow") === "-6.0"), "... and the page shows it");
+  await strip(9).locator(".meter").hover();
   await page.keyboard.down("Control");
   await page.mouse.wheel(0, 100);
   await page.keyboard.up("Control");
-  await until((s) => [6, 7, 8, 9, 10].every((c) => s.ch[c].limit === -6.5), "Ctrl+wheel down on a meter: every bus's limiter at -6.5 dB");
-  for (const c of [6, 7, 8, 9, 10]) await post({ op: "limit", ch: c, v: 12 });
-  await until((s) => [6, 7, 8, 9, 10].every((c) => s.ch[c].limit === 12), "limiters off again");
+  await until((s) => [8, 9, 10, 13, 14].every((c) => s.ch[c].limit === -6.5), "Ctrl+wheel down on a meter: every bus's limiter at -6.5 dB");
+  for (const c of [8, 9, 10, 13, 14]) await post({ op: "limit", ch: c, v: 12 });
+  await until((s) => [8, 9, 10, 13, 14].every((c) => s.ch[c].limit === 12), "limiters off again");
 
   // ---- MIDI learn closed with Esc: learning stops (it held the controller for a minute) ----
   await page.locator("#menubtn").click();

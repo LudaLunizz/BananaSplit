@@ -118,22 +118,22 @@ try:
     check(pactl_log().count("load-module module-null-sink") == 8, "8 cables at start: the strips' and B1's, B2's")
     d = until(lambda d: len(d["play"]) == 2 and len(d["rec"]) == 1, "the menus list the apps that play and record")
     check(d["pulse"] and d["cables"]["ok"], "apps and cables are available")
-    check([c["cable"]["on"] for c in d["ch"]] == [True] * 6 + [False] * 3 + [True] * 2, "which channels have a cable")
-    check(d["ch"][6]["cable"]["name"] == "BananaSplit-Out-V1", "V1's cable would be BananaSplit-Out-V1")
+    check([c["cable"]["on"] for c in d["ch"]] == [True] * 6 + [False] * 7 + [True] * 2 + [False], f"which channels have a cable: {[c['cable']['on'] for c in d['ch']]}")
+    check(d["ch"][8]["cable"]["name"] == "BananaSplit-Out-V1", "V1's cable would be BananaSplit-Out-V1")
     labels = [c["label"] for c in d["strip"] if c["kind"] == "device"]
     check("Yeti Stereo Microphone Analog Stereo" in labels and "Razer Kiyo Analog Stereo" in labels, f"input devices: {labels}")
     check(not any(c["client"].startswith("BananaSplit-") for c in d["strip"] + d["bus"]), "BananaSplit's own cables are not offered as devices")
     check(any(c["default"] for c in d["strip"]), "the default input is marked")
 
     # V1 (no cable by default) becomes a virtual microphone as well
-    st, msg = post(op="cable", ch=6, v=1)
+    st, msg = post(op="cable", ch=8, v=1)
     check(st == 200 and "BananaSplit-Out-V1" in msg, f"V1's cable on: {msg}")
     check(re.search(r"load-module module-null-sink sink_name=bananasplit_out_a1 .*node.description=BananaSplit-Out-V1 media.class=Audio/Source/Virtual", pactl_log()) is not None,
           "V1's cable (node bananasplit_out_a1, the name apps remember) is a virtual microphone")
-    d = until(lambda d: d["ch"][6]["cable"]["on"], "the menu shows V1's cable on")
-    until(lambda s: s["ch"][6]["cable"] and s["cables"] == 9, "the mixer counts 9 cables", path="/api/state")
+    d = until(lambda d: d["ch"][8]["cable"]["on"], "the menu shows V1's cable on")
+    until(lambda s: s["ch"][8]["cable"] and s["cables"] == 9, "the mixer counts 9 cables", path="/api/state")
     mod = re.findall(r"^(\d+)\tmodule-null-sink\tsink_name=bananasplit_out_a1", open(log_path + ".modules").read(), re.M)
-    st, msg = post(op="cable", ch=6, v=0)
+    st, msg = post(op="cable", ch=8, v=0)
     check(st == 200 and mod and f"pactl unload-module {mod[0]}" in pactl_log(), f"V1's cable off again: {msg}")
 
     # an app into a strip, and back
@@ -145,17 +145,17 @@ try:
     st, msg = post(op="stream", kind="play", id=202, ch="none")
     check(st == 200 and "pactl move-sink-input 202 alsa_output.usb-Blue_Yeti-00.analog-stereo" in pactl_log(), f"and back to the default output: {msg}")
     until(lambda d: stream(d, "play", 202)["ch"] == -1, "the menu shows Firefox out of strip 3")
-    st, msg = post(op="stream", kind="play", id=202, ch=7)
+    st, msg = post(op="stream", kind="play", id=202, ch=9)
     check(st == 400, f"a playing app cannot go into a bus: {msg}")
 
     # a recording app takes V1's mix: V1 gets its cable for it
-    st, msg = post(op="stream", kind="rec", id=301, ch=6)
+    st, msg = post(op="stream", kind="rec", id=301, ch=8)
     check(st == 200 and "OBS now records V1" in msg, f"OBS records V1: {msg}")
     check("pactl move-source-output 301 bananasplit_out_a1" in pactl_log(), "moved to V1's virtual microphone")
-    d = until(lambda d: d["ch"][6]["cable"]["on"] and stream(d, "rec", 301)["ch"] == 6, "V1's cable is on and OBS records it")
+    d = until(lambda d: d["ch"][8]["cable"]["on"] and stream(d, "rec", 301)["ch"] == 8, "V1's cable is on and OBS records it")
     # switching the cable off: PipeWire moves OBS to the default microphone
-    st, msg = post(op="cable", ch=6, v=0)
-    until(lambda d: not d["ch"][6]["cable"]["on"] and stream(d, "rec", 301)["ch"] == -1, "V1's cable off: OBS is back on the default microphone")
+    st, msg = post(op="cable", ch=8, v=0)
+    until(lambda d: not d["ch"][8]["cable"]["on"] and stream(d, "rec", 301)["ch"] == -1, "V1's cable off: OBS is back on the default microphone")
 
     # devices: connect, the config line, disconnect
     st, msg = post(op="dev", ch=0, client="Razer Kiyo Analog Stereo", v=1)
@@ -165,11 +165,11 @@ try:
     until(lambda d: "@default" not in d["ch"][0]["connect"] and "Yeti Stereo Microphone Analog Stereo" not in d["ch"][0]["conn"], "Default input off: the default mic is disconnected")
     st, msg = post(op="dev", ch=0, client="Razer Kiyo Analog Stereo", v=0)
     until(lambda d: d["ch"][0]["conn"] == [] and d["ch"][0]["connect"] == [], "the webcam off again: strip 1 takes in only its cable")
-    st, msg = post(op="cable", ch=10, v=0)
+    st, msg = post(op="cable", ch=14, v=0)
     check(st == 200, f"B2's cable off: {msg}")
     st, msg = post(op="devpattern", ch=0, pattern="^nothing:")
     check(st == 400, f"removing a line strip 1 does not have is refused: {msg}")
-    st, msg = post(op="cable", ch=11, v=1)
+    st, msg = post(op="cable", ch=16, v=1)
     check(st == 400, "a channel that does not exist is refused")
 
     st, _ = post(op="quit")
