@@ -430,7 +430,7 @@ mod tests {
         // a device that is only called Splitter is not a cable: a missing
         // one is an error, not "not installed"
         assert!(!names_cable("Splitter"));
-        assert!(!names_cable("Splitter 7"));
+        assert!(!names_cable("Splitter 9"));
         assert!(!names_cable("Splitter Box Headphones"));
         assert_eq!(short_name("Splitter B1 Input (Splitter Cables)"), "Splitter B1 Input");
         // every channel's name parses back to that channel's output half
