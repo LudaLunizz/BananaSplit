@@ -500,7 +500,8 @@ mod tests {
     /// Every Splitter endpoint, minus the ones named in `without`.
     fn splitter(without: &[&str]) -> (Vec<DevInfo>, Vec<DevInfo>) {
         let (mut caps, mut rens) = (Vec::new(), Vec::new());
-        for ch in 0..NUM_STRIPS + NUM_BUSES {
+        // the Splitter driver makes the classic 11 channels' cables only
+        for ch in (0..NUM_STRIPS + NUM_BUSES).filter(|&ch| bananasplit::engine::Layout::CLASSIC.has(ch)) {
             let n = route::splitter_name(ch);
             let (input, output) =
                 if ch < NUM_STRIPS { (n.clone(), format!("{n} Output")) } else { (format!("{n} Input"), n) };
@@ -528,7 +529,7 @@ mod tests {
         let (caps, rens) = splitter(&[]);
         let p = build_plan_info(&cfg, &caps, &rens);
         assert!(p.ok && p.splitter && p.why.is_empty());
-        for s in 0..NUM_STRIPS {
+        for s in (0..NUM_STRIPS).filter(|&s| bananasplit::engine::Layout::CLASSIC.has(s)) {
             assert_eq!(
                 p.strip_cable[s].as_deref(),
                 Some(format!("Splitter {} Output (Splitter Cables)", s + 1).as_str())
@@ -538,7 +539,11 @@ mod tests {
                 Some(format!("Splitter {} (Splitter Cables)", s + 1).as_str())
             );
         }
-        for (b, id) in bananasplit::engine::LEGACY_BUS_IDS.iter().enumerate() {
+        for (b, id) in bananasplit::engine::LEGACY_BUS_IDS
+            .iter()
+            .enumerate()
+            .filter(|&(b, _)| bananasplit::engine::Layout::CLASSIC.has(NUM_STRIPS + b))
+        {
             assert_eq!(p.bus_cable[b].as_deref(), Some(format!("Splitter {id} Input (Splitter Cables)").as_str()));
             assert_eq!(p.bus_cable_label[b].as_deref(), Some(format!("Splitter {id} (Splitter Cables)").as_str()));
         }
@@ -550,21 +555,28 @@ mod tests {
         let cfg = Config::default();
         let (caps, rens) = splitter(&[]);
         let p = build_plan_info(&cfg, &caps, &rens);
-        assert!(p.strip_cable.iter().all(|c| c.is_some()));
-        assert_eq!(p.bus_cable.iter().map(|c| c.is_some()).collect::<Vec<_>>(), [false, false, false, true, true]);
+        // strips 7-8 are not in use by default
+        assert_eq!(
+            p.strip_cable.iter().map(|c| c.is_some()).collect::<Vec<_>>(),
+            [true, true, true, true, true, true, false, false]
+        );
+        assert_eq!(
+            p.bus_cable.iter().map(|c| c.is_some()).collect::<Vec<_>>(),
+            [false, false, false, false, false, true, true, false]
+        );
     }
 
     #[test]
     fn switching_one_cable_off_moves_no_other() {
         let mut cfg = Config::default();
         cfg.strips[1].cable = false;
-        cfg.buses[3].cable = false;
+        cfg.buses[5].cable = false;
         let (caps, rens) = splitter(&[]);
         let p = build_plan_info(&cfg, &caps, &rens);
         assert!(p.strip_cable[1].is_none());
         assert_eq!(p.strip_cable[2].as_deref(), Some("Splitter 3 Output (Splitter Cables)"));
-        assert!(p.bus_cable[3].is_none());
-        assert_eq!(p.bus_cable[4].as_deref(), Some("Splitter B2 Input (Splitter Cables)"));
+        assert!(p.bus_cable[5].is_none());
+        assert_eq!(p.bus_cable[6].as_deref(), Some("Splitter B2 Input (Splitter Cables)"));
     }
 
     #[test]
@@ -584,11 +596,11 @@ mod tests {
         // strips first: strip 2 gets CABLE, then bus B1 gets CABLE-A
         assert_eq!(p.strip_cable[1].as_deref(), Some(VB_CAPS[0]));
         assert_eq!(p.strip_cable_label[1].as_deref(), Some(VB_RENS[0]));
-        assert_eq!(p.bus_cable[3].as_deref(), Some(VB_RENS[1]));
-        assert_eq!(p.bus_cable_label[3].as_deref(), Some(VB_CAPS[1]));
+        assert_eq!(p.bus_cable[5].as_deref(), Some(VB_RENS[1]));
+        assert_eq!(p.bus_cable_label[5].as_deref(), Some(VB_CAPS[1]));
         // the others keep their Splitter cables
         assert_eq!(p.strip_cable[0].as_deref(), Some("Splitter 1 Output (Splitter Cables)"));
-        assert_eq!(p.bus_cable[4].as_deref(), Some("Splitter B2 Input (Splitter Cables)"));
+        assert_eq!(p.bus_cable[6].as_deref(), Some("Splitter B2 Input (Splitter Cables)"));
     }
 
     #[test]
@@ -608,8 +620,15 @@ mod tests {
             d
         }));
         let p = build_plan_info(&cfg, &caps, &rens);
-        let all: Vec<&str> = p.strip_cable.iter().chain(&p.bus_cable).map(|c| c.as_deref().unwrap()).collect();
-        assert_eq!(all.len(), NUM_STRIPS + NUM_BUSES);
+        let all: Vec<&str> = p
+            .strip_cable
+            .iter()
+            .chain(&p.bus_cable)
+            .enumerate()
+            .filter(|&(ch, _)| bananasplit::engine::Layout::CLASSIC.has(ch))
+            .map(|(_, c)| c.as_deref().unwrap())
+            .collect();
+        assert_eq!(all.len(), 11);
         assert!(all.iter().all(|c| c.ends_with("(Splitter Cables)")), "{all:?}");
     }
 
@@ -620,7 +639,7 @@ mod tests {
         assert!(p.ok && !p.splitter);
         assert_eq!(p.strip_cable[0].as_deref(), Some(VB_CAPS[0]));
         assert_eq!(p.strip_cable[1].as_deref(), Some(VB_CAPS[1]));
-        assert!(p.strip_cable[2].is_none() && p.bus_cable[3].is_none());
+        assert!(p.strip_cable[2].is_none() && p.bus_cable[5].is_none());
         assert!(
             no_free_cable(&p, 2)
                 .starts_with("All 2 installed VB-Audio cable pair(s) are already used. Install Splitter")
@@ -658,12 +677,12 @@ mod tests {
         let cfg = Config::default();
         let (caps, rens) = splitter(&["Splitter 4 Output", "Splitter B2"]);
         let p = build_plan_info(&cfg, &caps, &rens);
-        assert!(p.ok && p.strip_cable[3].is_none() && p.bus_cable[4].is_none());
+        assert!(p.ok && p.strip_cable[3].is_none() && p.bus_cable[6].is_none());
         assert_eq!(
             no_free_cable(&p, 3),
             "Splitter 4 is missing (switched off or renamed in the Windows sound settings?), and no VB-Audio cable pair is free"
         );
-        assert!(no_free_cable(&p, NUM_STRIPS + 4).starts_with("Splitter B2 is missing"));
+        assert!(no_free_cable(&p, NUM_STRIPS + 6).starts_with("Splitter B2 is missing"));
     }
 
     #[test]
@@ -734,10 +753,10 @@ mod tests {
         for s in &mut cfg.strips {
             s.cable = false;
         }
-        cfg.buses[3].connect = vec!["cable input".into()];
+        cfg.buses[5].connect = vec!["cable input".into()];
         let p = build_plan_info(&cfg, &devs(&VB_CAPS), &devs(&VB_RENS));
-        assert_eq!(p.bus_cable[3].as_deref(), Some(VB_RENS[1]));
-        assert_eq!(p.bus_cable[4].as_deref(), Some(VB_RENS[0]));
+        assert_eq!(p.bus_cable[5].as_deref(), Some(VB_RENS[1]));
+        assert_eq!(p.bus_cable[6].as_deref(), Some(VB_RENS[0]));
     }
 
     #[test]
@@ -746,7 +765,7 @@ mod tests {
         cfg.strips[0].connect = vec!["@default".into(), "Mic \"<1>\"".into()];
         // as up to 2.8.24: the first bus on the default output, B2 on none
         cfg.buses[0].connect = vec!["@default".into()];
-        cfg.buses[4].connect = vec![];
+        cfg.buses[6].connect = vec![];
         let (caps, rens) = splitter(&[]);
         let devs = Devs { caps, rens, def_cap: Some("id0".into()), def_ren: None };
         let o = list_with(&cfg, &Ok(devs));
@@ -757,7 +776,10 @@ mod tests {
             o.contains(r#"{"id":"V1","cable":{"on":false,"name":"Virtual cable"},"conn":[],"connect":["@default"]}"#),
             "{o}"
         );
-        assert!(o.ends_with(r#"{"id":"B2","cable":{"on":true,"name":"Splitter B2"},"conn":[],"connect":[]}]}"#), "{o}");
+        assert!(
+            o.ends_with(r#"{"id":"B2","cable":{"on":true,"name":"Splitter B2"},"conn":[],"connect":[]},{"id":"B3","cable":{"on":false,"name":"Virtual cable"},"conn":[],"connect":[]}]}"#),
+            "{o}"
+        );
         // real devices: what a line brings in is named as the device list
         // names it (the page ticks it), each once, the cable left out
         let (mut caps, mut rens) = splitter(&[]);

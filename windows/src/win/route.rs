@@ -371,22 +371,23 @@ mod tests {
         assert_eq!(splitter_cable("Splitter 1 (Splitter Cables)"), Some((0, Input)));
         assert_eq!(splitter_cable("Splitter 6 Output (Splitter Cables)"), Some((5, Output)));
         // buses: the bus plays into "Splitter B1 Input", apps record "Splitter B1"
-        assert_eq!(splitter_cable("Splitter A1 Input (Splitter Cables)"), Some((6, Input)));
-        assert_eq!(splitter_cable("Splitter A3 (Splitter Cables)"), Some((8, Output)));
-        assert_eq!(splitter_cable("Splitter B1 (Splitter Cables)"), Some((9, Output)));
-        assert_eq!(splitter_cable("Splitter B2 Input (Splitter Cables)"), Some((10, Input)));
+        assert_eq!(splitter_cable("Splitter A1 Input (Splitter Cables)"), Some((8, Input)));
+        assert_eq!(splitter_cable("Splitter A3 (Splitter Cables)"), Some((10, Output)));
+        assert_eq!(splitter_cable("Splitter B1 (Splitter Cables)"), Some((13, Output)));
+        assert_eq!(splitter_cable("Splitter B2 Input (Splitter Cables)"), Some((14, Input)));
         // case doesn't matter, the name does
         assert_eq!(splitter_cable("SPLITTER 3 output (splitter cables)"), Some((2, Output)));
-        assert_eq!(splitter_cable("splitter b2 (SPLITTER CABLES)"), Some((10, Output)));
+        assert_eq!(splitter_cable("splitter b2 (SPLITTER CABLES)"), Some((14, Output)));
+        // names the driver does not make but the channels have (strip 7, B3)
+        assert_eq!(splitter_cable("Splitter 7 (Splitter Cables)"), Some((6, Input)));
+        assert_eq!(splitter_cable("Splitter B3 (Splitter Cables)"), Some((15, Output)));
         for name in [
-            "Splitter 7 (Splitter Cables)",
             "Splitter 0 Output (Splitter Cables)",
             "Splitter 01 (Splitter Cables)",
             "Splitter +1 (Splitter Cables)",
             "Splitter 1x (Splitter Cables)",
             "Splitter 1 Input (Splitter Cables)",
             "Splitter B1 Output (Splitter Cables)",
-            "Splitter B3 (Splitter Cables)",
             "Splitter C1 Input (Splitter Cables)",
             "Splitter (Splitter Cables)",
             "Splitter 2 Output Output (Splitter Cables)",
@@ -452,12 +453,12 @@ mod tests {
         let rens = devs(&["Splitter 1 (Splitter Cables)", "Splitter B1 Input (Splitter Cables)"]);
         // (input in rens, output in caps)
         assert_eq!(splitter_pair(&caps, &rens, 0), Some((0, 1)));
-        assert_eq!(splitter_pair(&caps, &rens, 9), Some((1, 2)));
+        assert_eq!(splitter_pair(&caps, &rens, NUM_STRIPS + 5), Some((1, 2)));
         // the lists swapped: no half is where it belongs
         assert_eq!(splitter_pair(&rens, &caps, 0), None);
         // a missing cable, and a cable with one half switched off
         assert_eq!(splitter_pair(&caps, &rens, 1), None);
-        assert_eq!(splitter_pair(&caps[..2], &rens, 9), None);
+        assert_eq!(splitter_pair(&caps[..2], &rens, NUM_STRIPS + 5), None);
     }
 
     #[test]
@@ -506,7 +507,7 @@ mod tests {
         strips[1] = vec![0];
         let mut buses = quiet.clone();
         buses[0] = vec![0];
-        buses[3] = vec![2];
+        buses[5] = vec![2];
         assert!(splitter_feedback(&caps, &rens, &strips, &buses).is_empty());
         // V1 plays into strip 1's cable too
         buses[0] = vec![0, 1];
@@ -526,7 +527,7 @@ mod tests {
             ]
         );
         // nobody plays into B1's cable: its microphone is silent, no loop
-        buses[3] = vec![];
+        buses[5] = vec![];
         assert!(splitter_feedback(&caps, &rens, &strips, &buses).is_empty());
         // and nothing at all without Splitter
         assert!(splitter_feedback(&caps[..1], &rens[..1], &none, &quiet).is_empty());
