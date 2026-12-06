@@ -443,7 +443,7 @@ mod tests {
             assert_eq!(splitter_cable(&format!("{output} ({SPLITTER_DEVICE})")), Some((ch, Output)), "{output}");
         }
         assert_eq!(splitter_name(2), "Splitter 3");
-        assert_eq!(splitter_name(NUM_STRIPS + 3), "Splitter B1");
+        assert_eq!(splitter_name(NUM_STRIPS + 5), "Splitter B1");
     }
 
     #[test]
