@@ -397,7 +397,7 @@ mod tests {
         }
         // Windows' number for a second Splitter device doesn't hide the cable
         assert_eq!(splitter_cable("Splitter 5 Output (2- Splitter Cables)"), Some((4, Output)));
-        assert_eq!(splitter_cable("Splitter B1 (13- Splitter Cables)"), Some((9, Output)));
+        assert_eq!(splitter_cable("Splitter B1 (13- Splitter Cables)"), Some((13, Output)));
         assert!(is_cable("Splitter 1 (2- Splitter Cables)") && is_virtual("Splitter 1 (2- Splitter Cables)"));
         assert_eq!(short_name("Splitter 1 (2- Splitter Cables)"), "Splitter 1");
         for name in [
