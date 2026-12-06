@@ -96,25 +96,82 @@ use std::array;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU16, AtomicU32, Ordering::Relaxed};
 
-/// Number of input strips (shown as 1..6; index 0..5).
-pub const NUM_STRIPS: usize = 6;
-/// Number of output buses (index 0..4 for V1, V2, V3, B1, B2; see [`BUS_IDS`]).
-pub const NUM_BUSES: usize = 5;
-/// The buses as people see them: V1..V3 are mixes in the middle of the
+/// Number of input strips (shown as 1..8; index 0..7). How many of them are
+/// in use is the config's [`crate::config::Layout`]; the others are silent.
+pub const NUM_STRIPS: usize = 8;
+/// Number of output buses (index 0..7 for V1..V5, B1..B3; see [`BUS_IDS`]).
+pub const NUM_BUSES: usize = 8;
+/// The buses as people see them: V1..V5 are mixes in the middle of the
 /// line (inputs go into them, they feed B1/B2 and may also play to a device
 /// of their own), B1 is the mic out (a virtual microphone for Discord, OBS,
-/// ...) and B2 the system out (the default output device). Any bus can have
-/// a device, a virtual cable, or both (its `connect` lines and its `cable`
-/// decide).
-pub const BUS_IDS: [&str; NUM_BUSES] = ["V1", "V2", "V3", "B1", "B2"];
+/// ...), B2 the system out (the default output device) and B3 one more
+/// virtual output. Any bus can have a device, a virtual cable, or both (its
+/// `connect` lines and its `cable` decide). V4, V5 and B3 came in 2.9.34
+/// with the layout (up to then: V1..V3, B1, B2).
+pub const BUS_IDS: [&str; NUM_BUSES] = ["V1", "V2", "V3", "V4", "V5", "B1", "B2", "B3"];
 /// The names up to 2.8.24 (A1..A3 for V1..V3). Still read everywhere a bus
 /// is named (config, scenes, the API, recorder links, VBAN sources), and
 /// still used where the system or other programs remember a name: JACK /
 /// PipeWire port and cable node names (`BananaSplit:A1_L`,
 /// `bananasplit_out_a1`) and the Splitter endpoints on Windows.
-pub const LEGACY_BUS_IDS: [&str; NUM_BUSES] = ["A1", "A2", "A3", "B1", "B2"];
-/// V1..V3: the buses that are not B1/B2.
-pub const NUM_PHYSICAL_BUSES: usize = 3;
+pub const LEGACY_BUS_IDS: [&str; NUM_BUSES] = ["A1", "A2", "A3", "A4", "A5", "B1", "B2", "B3"];
+/// V1..V5: the buses before B1.
+pub const NUM_PHYSICAL_BUSES: usize = 5;
+/// Index of B1 (the mic out) and B2 (the system out) in [`BUS_IDS`].
+pub const B1: usize = NUM_PHYSICAL_BUSES;
+/// See [`B1`].
+pub const B2: usize = NUM_PHYSICAL_BUSES + 1;
+
+/// How many strips, V buses and B buses are in use (`[global]` `strips`,
+/// `v_buses`, `b_buses`). The others are silent, hidden and get no virtual
+/// cable or connection; their settings are kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Layout {
+    /// Strips in use, 1..=8: strips 1..=`strips`.
+    pub strips: usize,
+    /// V buses in use, 1..=5: V1..=V`v`.
+    pub v: usize,
+    /// B buses in use, 2..=3: B1..=B`b`.
+    pub b: usize,
+}
+
+impl Layout {
+    /// What every BananaSplit up to 2.9.33 had, and still the default.
+    pub const CLASSIC: Layout = Layout { strips: 6, v: 3, b: 2 };
+    /// The fewest of each.
+    pub const MIN: Layout = Layout { strips: 1, v: 1, b: 2 };
+    /// The most of each (Voicemeeter Potato's size).
+    pub const MAX: Layout = Layout { strips: NUM_STRIPS, v: NUM_PHYSICAL_BUSES, b: NUM_BUSES - NUM_PHYSICAL_BUSES };
+
+    /// Every count within [`Layout::MIN`] ..= [`Layout::MAX`]?
+    pub fn valid(self) -> bool {
+        (Self::MIN.strips..=Self::MAX.strips).contains(&self.strips)
+            && (Self::MIN.v..=Self::MAX.v).contains(&self.v)
+            && (Self::MIN.b..=Self::MAX.b).contains(&self.b)
+    }
+
+    /// Is channel `ch` (0..8 strips, then the buses) in use?
+    pub fn has(self, ch: usize) -> bool {
+        match ch.checked_sub(NUM_STRIPS) {
+            None => ch < self.strips,
+            Some(b) if b < NUM_PHYSICAL_BUSES => b < self.v,
+            Some(b) => b - NUM_PHYSICAL_BUSES < self.b,
+        }
+    }
+
+    /// The channels not in use, one bit per channel (see [`Shared::off`]).
+    pub fn off(self) -> u16 {
+        (0..NUM_STRIPS + NUM_BUSES).filter(|&c| !self.has(c)).fold(0, |m, c| m | 1 << c)
+    }
+
+    /// The layout an [`Layout::off`] mask was made from.
+    pub fn from_off(off: u16) -> Layout {
+        let used = |r: std::ops::Range<usize>| r.filter(|&c| off & (1 << c) == 0).count();
+        let v0 = NUM_STRIPS;
+        let b0 = NUM_STRIPS + NUM_PHYSICAL_BUSES;
+        Layout { strips: used(0..v0), v: used(v0..b0), b: used(b0..NUM_STRIPS + NUM_BUSES) }
+    }
+}
 
 /// The bus a name stands for: `V1`..`V3`, `B1`, `B2`, or the old `A1`..`A3`,
 /// in any case.
@@ -124,7 +181,7 @@ pub fn bus_index(id: &str) -> Option<usize> {
     at(&BUS_IDS).or_else(|| at(&LEGACY_BUS_IDS))
 }
 /// Bit mask with every bus set.
-pub const ALL_BUSES: u8 = (1 << NUM_BUSES) - 1;
+pub const ALL_BUSES: u8 = u8::MAX >> (8 - NUM_BUSES);
 /// Largest period the engine will process. JACK2 and PipeWire both cap at
 /// 8192 by default; we allow twice that. Larger periods produce silence and
 /// increment [`Shared::oversize_cycles`] instead of allocating.
@@ -203,7 +260,7 @@ pub struct StripParams {
     pub solo: AtomicBool,
     /// Sum left and right to mono at the strip's input (both sides get the average).
     pub mono: AtomicBool,
-    /// Bit `b` set => strip feeds bus `b` (V1 = bit 0 ... B2 = bit 4).
+    /// Bit `b` set => strip feeds bus `b` (V1 = bit 0 ... B3 = bit 7).
     pub routes: AtomicU8,
     /// Level after the fader (what the strip sends).
     pub peak: [PeakMeter; 2],
@@ -245,13 +302,40 @@ pub struct BusParams {
     pub limit: LimitParams,
 }
 
+/// [`Shared::off`]: the channels not in use, one bit per channel.
+#[derive(Debug)]
+pub struct Off(AtomicU16);
+
+impl Default for Off {
+    fn default() -> Self {
+        Off(AtomicU16::new(Layout::CLASSIC.off()))
+    }
+}
+
+impl Off {
+    /// The mask now. Lock-free; safe on the audio thread.
+    #[inline]
+    pub fn load(&self) -> u16 {
+        self.0.load(Relaxed)
+    }
+    /// Set the mask (from a [`Layout::off`]).
+    pub fn store(&self, off: u16) {
+        self.0.store(off, Relaxed)
+    }
+}
+
 /// State shared between the audio thread and the control/UI thread.
 #[derive(Debug, Default)]
 pub struct Shared {
-    /// The input strips, index 0..5 (strips 1..6).
+    /// The input strips, index 0..7 (strips 1..8).
     pub strips: [StripParams; NUM_STRIPS],
-    /// The output buses, index 0..4 in the order of [`BUS_IDS`] (V1, V2, V3, B1, B2).
+    /// The output buses, index 0..7 in the order of [`BUS_IDS`] (V1..V5, B1..B3).
     pub buses: [BusParams; NUM_BUSES],
+    /// Channels not in use (see [`Layout`]): bit 0..7 = strips 1..8, bit
+    /// 8..15 = buses V1..B3. Such a strip is silent (and its solo counts
+    /// for nothing), nothing reaches such a bus and it plays silence.
+    /// It starts as [`Layout::CLASSIC`]; the apps set it from the config.
+    pub off: Off,
     /// Incremented by the backend's xrun callback.
     pub xruns: AtomicU32,
     /// Cycles larger than MAX_FRAMES (output was silenced).
@@ -259,8 +343,8 @@ pub struct Shared {
     /// Audio cycles that panicked and were played as silence (see
     /// [`guard_cycle`]). Only grows.
     pub panics: AtomicU32,
-    /// Channels linked to the recorder: bit 0..5 = strips 1..6,
-    /// bit 6..10 = buses V1..B2 (see [`crate::recorder::source_id`]).
+    /// Channels linked to the recorder: bit 0..7 = strips 1..8,
+    /// bit 8..15 = buses V1..B3 (see [`crate::recorder::source_id`]).
     pub rec_links: AtomicU16,
     /// The audio server's sample rate, 0 = not known yet. The backend sets
     /// it once the server runs the mixer, and again whenever it changes.
@@ -275,7 +359,7 @@ impl Shared {
         Arc::new(Self::default())
     }
 
-    /// EQ of channel `ch` (0..5 strips, 6..10 buses).
+    /// EQ of channel `ch` (0..7 strips, 8..15 buses).
     pub fn eq(&self, ch: usize) -> &EqParams {
         if ch < NUM_STRIPS { &self.strips[ch].eq } else { &self.buses[ch - NUM_STRIPS].eq }
     }
@@ -298,10 +382,14 @@ impl Shared {
         array::from_fn(|b| self.buses[b].routes.load(Relaxed) & ALL_BUSES & !(1 << b))
     }
 
-    /// What reaches bus `bus` now (see [`sources`]).
+    /// What reaches bus `bus` now (see [`sources`]), from the channels in use.
     pub fn sources(&self, bus: usize) -> Sources {
-        let routes: [u8; NUM_STRIPS] = array::from_fn(|s| self.strips[s].routes.load(Relaxed));
-        sources(&routes, &self.bus_routes(), bus)
+        let off = self.off.load();
+        let on = buses_on(off);
+        let routes: [u8; NUM_STRIPS] =
+            array::from_fn(|s| if off & (1 << s) == 0 { self.strips[s].routes.load(Relaxed) & on } else { 0 });
+        let sends = self.bus_routes();
+        sources(&routes, &array::from_fn(|b| if on & (1 << b) != 0 { sends[b] & on } else { 0 }), bus)
     }
 
     /// Would bus `from` feeding bus `to` close a loop (or is it the same bus)?
@@ -309,7 +397,7 @@ impl Shared {
         from == to || reach(&self.bus_routes(), to) & (1 << from) != 0
     }
 
-    /// Link/unlink recorder source `src` (0..5 strips, 6..10 buses).
+    /// Link/unlink recorder source `src` (0..7 strips, 8..15 buses).
     pub fn toggle_rec_link(&self, src: usize) {
         if src < NUM_STRIPS + NUM_BUSES {
             self.rec_links.fetch_xor(1 << src, Relaxed);
@@ -449,7 +537,13 @@ pub(crate) fn sanitize(x: f32) -> f32 {
     if x.is_finite() { x.clamp(-MAX_SAMPLE, MAX_SAMPLE) } else { 0.0 }
 }
 
-/// What reaches one bus, as channel bits: strips 1..6 are bits 0..5, bus
+/// The buses in use, one bit per bus, from a [`Shared::off`] mask.
+#[inline]
+pub fn buses_on(off: u16) -> u8 {
+    !((off >> NUM_STRIPS) as u8) & ALL_BUSES
+}
+
+/// What reaches one bus, as channel bits: strips 1..8 are bits 0..7, bus
 /// `b` is bit `NUM_STRIPS + b` (the channel numbers of the API).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Sources {
@@ -803,7 +897,9 @@ impl Engine {
         }
 
         let shared = &*self.shared;
-        let any_solo = shared.strips.iter().any(|s| s.solo.load(Relaxed));
+        let off = shared.off.load();
+        let bus_on = buses_on(off);
+        let any_solo = shared.strips.iter().enumerate().any(|(s, p)| off & (1 << s) == 0 && p.solo.load(Relaxed));
         // Bit s set = strip s's scratch holds this cycle's post-fader signal
         // (a fully silent strip is skipped and its scratch still holds raw input).
         let mut live: u8 = 0;
@@ -812,7 +908,7 @@ impl Engine {
         // ---- strips, up to and including the fader --------------------------
         for s in 0..NUM_STRIPS {
             let p = &shared.strips[s];
-            let silenced = p.mute.load(Relaxed) || (any_solo && !p.solo.load(Relaxed));
+            let silenced = off & (1 << s) != 0 || p.mute.load(Relaxed) || (any_solo && !p.solo.load(Relaxed));
             let trim_db = p.trim_db.load();
             let trim = db_to_gain(clamp_trim(trim_db));
             // With an insert, the input gain goes before it (ramped like the
@@ -832,7 +928,7 @@ impl Engine {
                 pre0 = pre;
                 self.had_insert ^= 1 << s;
             }
-            let routes = p.routes.load(Relaxed);
+            let routes = p.routes.load(Relaxed) & bus_on;
             let route_target: [f32; NUM_BUSES] = array::from_fn(|b| if routes & (1 << b) != 0 { 1.0 } else { 0.0 });
             route_targets[s] = route_target;
             self.strip_gain[s] = target;
@@ -991,11 +1087,20 @@ impl Engine {
         if let Some(tap) = self.play.as_deref() {
             self.play_rt.mix(tap, n, out);
         }
+        // a bus not in use plays silence (the player may have filled it)
+        for (b, [l, r]) in out.iter_mut().enumerate() {
+            if bus_on & (1 << b) == 0 {
+                l[..n].fill(0.0);
+                r[..n].fill(0.0);
+            }
+        }
 
         // ---- bus masters, then their sends to other buses ---------------------
         // Every bus is finished before the buses it feeds, so a send adds no
         // latency; sends are ramped over one cycle like strip routes.
         let requested = shared.bus_routes();
+        let requested: [u8; NUM_BUSES] =
+            array::from_fn(|b| if bus_on & (1 << b) != 0 { requested[b] & bus_on } else { 0 });
         let active: [u8; NUM_BUSES] =
             array::from_fn(|b| (0..NUM_BUSES).filter(|&d| self.send_gain[b][d] != 0.0).fold(0u8, |m, d| m | 1 << d));
         let (sends, order) = bus_graph(&requested, &active);
@@ -1101,11 +1206,9 @@ mod tests {
     fn what_reaches_a_bus() {
         const V1: usize = 0;
         const V2: usize = 1;
-        const B1: usize = 3;
-        const B2: usize = 4;
         let ch = |b: usize| 1u16 << (NUM_STRIPS + b);
         // strip 1 → V1, strip 2 → B2, strip 3 → V1 and B2; V1 → B2, V2 → V1
-        let routes = [1 << V1, 1 << B2, 1 << V1 | 1 << B2, 0, 0, 0];
+        let routes = [1 << V1, 1 << B2, 1 << V1 | 1 << B2, 0, 0, 0, 0, 0];
         let mut sends = [0u8; NUM_BUSES];
         sends[V1] = 1 << B2;
         sends[V2] = 1 << V1;
@@ -1134,8 +1237,8 @@ mod tests {
             assert_eq!(bus_index(&v.to_ascii_lowercase()), Some(i));
         }
         assert_eq!(bus_index(" v2 "), Some(1));
-        assert_eq!(BUS_IDS, ["V1", "V2", "V3", "B1", "B2"]);
-        for bad in ["", "A4", "V0", "B3", "1", "V1,B1"] {
+        assert_eq!(BUS_IDS, ["V1", "V2", "V3", "V4", "V5", "B1", "B2", "B3"]);
+        for bad in ["", "A6", "V0", "V6", "B4", "1", "V1,B1"] {
             assert_eq!(bus_index(bad), None, "{bad}");
         }
     }
@@ -1148,6 +1251,7 @@ mod tests {
     impl Rig {
         fn new() -> (Rig, Arc<Shared>) {
             let sh = Shared::new();
+            sh.off.store(0); // every channel in use (the layout has a test of its own)
             (Rig { eng: Engine::new(sh.clone()), out: vec![vec![0.0; N]; NUM_BUSES * 2] }, sh)
         }
 
@@ -1193,10 +1297,10 @@ mod tests {
     }
 
     #[test]
-    fn all_six_strips_are_sample_synchronous_on_every_bus() {
+    fn all_strips_are_sample_synchronous_on_every_bus() {
         let (mut rig, sh) = Rig::new();
         for s in 0..NUM_STRIPS {
-            sh.strips[s].routes.store(0b11111, Relaxed);
+            sh.strips[s].routes.store(ALL_BUSES, Relaxed);
         }
         rig.run(N, |_, _, _| 0.0); // settle ramps
         // Each strip gets a distinct-amplitude impulse at the SAME frame 37.
@@ -1266,13 +1370,14 @@ mod tests {
         sh.strips[3].solo.store(false, Relaxed);
         rig.run(N, |s, _, _| (s + 1) as f32 * 0.01);
         rig.run(N, |s, _, _| (s + 1) as f32 * 0.01);
-        assert!(rig.bus(0, 0).iter().all(|&x| approx(x, 0.21 - 0.04)));
+        let all: f32 = (1..=NUM_STRIPS).map(|s| s as f32 * 0.01).sum();
+        assert!(rig.bus(0, 0).iter().all(|&x| approx(x, all - 0.04)));
     }
 
     #[test]
     fn routing_is_per_bus() {
         let (mut rig, sh) = Rig::new();
-        sh.strips[0].routes.store(0b01000, Relaxed); // B1 only
+        sh.strips[0].routes.store(1 << B1, Relaxed); // B1 only
         sh.strips[1].routes.store(0b00001, Relaxed); // V1 only
         rig.run(N, |_, _, _| 0.0);
         rig.run(N, |s, _, _| {
@@ -1285,7 +1390,7 @@ mod tests {
             }
         });
         assert!(rig.bus(0, 0).iter().all(|&x| approx(x, 0.5)));
-        assert!(rig.bus(3, 1).iter().all(|&x| approx(x, 0.25)));
+        assert!(rig.bus(B1, 1).iter().all(|&x| approx(x, 0.25)));
         for b in [1, 2, 4] {
             assert!(rig.bus(b, 0).iter().all(|&x| x == 0.0));
         }
@@ -1330,16 +1435,16 @@ mod tests {
     #[test]
     fn bus_gain_and_mute() {
         let (mut rig, sh) = Rig::new();
-        sh.strips[0].routes.store(0b10000, Relaxed);
-        sh.buses[4].gain_db.store(6.0);
+        sh.strips[0].routes.store(1 << B2, Relaxed);
+        sh.buses[B2].gain_db.store(6.0);
         rig.run(N, |_, _, _| 0.0);
         rig.run(N, |_, _, _| 0.1);
         rig.run(N, |_, _, _| 0.1);
-        assert!(rig.bus(4, 0).iter().all(|&x| approx(x, 0.1 * db_to_gain(6.0))));
-        sh.buses[4].mute.store(true, Relaxed);
+        assert!(rig.bus(B2, 0).iter().all(|&x| approx(x, 0.1 * db_to_gain(6.0))));
+        sh.buses[B2].mute.store(true, Relaxed);
         rig.run(N, |_, _, _| 0.1);
         rig.run(N, |_, _, _| 0.1);
-        assert!(rig.bus(4, 0).iter().all(|&x| x == 0.0));
+        assert!(rig.bus(B2, 0).iter().all(|&x| x == 0.0));
     }
 
     #[test]
@@ -1364,7 +1469,7 @@ mod tests {
         // then pushes it past f32::MAX (issue #67)
         let (mut rig, sh) = Rig::new();
         sh.strips[0].routes.store(1, Relaxed); // V1
-        sh.buses[0].routes.store(1 << 3, Relaxed); // V1 sends to B1
+        sh.buses[0].routes.store(1 << B1, Relaxed); // V1 sends to B1
         let mut bands = crate::eq::DEFAULT_BANDS;
         bands[0].gain_db = crate::eq::MAX_GAIN_DB; // low shelf: +24 dB down to DC
         for ch in [0, NUM_STRIPS] {
@@ -1384,7 +1489,7 @@ mod tests {
         for _ in 0..200 {
             rig.run(N, |s, _, _| if s == 0 { 0.01 } else { 0.0 });
         }
-        for b in [0, 3] {
+        for b in [0, B1] {
             assert!(
                 rig.bus(b, 0).iter().all(|x| x.is_finite() && x.abs() > 0.05),
                 "bus {b}: {:?}",
@@ -1575,19 +1680,19 @@ mod tests {
         let (mut rig, sh) = Rig::new();
         let tap = PlayTap::new();
         rig.eng.attach_player(tap.clone());
-        tap.routes.store(0b01000, Relaxed); // B1
-        sh.buses[3].gain_db.store(-6.0);
+        tap.routes.store(1 << B1, Relaxed); // B1
+        sh.buses[B1].gain_db.store(-6.0);
         tap.test_push(&vec![0.5f32; 2 * (START_FRAMES + 4 * N)]);
         tap.test_run(true, false);
         rig.run(N, |_, _, _| 0.0); // bus gains ramp in
         rig.run(N, |_, _, _| 0.0);
-        assert!(rig.bus(3, 0).iter().all(|&x| approx(x, 0.5 * db_to_gain(-6.0))));
+        assert!(rig.bus(B1, 0).iter().all(|&x| approx(x, 0.5 * db_to_gain(-6.0))));
         assert!(rig.bus(0, 0).iter().all(|&x| x == 0.0));
         // a strip on the same bus adds to it
-        sh.strips[1].routes.store(0b01000, Relaxed);
+        sh.strips[1].routes.store(1 << B1, Relaxed);
         rig.run(N, |s, _, _| if s == 1 { 0.25 } else { 0.0 });
         rig.run(N, |s, _, _| if s == 1 { 0.25 } else { 0.0 });
-        assert!(rig.bus(3, 1).iter().all(|&x| approx(x, 0.75 * db_to_gain(-6.0))));
+        assert!(rig.bus(B1, 1).iter().all(|&x| approx(x, 0.75 * db_to_gain(-6.0))));
         // oversize cycles still honour a flush
         tap.test_flush();
         rig.run(MAX_FRAMES + 1, |_, _, _| 0.0);
@@ -1647,10 +1752,10 @@ mod tests {
     #[test]
     fn a_bus_feeds_another_after_its_fader_in_the_same_cycle() {
         let (mut rig, sh) = Rig::new();
-        sh.strips[0].routes.store(0b01000, Relaxed); // strip 1 -> B1
+        sh.strips[0].routes.store(1 << B1, Relaxed); // strip 1 -> B1
         sh.strips[1].routes.store(0b00001, Relaxed); // strip 2 -> V1
-        sh.buses[3].gain_db.store(-6.0); // B1 fader
-        sh.buses[3].routes.store(0b00001, Relaxed); // B1 -> V1
+        sh.buses[B1].gain_db.store(-6.0); // B1 fader
+        sh.buses[B1].routes.store(0b00001, Relaxed); // B1 -> V1
         rig.run(N, |_, _, _| 0.0);
         rig.run(N, |_, _, _| 0.0);
         rig.run(N, |s, _, i| {
@@ -1672,7 +1777,7 @@ mod tests {
                 let want = if i == 37 { 0.25 + 0.5 * g } else { 0.0 };
                 assert!(approx(x, want), "V1 ch {c} frame {i}: {x}");
             }
-            assert!(approx(rig.bus(3, c)[37], 0.5 * g));
+            assert!(approx(rig.bus(B1, c)[37], 0.5 * g));
         }
         // the receiving bus's own fader applies on top
         sh.buses[0].gain_db.store(-12.0);
@@ -1680,19 +1785,19 @@ mod tests {
         rig.run(N, |s, _, _| if s == 0 { 0.5 } else { 0.0 });
         assert!(rig.bus(0, 0).iter().all(|&x| approx(x, 0.5 * g * db_to_gain(-12.0))));
         // muting B1 silences what it sends (ramped)
-        sh.buses[3].mute.store(true, Relaxed);
+        sh.buses[B1].mute.store(true, Relaxed);
         rig.run(N, |s, _, _| if s == 0 { 0.5 } else { 0.0 });
         let a1 = rig.bus(0, 0).to_vec();
         assert!(a1[0] > 0.0 && a1[N - 1] == 0.0);
         rig.run(N, |s, _, _| if s == 0 { 0.5 } else { 0.0 });
         assert!(rig.bus(0, 0).iter().all(|&x| x == 0.0));
         // a bus earlier in the list can be fed by a later one and feed another
-        sh.buses[3].mute.store(false, Relaxed);
+        sh.buses[B1].mute.store(false, Relaxed);
         sh.buses[0].gain_db.store(0.0);
-        sh.buses[3].routes.store(0, Relaxed);
-        sh.buses[4].routes.store(0b00100, Relaxed); // B2 -> V3
+        sh.buses[B1].routes.store(0, Relaxed);
+        sh.buses[B2].routes.store(0b00100, Relaxed); // B2 -> V3
         sh.buses[2].routes.store(0b00010, Relaxed); // V3 -> V2
-        sh.strips[2].routes.store(0b10000, Relaxed); // strip 3 -> B2
+        sh.strips[2].routes.store(1 << B2, Relaxed); // strip 3 -> B2
         rig.run(N, |s, _, _| if s == 2 { 0.1 } else { 0.0 });
         rig.run(N, |s, _, _| if s == 2 { 0.1 } else { 0.0 });
         assert!(rig.bus(1, 1).iter().all(|&x| approx(x, 0.1)), "B2 -> V3 -> V2");
@@ -1703,52 +1808,85 @@ mod tests {
     #[test]
     fn bus_sends_never_make_a_loop() {
         let sh = Shared::new();
-        sh.buses[0].routes.store(0b01000, Relaxed); // V1 -> B1
-        sh.buses[3].routes.store(0b10000, Relaxed); // B1 -> B2
-        assert!(sh.send_loops(4, 0), "B2 -> V1 would close V1 -> B1 -> B2 -> V1");
-        assert!(sh.send_loops(3, 3), "a bus into itself");
-        assert!(!sh.send_loops(0, 4), "V1 -> B2 is a shortcut, not a loop");
+        sh.buses[0].routes.store(1 << B1, Relaxed); // V1 -> B1
+        sh.buses[B1].routes.store(1 << B2, Relaxed); // B1 -> B2
+        assert!(sh.send_loops(B2, 0), "B2 -> V1 would close V1 -> B1 -> B2 -> V1");
+        assert!(sh.send_loops(B1, B1), "a bus into itself");
+        assert!(!sh.send_loops(0, B2), "V1 -> B2 is a shortcut, not a loop");
         assert!(!sh.send_loops(1, 0));
-        assert_eq!(reach(&sh.bus_routes(), 0), 0b11001);
+        assert_eq!(reach(&sh.bus_routes(), 0), 1 | 1 << B1 | 1 << B2);
         // even if a loop is asked for (two changes racing), the engine keeps
         // it open: no feedback, everything stays finite
         let (mut rig, sh) = Rig::new();
         sh.strips[0].routes.store(0b00001, Relaxed);
-        sh.buses[0].routes.store(0b01000, Relaxed); // V1 -> B1
-        sh.buses[3].routes.store(0b00001, Relaxed); // B1 -> V1 (loop)
+        sh.buses[0].routes.store(1 << B1, Relaxed); // V1 -> B1
+        sh.buses[B1].routes.store(0b00001, Relaxed); // B1 -> V1 (loop)
         sh.buses[0].routes.fetch_or(1, Relaxed); // its own bit is ignored
         for _ in 0..50 {
             rig.run(N, |s, _, _| if s == 0 { 0.5 } else { 0.0 });
         }
         assert!(rig.bus(0, 0).iter().all(|&x| approx(x, 0.5)), "V1 gets strip 1 once");
-        assert!(rig.bus(3, 0).iter().all(|&x| approx(x, 0.5)), "B1 gets V1");
+        assert!(rig.bus(B1, 0).iter().all(|&x| approx(x, 0.5)), "B1 gets V1");
         // turning the first send off lets the other one in, a cycle later
         sh.buses[0].routes.store(0, Relaxed);
         for _ in 0..3 {
             rig.run(N, |s, _, _| if s == 0 { 0.5 } else { 0.0 });
         }
-        assert!(rig.bus(3, 0).iter().all(|&x| x == 0.0));
+        assert!(rig.bus(B1, 0).iter().all(|&x| x == 0.0));
         assert!(rig.bus(0, 0).iter().all(|&x| approx(x, 0.5)));
-        sh.strips[0].routes.store(0b01000, Relaxed); // strip 1 -> B1 -> V1
+        sh.strips[0].routes.store(1 << B1, Relaxed); // strip 1 -> B1 -> V1
         for _ in 0..3 {
             rig.run(N, |s, _, _| if s == 0 { 0.5 } else { 0.0 });
         }
-        assert!(rig.bus(0, 0).iter().all(|&x| approx(x, 0.5)) && rig.bus(3, 0).iter().all(|&x| approx(x, 0.5)));
+        assert!(rig.bus(0, 0).iter().all(|&x| approx(x, 0.5)) && rig.bus(B1, 0).iter().all(|&x| approx(x, 0.5)));
+    }
+
+    #[test]
+    fn channels_not_in_use_are_silent_and_reach_nothing() {
+        let (mut rig, sh) = Rig::new();
+        sh.off.store(Layout::CLASSIC.off());
+        const V4: usize = 3;
+        // strip 1 and strip 7 (not in use) go to V1, V4 (not in use) and B1;
+        // a solo on strip 7 silences nobody; V4 would send to B2
+        sh.strips[0].routes.store(1 | 1 << V4 | 1 << B1, Relaxed);
+        sh.strips[6].routes.store(1 | 1 << B1, Relaxed);
+        sh.strips[6].solo.store(true, Relaxed);
+        sh.buses[V4].routes.store(1 << B2, Relaxed);
+        let play = crate::player::PlayTap::new();
+        rig.eng.attach_player(play.clone());
+        for _ in 0..3 {
+            rig.run(N, |s, _, _| [0.25, 0., 0., 0., 0., 0., 0.5, 0.][s]);
+        }
+        assert!(rig.bus(0, 0).iter().all(|&x| approx(x, 0.25)), "only strip 1 on V1");
+        assert!(rig.bus(B1, 0).iter().all(|&x| approx(x, 0.25)), "and on B1");
+        assert!(rig.bus(V4, 0).iter().chain(rig.bus(B2, 0)).all(|&x| x == 0.0), "V4 not in use: nothing");
+        assert_eq!(sh.sources(0).direct, 1, "the page sees strip 1 only");
+        assert_eq!(Layout::from_off(Layout::CLASSIC.off()), Layout::CLASSIC);
+        assert_eq!(Layout::MAX.off(), 0);
+        assert!(Layout::CLASSIC.valid() && Layout::MAX.valid() && !Layout { b: 1, ..Layout::MIN }.valid());
+        // all in use again: strip 7 and V4 sound
+        sh.off.store(Layout::MAX.off());
+        for _ in 0..3 {
+            rig.run(N, |s, _, _| [0.25, 0., 0., 0., 0., 0., 0.5, 0.][s]);
+        }
+        assert!(rig.bus(0, 0).iter().all(|&x| approx(x, 0.5)), "strip 7 soloed: only it on V1");
+        assert!(rig.bus(B2, 0).iter().all(|&x| x == 0.0), "strip 1 soloed out, so V4 is silent too");
     }
 
     #[test]
     fn bus_graph_orders_feeders_first_and_keeps_ramping_sends() {
         let none = [0u8; NUM_BUSES];
-        let (g, order) = bus_graph(&[0, 0, 0, 0b00001, 0b01000], &none); // B1 -> V1, B2 -> B1
-        assert_eq!(g, [0, 0, 0, 0b00001, 0b01000]);
+        let b1 = 1u8 << B1;
+        let (g, order) = bus_graph(&[0, 0, 0, 0, 0, 0b00001, b1, 0], &none); // B1 -> V1, B2 -> B1
+        assert_eq!(g, [0, 0, 0, 0, 0, 0b00001, b1, 0]);
         let pos = |b: usize| order.iter().position(|&x| x == b).unwrap();
-        assert!(pos(4) < pos(3) && pos(3) < pos(0));
+        assert!(pos(B2) < pos(B1) && pos(B1) < pos(0));
         let mut sorted = order;
         sorted.sort();
-        assert_eq!(sorted, [0, 1, 2, 3, 4]);
+        assert_eq!(sorted, [0, 1, 2, 3, 4, 5, 6, 7]);
         // a send still ramping out (active) wins over a new one that would loop
-        let (g, _) = bus_graph(&[0, 0, 0, 0b00001, 0], &[0b01000, 0, 0, 0, 0]);
-        assert_eq!(g, [0b01000, 0, 0, 0, 0]);
+        let (g, _) = bus_graph(&[0, 0, 0, 0, 0, 0b00001, 0, 0], &[b1, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(g, [b1, 0, 0, 0, 0, 0, 0, 0]);
     }
 
     #[test]
@@ -1814,8 +1952,8 @@ mod tests {
         use crate::dynamics::{K_ATTACK, K_DEPTH, K_KEY, K_RELEASE};
         let (mut rig, sh) = Rig::new();
         // strip 1 = mic (to B1), strip 2 = music (to B1 and B2), ducked by strip 1
-        sh.strips[0].routes.store(1 << 3, Relaxed);
-        sh.strips[1].routes.store(1 << 3 | 1 << 4, Relaxed);
+        sh.strips[0].routes.store(1 << B1, Relaxed);
+        sh.strips[1].routes.store(1 << B1 | 1 << B2, Relaxed);
         let d = &sh.strips[1].dynamics;
         d.duck_on.store(true, Relaxed);
         d.duck[K_KEY].store(1.0);
@@ -1827,7 +1965,7 @@ mod tests {
         for _ in 0..200 {
             rig.run(N, |s, _, _| if s == 1 { music } else { 0.0 });
         }
-        assert!(rig.bus(4, 0).iter().all(|&v| v == music), "no voice: untouched");
+        assert!(rig.bus(B2, 0).iter().all(|&v| v == music), "no voice: untouched");
         for _ in 0..400 {
             rig.run(N, |s, _, _| match s {
                 0 => voice,
@@ -1836,8 +1974,8 @@ mod tests {
             });
         }
         let ducked = music * db_to_gain(-20.0);
-        assert!(rig.bus(4, 0).iter().all(|&v| (v - ducked).abs() < ducked * 0.01), "B2 {}", rig.bus(4, 0)[0]);
-        assert!(rig.bus(3, 0).iter().all(|&v| (v - (ducked + voice)).abs() < 1e-3), "B1 {}", rig.bus(3, 0)[0]);
+        assert!(rig.bus(B2, 0).iter().all(|&v| (v - ducked).abs() < ducked * 0.01), "B2 {}", rig.bus(B2, 0)[0]);
+        assert!(rig.bus(B1, 0).iter().all(|&v| (v - (ducked + voice)).abs() < 1e-3), "B1 {}", rig.bus(B1, 0)[0]);
         assert!((d.duck_gr.load() + 20.0).abs() < 0.05);
         // the strip's own meter shows what it sends (ducked)
         let _ = sh.strips[1].peak[0].take();
@@ -1848,15 +1986,15 @@ mod tests {
         for _ in 0..800 {
             rig.run(N, |s, _, _| if s < 2 { [voice, music][s] } else { 0.0 });
         }
-        assert!(rig.bus(4, 0).iter().all(|&v| v == music), "{}", rig.bus(4, 0)[0]);
+        assert!(rig.bus(B2, 0).iter().all(|&v| v == music), "{}", rig.bus(B2, 0)[0]);
     }
 
     #[test]
     fn a_muted_ducked_strip_comes_back_ducked_under_speech() {
         use crate::dynamics::{K_ATTACK, K_DEPTH, K_KEY};
         let (mut rig, sh) = Rig::new();
-        sh.strips[0].routes.store(1 << 3, Relaxed);
-        sh.strips[1].routes.store(1 << 4, Relaxed);
+        sh.strips[0].routes.store(1 << B1, Relaxed);
+        sh.strips[1].routes.store(1 << B2, Relaxed);
         let d = &sh.strips[1].dynamics;
         d.duck_on.store(true, Relaxed);
         d.duck[K_KEY].store(1.0);
@@ -1881,7 +2019,7 @@ mod tests {
             rig.run(N, input); // the fader ramp opens
         }
         let ducked = music * db_to_gain(-20.0);
-        assert!(rig.bus(4, 0).iter().all(|&v| (v - ducked).abs() < ducked * 0.01), "{}", rig.bus(4, 0)[0]);
+        assert!(rig.bus(B2, 0).iter().all(|&v| (v - ducked).abs() < ducked * 0.01), "{}", rig.bus(B2, 0)[0]);
         // the first cycle after unmuting is already ducked, no swell of music
         sh.strips[1].mute.store(true, Relaxed);
         for _ in 0..8 {
@@ -1889,7 +2027,7 @@ mod tests {
         }
         sh.strips[1].mute.store(false, Relaxed);
         rig.run(N, input);
-        let first = rig.bus(4, 0).iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        let first = rig.bus(B2, 0).iter().fold(0.0f32, |m, v| m.max(v.abs()));
         assert!(first <= ducked * 1.05, "swell {first} vs {ducked}");
     }
 
@@ -1937,7 +2075,7 @@ mod tests {
     fn the_clip_guard_holds_a_hot_strip_under_its_ceiling_on_every_bus() {
         use crate::dynamics::CG_CEILING;
         let (mut rig, sh) = Rig::new();
-        sh.strips[0].routes.store(0b11111, Relaxed);
+        sh.strips[0].routes.store(ALL_BUSES, Relaxed);
         sh.strips[0].gain_db.store(12.0); // fader at the top: 0.9 in becomes 3.6
         let d = &sh.strips[0].dynamics;
         d.guard_on.store(true, Relaxed);

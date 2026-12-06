@@ -395,6 +395,10 @@ impl Backend {
         let mut followed = self.followed.borrow_mut();
 
         for row in 0..NUM_STRIPS + NUM_BUSES {
+            if !cfg.layout.has(row) {
+                w.desc.push("(not in use)".into());
+                continue;
+            }
             let (side, label, connect) = if row < NUM_STRIPS {
                 (Side::Strip, format!("strip {}", row + 1), &cfg.strips[row].connect)
             } else {

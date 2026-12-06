@@ -3,7 +3,7 @@
 //! levels, routes, a solo, a limiter. With `BS_UI_SHOTS=<folder>` the
 //! pictures are saved there to look at.
 
-use bananasplit_ui::state::State;
+use bananasplit_ui::state::{BUS_IDS, STRIPS, State};
 use bananasplit_ui::view::{Mixer, Sink};
 use eframe::egui;
 use egui_kittest::Harness;
@@ -39,18 +39,37 @@ impl Sink for Sent {
     }
 }
 
+/// A bus's place in the buses (its route bit), by its id.
+fn bus(id: &str) -> usize {
+    BUS_IDS.iter().position(|b| *b == id).unwrap()
+}
+
+/// The route bits of the buses `ids`.
+fn bits(ids: &[&str]) -> u32 {
+    ids.iter().fold(0, |m, id| m | 1 << bus(id))
+}
+
 fn busy() -> State {
     let mut s = State::parse(include_str!("../../gui/tests/pages/canned/state.json")).unwrap();
+    // The canned state has the classic 11 channels (6 strips, V1-V3, B1-B2):
+    // strips 7-8, V4-V5 and B3 put in, as a mixer with the classic layout sends them.
+    let like = |c: &bananasplit_ui::state::Chan, id: &str| bananasplit_ui::state::Chan { id: id.into(), ..c.clone() };
+    let (s6, v3, b2) = (s.ch[5].clone(), s.ch[8].clone(), s.ch[10].clone());
+    s.ch.splice(9..9, [like(&v3, "V4"), like(&v3, "V5")]);
+    s.ch.splice(6..6, [like(&s6, "7"), like(&s6, "8")]);
+    s.ch.push(like(&b2, "B3"));
     let names = ["Mic", "Discord", "Desktop", "Game", "Music", "Aux"];
     let levels = [-14.0, -22.0, -9.0, -18.0, -12.0, -60.0];
     let gains = [-3.0, -6.0, -4.5, 0.0, -12.0, 0.0];
+    let routes: [&[&str]; 6] =
+        [&["V1", "B1"], &["V1", "V2"], &["V1", "V2", "B2"], &["V1", "V2", "B2"], &["V1", "V2", "B2"], &["V1"]];
     for i in 0..6 {
         let c = &mut s.ch[i];
         c.name = names[i].into();
         c.m = [levels[i], levels[i] - 1.5];
         c.mi = c.m;
         c.gain = gains[i];
-        c.routes = [0b01001, 0b00011, 0b10011, 0b10011, 0b10011, 0b00001][i];
+        c.routes = bits(routes[i]);
     }
     s.ch[0].trim = 6.0;
     s.ch[0].mono = true;
@@ -74,23 +93,24 @@ fn busy() -> State {
         d.cggr = 3.5;
     }
     let bus_names = ["Speakers", "Headphones", "Monitor", "Discord Mic", "Stream"];
-    for b in 0..5 {
-        let c = &mut s.ch[6 + b];
-        c.name = bus_names[b].into();
-        c.m = [-7.0 - b as f64, -8.0 - b as f64];
-        c.limit = [-3.0, -3.0, 12.0, -4.2, -5.3][b];
-        c.dev = ["Speakers", "Headphones", "Not connected", "vesktop", "obs"][b].into();
+    for (k, id) in ["V1", "V2", "V3", "B1", "B2"].into_iter().enumerate() {
+        let b = bus(id);
+        let c = &mut s.ch[STRIPS + b];
+        c.name = bus_names[k].into();
+        c.m = [-7.0 - k as f64, -8.0 - k as f64];
+        c.limit = [-3.0, -3.0, 12.0, -4.2, -5.3][k];
+        c.dev = ["Speakers", "Headphones", "Not connected", "vesktop", "obs"][k].into();
         let mut from = 0;
         for i in 0..6 {
             if (s.ch[i].routes >> b) & 1 == 1 {
                 from |= 1 << i;
             }
         }
-        s.ch[6 + b].from = from;
+        s.ch[STRIPS + b].from = from;
     }
-    s.ch[6].lim_gr = 2.0;
-    s.ch[6].routes = 0b01000; // V1 → B1: so B1 cannot send back to V1
-    s.ch[9].from |= 1 << 6;
+    s.ch[STRIPS].lim_gr = 2.0;
+    s.ch[STRIPS].routes = bits(&["B1"]); // V1 → B1: so B1 cannot send back to V1
+    s.ch[STRIPS + bus("B1")].from |= 1 << STRIPS;
     s.ch[5].solo = true;
     s.any_solo = true;
     s.rec.secs = 1204.3;
@@ -144,6 +164,26 @@ fn a_click_sends_the_command() {
     h.get_all_by_label("REC").next().unwrap().click();
     h.run();
     assert_eq!(*sent.0.borrow(), ["op=mute&ch=0&v=1", "op=route&ch=0&bus=1&v=1", "op=rec&v=0"]);
+}
+
+/// The classic layout (6 / 3 / 2) shows no strip 7-8, V4, V5 or B3; B1 is
+/// route bit 5; + and − send the layout, and stop at its limits.
+#[test]
+fn only_the_channels_in_use_show() {
+    let (mixer, state, sent) = (RefCell::new(Mixer::default()), busy(), Sent::default());
+    let mut h = harness(&mixer, &state, &sent);
+    h.run();
+    for c in ["7", "8", "V4", "V5", "B3"] {
+        assert!(h.query_by_label(&format!("Connect {c}")).is_none(), "{c} is not in use");
+    }
+    assert!(h.query_all_by_label("V4").next().is_none(), "no route or send button to V4 either");
+    h.get_all_by_label("B1").next().unwrap().click(); // strip 1 → B1, on in `busy`
+    h.run();
+    h.get_by_label("One input strip more").click();
+    h.run();
+    h.get_by_label("One B bus fewer").click(); // B1-B2 is the least: nothing goes
+    h.run();
+    assert_eq!(*sent.0.borrow(), ["op=route&ch=0&bus=5&v=0", "op=layout&strips=7"]);
 }
 
 #[test]

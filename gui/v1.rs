@@ -48,7 +48,8 @@ const EQ_TYPES: [&str; 6] = ["bell", "lowshelf", "highshelf", "lowcut", "highcut
 /// The hum remover's choices, in the order of `HUM_CHOICES`.
 const HUM_NAMES: [&str; 3] = ["off", "50", "60"];
 /// What an outgoing VBAN stream sends, by source number (`recorder::source_id`).
-const SOURCES: [&str; NUM_SOURCES] = ["1", "2", "3", "4", "5", "6", "V1", "V2", "V3", "B1", "B2"];
+const SOURCES: [&str; NUM_SOURCES] =
+    ["1", "2", "3", "4", "5", "6", "7", "8", "V1", "V2", "V3", "V4", "V5", "B1", "B2", "B3"];
 /// The VBAN formats a stream can send, in the order of `SampleFormat::SEND`.
 const FORMATS: [&str; 4] = ["int16", "int24", "int32", "float32"];
 /// The player's states.
@@ -1439,17 +1440,25 @@ impl Fades {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bananasplit::engine::{B1, B2};
 
     #[test]
     fn paths_read_back_as_written() {
         for t in Target::all() {
             assert_eq!(Target::parse(&t.path()), Ok(t), "{}", t.path());
         }
-        // 6 strips x (5 + solo + record, eq + gate, comp + 5 sends + 6 bands x 5 + 5 gate + 6 comp settings
-        //            + hum, denoise, denoise amount + duck, 6 duck settings + clipguard, its ceiling)
-        // + 5 buses x (5 + record, eq + limit + 4 sends + 6 bands x 5) + recorder
-        // + VBAN (on, port, 8 in x 5, 8 out x 7) + player (playing, state, position, take + 5 sends)
-        assert_eq!(Target::all().len(), 6 * (15 + 30 + 11 + 3 + 7 + 2) + 5 * (12 + 30) + 1 + (2 + 40 + 56) + 9);
+        // strips x (5 + solo + record, eq + gate, comp + a send per bus + 6 bands x 5 + 5 gate + 6 comp
+        //          settings + hum, denoise, denoise amount + duck, 6 duck settings + clipguard, its ceiling)
+        // + buses x (5 + record, eq + limit + a send per other bus + 6 bands x 5) + recorder
+        // + VBAN (on, port, 8 in x 5, 8 out x 7) + player (playing, state, position, take + a send per bus)
+        assert_eq!(
+            Target::all().len(),
+            NUM_STRIPS * (10 + NUM_BUSES + 30 + 11 + 3 + 7 + 2)
+                + NUM_BUSES * (8 + (NUM_BUSES - 1) + 30)
+                + 1
+                + (2 + 40 + 56)
+                + (4 + NUM_BUSES)
+        );
         assert_eq!(Target::parse("/strips/2/duck/key"), Ok(Target::Chan { ch: 1, p: Param::Dyn(DynSetting::Duck(0)) }));
         assert_eq!(
             Target::parse("/strips/2/duck/depth_db"),
@@ -1462,7 +1471,7 @@ mod tests {
         assert!(Target::parse("/buses/B1/duck").is_err(), "strips only");
         let mut seen = std::collections::HashSet::new();
         assert!(Target::all().iter().all(|t| seen.insert(t.path())), "no path twice");
-        assert_eq!(Target::parse("/buses/A1/mute"), Ok(Target::Chan { ch: 6, p: Param::Mute }));
+        assert_eq!(Target::parse("/buses/A1/mute"), Ok(Target::Chan { ch: NUM_STRIPS, p: Param::Mute }));
         assert_eq!(Target::parse("/strips/2/sends/b1"), Target::parse("/strips/2/sends/B1"));
     }
 
@@ -1472,7 +1481,7 @@ mod tests {
             "",
             "strips/1/mute",
             "/strips/0/mute",
-            "/strips/7/mute",
+            "/strips/9/mute",
             "/strips/x/mute",
             "/strips/1",
             "/strips/1/limit_db",
@@ -1615,7 +1624,10 @@ mod tests {
     fn the_new_paths_read_as_documented() {
         let t = |s: &str| Target::parse(s).unwrap();
         assert_eq!(t("/strips/2/eq/3/freq_hz"), Target::Chan { ch: 1, p: Param::Band { band: 2, f: BandField::Freq } });
-        assert_eq!(t("/buses/b2/eq/6/q"), Target::Chan { ch: 10, p: Param::Band { band: 5, f: BandField::Q } });
+        assert_eq!(
+            t("/buses/b2/eq/6/q"),
+            Target::Chan { ch: NUM_STRIPS + B2, p: Param::Band { band: 5, f: BandField::Q } }
+        );
         assert_eq!(t("/strips/6/comp/makeup_db"), Target::Chan { ch: 5, p: Param::Dyn(DynSetting::Comp(5)) });
         assert_eq!(t("/strips/1/comp/ratio"), Target::Chan { ch: 0, p: Param::Dyn(DynSetting::Comp(1)) });
         assert_eq!(t("/strips/1/gate/hold_ms"), Target::Chan { ch: 0, p: Param::Dyn(DynSetting::Gate(3)) });
@@ -1670,7 +1682,7 @@ mod tests {
         let port = t("/vban/port");
         assert_eq!((port.fit(0.0), port.fit(70_000.0), port.fit(6980.4)), (1.0, 65535.0, 6980.0));
         let strip = t("/vban/in/1/strip");
-        assert_eq!((strip.fit(0.0), strip.fit(9.0)), (1.0, 6.0));
+        assert_eq!((strip.fit(0.0), strip.fit(99.0)), (1.0, NUM_STRIPS as f32));
         assert_eq!(t("/vban/in/1/buffer_ms").fit(500.0), 200.0);
         assert_eq!(t("/vban/out/1/channels").fit(7.0), 2.0);
         assert_eq!(t("/player/position_s").fit(-3.0), 0.0);
@@ -1700,7 +1712,7 @@ mod tests {
         );
         assert_eq!(
             cmd(r#"{"cmd":"set","path":"/vban/out/2/source","value":"A1"}"#),
-            Ok(Command::Set { t: t("/vban/out/2/source"), v: 6.0 })
+            Ok(Command::Set { t: t("/vban/out/2/source"), v: NUM_STRIPS as f32 })
         );
         assert_eq!(
             cmd(r#"{"cmd":"set","path":"/vban/out/2/format","value":"float32"}"#),
@@ -1755,7 +1767,7 @@ mod tests {
         let legacy = |body: &str| Cmd::parse(body).unwrap();
         for (a, b) in [
             (v1("/strips/1/eq/2/freq_hz", 1000.0), legacy("op=band&ch=0&band=1&f=1000")),
-            (v1("/buses/B2/eq/6/gain_db", -4.54), legacy("op=band&ch=10&band=5&g=-4.54")),
+            (v1("/buses/B2/eq/6/gain_db", -4.54), legacy(&format!("op=band&ch={}&band=5&g=-4.54", NUM_STRIPS + B2))),
             (v1("/strips/3/eq/1/q", 0.707), legacy("op=band&ch=2&band=0&q=0.707")),
             (v1("/strips/3/eq/1/on", 0.0), legacy("op=band&ch=2&band=0&on=0")),
             (v1("/strips/3/eq/4/type", 2.0), legacy("op=band&ch=2&band=3&type=highshelf")),
@@ -1770,7 +1782,7 @@ mod tests {
             (text("/vban/in/2/name", "Mic"), legacy("op=vbanin&slot=1&name=Mic")),
             (text("/vban/in/2/from", "192.168.1.20"), legacy("op=vbanin&slot=1&from=192.168.1.20")),
             (v1("/vban/out/3/port", 6990.0), legacy("op=vbanout&slot=2&port=6990")),
-            (v1("/vban/out/3/source", 9.0), legacy("op=vbanout&slot=2&src=B1")),
+            (v1("/vban/out/3/source", (NUM_STRIPS + B1) as f32), legacy("op=vbanout&slot=2&src=B1")),
             (v1("/vban/out/3/format", 1.0), legacy("op=vbanout&slot=2&format=int24")),
             (v1("/vban/out/3/channels", 1.0), legacy("op=vbanout&slot=2&channels=1")),
             (v1("/vban/out/3/on", 0.0), legacy("op=vbanout&slot=2&on=0")),
@@ -1783,10 +1795,10 @@ mod tests {
             (v1("/player/playing", 0.0), legacy("op=pause")),
             (v1("/player/position_s", 12.5), legacy("op=seek&v=12.5")),
             (text("/player/take", "2026-10-21_14-03-05"), legacy("op=take&key=2026-10-21_14-03-05")),
-            (v1("/player/sends/B1", 1.0), legacy("op=playto&bus=3&v=1")),
+            (v1("/player/sends/B1", 1.0), legacy(&format!("op=playto&bus={B1}&v=1"))),
             // and the old paths still do what they did
             (v1("/strips/1/gain_db", -6.54), legacy("op=gain&ch=0&v=-6.54")),
-            (v1("/buses/B1/sends/V1", 1.0), legacy("op=route&ch=9&bus=0&v=1")),
+            (v1("/buses/B1/sends/V1", 1.0), legacy(&format!("op=route&ch={}&bus=0&v=1", NUM_STRIPS + B1))),
         ] {
             assert_eq!(a, b);
         }
@@ -1827,7 +1839,10 @@ mod tests {
 
     #[test]
     fn labels_name_the_channel() {
-        let names: Vec<String> = ["Mic", "", "", "", "", "", "V1", "", "", "Discord", ""].map(String::from).to_vec();
+        let mut names = vec![String::new(); NUM_SOURCES];
+        names[0] = "Mic".into();
+        names[NUM_STRIPS] = "V1".into();
+        names[NUM_STRIPS + B1] = "Discord".into();
         assert_eq!(label(Target::parse("/strips/1/gain_db").unwrap(), &names), "Strip 1 (Mic): fader");
         assert_eq!(label(Target::parse("/buses/V1/mute").unwrap(), &names), "V1: mute");
         assert_eq!(label(Target::parse("/buses/B1/sends/V1").unwrap(), &names), "B1 (Discord): to V1");

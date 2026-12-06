@@ -42,8 +42,10 @@ fn connect_mut(cfg: &mut Config, ch: usize) -> &mut Vec<String> {
     if ch < NUM_STRIPS { &mut cfg.strips[ch].connect } else { &mut cfg.buses[ch - NUM_STRIPS].connect }
 }
 
+/// Channel `ch` has its cable switched on and is in use (one not in use
+/// must not take a cable another channel needs).
 fn cable_on(cfg: &Config, ch: usize) -> bool {
-    if ch < NUM_STRIPS { cfg.strips[ch].cable } else { cfg.buses[ch - NUM_STRIPS].cable }
+    cfg.layout.has(ch) && if ch < NUM_STRIPS { cfg.strips[ch].cable } else { cfg.buses[ch - NUM_STRIPS].cable }
 }
 
 fn set_cable(cfg: &mut Config, ch: usize, on: bool) {
@@ -382,6 +384,11 @@ pub fn apply(op: DevOp, cfg: &mut Config, s: &Snapshot, held: &mut Cables) -> Re
                     Err(no_free_cable(installed))
                 }
             }
+        }
+        DevOp::Layout(l) => {
+            cfg.layout = l;
+            settle(cfg, &s.caps, &s.rens, held);
+            Ok(format!("{} strips, {} V buses, {} B buses", l.strips, l.v, l.b))
         }
         DevOp::Stream { .. } => Err("macOS doesn't let BananaSplit move another app's sound: choose the channel's cable as the output (or the microphone) in the app itself".into()),
     }

@@ -14,7 +14,7 @@
 //! format, so they can be read and edited by hand.
 
 use crate::config::{Config, ParseError, format_routes, write_dynamics, write_eq};
-use crate::engine::{BUS_IDS, Shared};
+use crate::engine::{BUS_IDS, Layout, NUM_BUSES, NUM_STRIPS, Shared, bus_index};
 use crate::error::{IoError, into_string};
 use crate::recorder;
 use std::fmt::Write as _;
@@ -137,7 +137,10 @@ pub fn to_ini(sh: &Shared) -> String {
     let _ = writeln!(o, "{HEADER}: faders, input gain, pan, mute, solo, mono, routing, EQ, hum remover,");
     let _ = writeln!(o, "# noise suppressor, gate, compressor, ducker, clip guard and recorder links.");
     let _ = writeln!(o, "# Names, devices, VBAN and recorder settings are not part of a scene.");
-    for (i, s) in c.strips.iter().enumerate() {
+    // a channel that came with the layout only while it is in use (2.9.33 can load the scene)
+    let off = sh.off.load();
+    let written = |ch: usize| Layout::CLASSIC.has(ch) || off & (1 << ch) == 0;
+    for (i, s) in c.strips.iter().enumerate().filter(|&(i, _)| written(i)) {
         let _ = writeln!(o, "\n[strip{}]", i + 1);
         let _ = writeln!(o, "gain_db = {}", s.gain_db);
         let _ = writeln!(o, "trim_db = {}", s.trim_db);
@@ -149,7 +152,7 @@ pub fn to_ini(sh: &Shared) -> String {
         write_eq(&mut o, &s.eq);
         write_dynamics(&mut o, &s.dynamics);
     }
-    for (i, b) in c.buses.iter().enumerate() {
+    for (i, b) in c.buses.iter().enumerate().filter(|&(i, _)| written(NUM_STRIPS + i)) {
         let _ = writeln!(o, "\n[bus.{}]", BUS_IDS[i]);
         let _ = writeln!(o, "gain_db = {}", b.gain_db);
         let _ = writeln!(o, "trim_db = {}", b.trim_db);
@@ -165,6 +168,19 @@ pub fn to_ini(sh: &Shared) -> String {
     let _ = writeln!(o, "\n[recorder]");
     let _ = writeln!(o, "links = {}", recorder::format_links(c.recorder.links));
     o
+}
+
+/// The channels a scene's text has a section for (bits as in [`Shared::off`]).
+fn named_channels(text: &str) -> u16 {
+    let headers = text.lines().filter_map(|l| l.trim().strip_prefix('[')?.strip_suffix(']'));
+    headers.fold(0, |m, h| {
+        let h = h.trim().to_ascii_lowercase();
+        let strip = h.strip_prefix("strip").and_then(|n| n.parse::<usize>().ok()).and_then(|n| n.checked_sub(1));
+        let ch = strip
+            .filter(|&s| s < NUM_STRIPS)
+            .or_else(|| h.strip_prefix("bus.").and_then(bus_index).map(|b| NUM_STRIPS + b));
+        ch.map_or(m, |c| m | 1 << c)
+    })
 }
 
 /// `gate`, `comp` and their settings (strips only).
@@ -312,6 +328,18 @@ impl SceneStore {
         for (b, p) in cfg.buses.iter_mut().zip(&sh.buses) {
             b.limit_db = p.limit.load();
         }
+        // and so does a channel the scene has no section for (one that came
+        // with the layout, in a scene saved while it was not in use)
+        let named = named_channels(&text);
+        let mut now = Config::default();
+        now.capture(sh);
+        for s in (0..NUM_STRIPS).filter(|&s| named & (1 << s) == 0) {
+            cfg.strips[s] = now.strips[s].clone();
+        }
+        for b in (0..NUM_BUSES).filter(|&b| named & (1 << (NUM_STRIPS + b)) == 0) {
+            cfg.buses[b] = now.buses[b].clone();
+        }
+        cfg.recorder.links = (cfg.recorder.links & named) | (now.recorder.links & !named);
         cfg.apply(sh);
         Ok(())
     }
@@ -331,6 +359,7 @@ impl SceneStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::{B1, B2};
 
     #[test]
     fn superscript_device_names_are_reserved() {
@@ -417,6 +446,35 @@ mod tests {
     }
 
     #[test]
+    fn a_scene_leaves_the_channels_it_does_not_name_alone() {
+        let scratch = crate::scratch::Scratch::new("scenes-layout");
+        let store = SceneStore::new(scratch.path().to_path_buf());
+        // saved with the classic layout: no strip 7 or V4 in it
+        let sh = Shared::new();
+        sh.strips[0].gain_db.store(-5.0);
+        store.save("old", &sh).unwrap();
+        let text = std::fs::read_to_string(scratch.path().join("old.ini")).unwrap();
+        assert!(!text.contains("[strip7]") && !text.contains("[bus.V4]") && text.contains("[strip6]"), "{text}");
+        assert_eq!(named_channels(&text), !Layout::CLASSIC.off());
+        // loaded with strip 7 and V4 in use and set: they stay
+        let sh2 = Shared::new();
+        sh2.off.store(Layout::MAX.off());
+        sh2.strips[6].gain_db.store(-12.0);
+        sh2.strips[6].routes.store(0, Relaxed);
+        sh2.buses[3].mute.store(true, Relaxed);
+        sh2.rec_links.store(1 << 6, Relaxed);
+        store.load("old", &sh2).unwrap();
+        assert_eq!(sh2.strips[0].gain_db.load(), -5.0);
+        assert_eq!((sh2.strips[6].gain_db.load(), sh2.strips[6].routes.load(Relaxed)), (-12.0, 0));
+        assert!(sh2.buses[3].mute.load(Relaxed));
+        assert_eq!(sh2.rec_links.load(Relaxed) & 1 << 6, 1 << 6, "strip 7's recorder link stays");
+        // saved with them in use, they are in the scene
+        store.save("new", &sh2).unwrap();
+        let text = std::fs::read_to_string(scratch.path().join("new.ini")).unwrap();
+        assert!(text.contains("[strip8]") && text.contains("[bus.B3]"), "{text}");
+    }
+
+    #[test]
     fn save_list_load_delete() {
         let scratch = crate::scratch::Scratch::new("scenes");
         let dir = scratch.path();
@@ -430,9 +488,9 @@ mod tests {
         sh.strips[4].solo.store(true, Relaxed);
         sh.buses[1].pan.store(0.5);
         sh.buses[1].mute.store(true, Relaxed);
-        sh.buses[3].eq.on.store(true, Relaxed);
-        sh.buses[3].eq.bands[2].gain_db.store(-3.0);
-        sh.buses[4].routes.store(0b00010, Relaxed); // B2 -> V2
+        sh.buses[B1].eq.on.store(true, Relaxed);
+        sh.buses[B1].eq.bands[2].gain_db.store(-3.0);
+        sh.buses[B2].routes.store(0b00010, Relaxed); // B2 -> V2
         sh.strips[0].dynamics.gate_on.store(true, Relaxed);
         sh.strips[0].dynamics.comp[crate::dynamics::C_RATIO].store(6.5);
         sh.rec_links.store(0b100_0000_0001, Relaxed);
@@ -450,7 +508,7 @@ mod tests {
         b.capture(&sh2);
         assert_eq!(a, b);
         assert_eq!(sh2.strips[2].pan.load(), -0.25);
-        assert_eq!(sh2.buses[4].routes.load(Relaxed), 0b00010);
+        assert_eq!(sh2.buses[B2].routes.load(Relaxed), 0b00010);
         assert!(sh2.strips[0].dynamics.gate_on.load(Relaxed));
         assert_eq!(sh2.strips[0].dynamics.comp[crate::dynamics::C_RATIO].load(), 6.5);
         // a scene never touches names, connections or cables
@@ -482,17 +540,17 @@ mod tests {
         let dir = scratch.path();
         let store = SceneStore::new(dir.to_path_buf());
         let sh = Shared::new();
-        sh.buses[3].limit.store(-9.0);
-        sh.buses[3].gain_db.store(-4.0);
+        sh.buses[B1].limit.store(-9.0);
+        sh.buses[B1].gain_db.store(-4.0);
         store.save("talk", &sh).unwrap();
         assert!(!std::fs::read_to_string(dir.join("talk.ini")).unwrap().contains("limit"));
         // another limit now: loading the scene moves the fader, not the limit
         let sh2 = Shared::new();
-        sh2.buses[3].limit.store(-3.0);
+        sh2.buses[B1].limit.store(-3.0);
         sh2.buses[0].limit.store(-12.0);
         store.load("talk", &sh2).unwrap();
-        assert_eq!(sh2.buses[3].gain_db.load(), -4.0);
-        assert_eq!(sh2.buses[3].limit.load(), -3.0);
+        assert_eq!(sh2.buses[B1].gain_db.load(), -4.0);
+        assert_eq!(sh2.buses[B1].limit.load(), -3.0);
         assert_eq!(sh2.buses[0].limit.load(), -12.0);
         // and a scene file may not set one
         assert!(parse("[bus.B1]\nlimit_db = -6\n").is_err());

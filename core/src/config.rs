@@ -6,6 +6,9 @@
 //! buffer_size = 128
 //! force_buffer_size = false
 //! create_cables = true
+//! strips = 8          # strips in use, 1-8 (default 6); written when not the default
+//! v_buses = 5         # V buses in use, 1-5 (default 3)
+//! b_buses = 3         # B buses in use, 2-3 (default 2)
 //!
 //! [strip1]
 //! name = Mic
@@ -18,7 +21,7 @@
 //! routes = B1
 //! connect = @default
 //!
-//! [bus.V1]           # V1-V3, B1 (mic out), B2 (system out); up to 2.8.24 V1-V3 were
+//! [bus.V1]           # V1-V5, B1 (mic out), B2 (system out), B3; up to 2.8.24 V1-V3 were
 //! name = Speakers     # called A1-A3, and those names are still read everywhere
 //! gain_db = 0.0
 //! trim_db = 0.0
@@ -35,7 +38,7 @@
 //! format = mp3       # mp3 | wav16 | wav24 | wav32f
 //! bitrate = 320       # kbit/s of MP3 takes: 128 | 160 | 192 | 224 | 256 | 320
 //! mode = mix          # mix (one stereo file) | multi (one file per channel)
-//! links = 1,V1        # channels feeding the recorder: 1-6, V1-V3, B1-B2 or none
+//! links = 1,V1        # channels feeding the recorder: 1-8, V1-V5, B1-B3 or none
 //! play_to = V1        # buses the player plays recordings into
 //! split = 60          # minutes per file; longer takes go on in _part2, _part3, ... (0 = off)
 //!
@@ -55,7 +58,7 @@
 //! name = Stream1
 //! to = 192.168.1.20   # the receiver (a .255 address broadcasts)
 //! port = 6980
-//! source = B1         # 1-6 (a strip, after its fader) or V1-B2 (a bus)
+//! source = B1         # 1-8 (a strip, after its fader) or V1-B3 (a bus)
 //! format = int16      # int16 | int24 | int32 | float32
 //! channels = 2        # 1 = mono (L+R)/2, 2 = stereo
 //!
@@ -98,7 +101,7 @@
 //! loads with their defaults.
 
 use crate::dynamics::{COMP, DENOISE, DUCK, DynSettings, GATE, GUARD, K_KEY, parse_hum};
-use crate::engine::{BUS_IDS, NUM_BUSES, NUM_STRIPS, Shared, bus_index, clamp_db, clamp_pan, clamp_trim};
+use crate::engine::{BUS_IDS, Layout, NUM_BUSES, NUM_STRIPS, Shared, bus_index, clamp_db, clamp_pan, clamp_trim};
 use crate::eq::{BANDS, Band, DEFAULT_BANDS, EqSettings};
 use crate::error::{IoError, into_string};
 use crate::limiter::{self, LIMIT_OFF_DB, parse_limit};
@@ -220,7 +223,7 @@ pub struct StripConfig {
     pub solo: bool,
     /// Left and right are mixed to mono (`mono`).
     pub mono: bool,
-    /// Buses the strip feeds, one bit per bus (V1 = bit 0 .. B2 = bit 4)
+    /// Buses the strip feeds, one bit per bus (V1 = bit 0 .. B3 = bit 7)
     /// (`routes`).
     pub routes: u8,
     /// Devices or ports the strip takes its input from (`connect`, may be
@@ -234,7 +237,7 @@ pub struct StripConfig {
     pub dynamics: DynSettings,
 }
 
-/// One `[bus.ID]` section (V1-V3, B1, B2): an output bus.
+/// One `[bus.ID]` section (V1-V5, B1-B3): an output bus.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BusConfig {
     /// Display name (`name`).
@@ -264,8 +267,8 @@ pub struct BusConfig {
 }
 
 impl BusConfig {
-    /// B1 (mic out) and B2 (system out) have a virtual cable by default,
-    /// V1-V3 not.
+    /// The B buses (B1 the mic out, B2 the system out, B3) have a virtual
+    /// cable by default, the V buses not.
     pub fn default_cable(bus: usize) -> bool {
         bus >= crate::engine::NUM_PHYSICAL_BUSES
     }
@@ -293,9 +296,11 @@ pub struct Config {
     /// reads the same everywhere; on Windows the cables are VB-Audio devices,
     /// on macOS devices of a driver of their own (BlackHole).
     pub create_cables: bool,
-    /// The six strips, `strip1` .. `strip6`.
+    /// How many strips and buses are in use (`strips`, `v_buses`, `b_buses`).
+    pub layout: Layout,
+    /// The eight strips, `strip1` .. `strip8`.
     pub strips: [StripConfig; NUM_STRIPS],
-    /// The five buses in the order V1, V2, V3, B1, B2.
+    /// The eight buses in the order V1..V5, B1..B3.
     pub buses: [BusConfig; NUM_BUSES],
     /// The `[recorder]` section.
     pub recorder: RecorderConfig,
@@ -505,13 +510,14 @@ impl Default for Config {
             eq: EqSettings::default(),
             limit_db: LIMIT_OFF_DB,
         };
-        const B1: u8 = 8;
-        const B2: u8 = 16;
+        const B1: u8 = 1 << crate::engine::B1;
+        const B2: u8 = 1 << crate::engine::B2;
         Config {
             client_name: "BananaSplit".into(),
             buffer_size: 128,
             force_buffer_size: false,
             create_cables: true,
+            layout: Layout::CLASSIC,
             strips: [
                 strip("Mic", B1, true, &[DEFAULT_DEVICE]),
                 strip("Discord", B2, false, &[]),
@@ -519,6 +525,8 @@ impl Default for Config {
                 strip("Game", B2, false, &[]),
                 strip("Music", B2, false, &[]),
                 strip("Aux", B2, false, &[]),
+                strip("Aux 2", B2, false, &[]),
+                strip("Aux 3", B2, false, &[]),
             ],
             // From 2.8.25, for new configs only: the inputs go to B2, the
             // system out on the default output device, and the mic to B1,
@@ -535,8 +543,11 @@ impl Default for Config {
                 bus("Monitor", &[], false),
                 bus("V2", &[], false),
                 bus("V3", &[], false),
+                bus("V4", &[], false),
+                bus("V5", &[], false),
                 bus("Mic out", &[], true),
                 bus("System out", &[DEFAULT_DEVICE], true),
+                bus("B3", &[], true),
             ],
             recorder: RecorderConfig::default(),
             vban: VbanConfig::default(),
@@ -762,7 +773,7 @@ pub fn parse_pan(v: &str) -> Result<f32, String> {
 }
 
 /// A comma-separated list of bus IDs (`V1`, `B1`, ...; the old `A1`-`A3` too)
-/// or `none`, as a mask with one bit per bus (V1 = bit 0 .. B2 = bit 4).
+/// or `none`, as a mask with one bit per bus (V1 = bit 0 .. B3 = bit 7).
 ///
 /// # Errors
 /// A message naming the first entry that is not a bus.
@@ -774,7 +785,7 @@ pub fn parse_routes(v: &str) -> Result<u8, String> {
         }
         match bus_index(tok) {
             Some(i) => mask |= 1 << i,
-            None => return Err(format!("unknown bus {tok:?} (expected V1, V2, V3, B1, B2)")),
+            None => return Err(format!("unknown bus {tok:?} (expected V1-V5, B1-B3)")),
         }
     }
     Ok(mask)
@@ -796,6 +807,11 @@ fn with_comment_hint(raw: &str, msg: String) -> String {
     } else {
         msg
     }
+}
+
+/// A count from `lo` to `hi` (`strips`, `v_buses`, `b_buses`).
+fn parse_count(v: &str, lo: usize, hi: usize) -> Result<usize, String> {
+    v.parse().ok().filter(|n| (lo..=hi).contains(n)).ok_or_else(|| format!("expected {lo} to {hi}, got {v:?}"))
 }
 
 fn valid_client_name(v: &str) -> bool {
@@ -858,7 +874,11 @@ impl Config {
                             legacy_bus = i < 3 && id.eq_ignore_ascii_case(crate::engine::LEGACY_BUS_IDS[i]);
                             Section::Bus(i)
                         }
-                        None => return Err(err(format!("unknown section [{h}] (buses are bus.V1..bus.B2)"))),
+                        None => {
+                            return Err(err(format!(
+                                "unknown section [{h}] (buses are bus.V1..bus.V5, bus.B1..bus.B3)"
+                            )));
+                        }
                     }
                 } else {
                     return Err(err(format!("unknown section [{h}]")));
@@ -885,6 +905,11 @@ impl Config {
                     }
                     "force_buffer_size" => cfg.force_buffer_size = parse_bool(v).map_err(err)?,
                     "create_cables" => cfg.create_cables = parse_bool(v).map_err(err)?,
+                    "strips" => {
+                        cfg.layout.strips = parse_count(v, Layout::MIN.strips, Layout::MAX.strips).map_err(err)?
+                    }
+                    "v_buses" => cfg.layout.v = parse_count(v, Layout::MIN.v, Layout::MAX.v).map_err(err)?,
+                    "b_buses" => cfg.layout.b = parse_count(v, Layout::MIN.b, Layout::MAX.b).map_err(err)?,
                     _ => return Err(err(format!("unknown key {k:?} in [global]"))),
                 },
                 Section::Gui => match k {
@@ -1059,7 +1084,7 @@ impl Config {
         let _ = writeln!(o, "#           highshelf | lowcut | highcut | notch. A band not written here is flat:");
         let _ = writeln!(o, "#           lowshelf 100, bell 250 / 600 / 1500 / 4000, highshelf 10000, all +0 dB");
         let _ = writeln!(o, "# cable = on | off: the channel's virtual cable (written when it differs from the");
-        let _ = writeln!(o, "#           default: on for the strips and B1, B2, off for V1-V3)");
+        let _ = writeln!(o, "#           default: on for the strips and the B buses, off for the V buses)");
         let _ = writeln!(o, "# routes on a bus = the other buses it feeds after its fader (never in a loop)");
         let _ = writeln!(o, "# gate = on | off;  gate_threshold (dB, -50), gate_range (dB, -80), gate_attack (ms, 1),");
         let _ = writeln!(o, "#           gate_hold (ms, 100), gate_release (ms, 200)");
@@ -1068,7 +1093,7 @@ impl Config {
         let _ = writeln!(o, "# hum = off | 50 | 60: hum remover, notches on the mains frequency and its harmonics");
         let _ = writeln!(o, "# denoise = on | off;  denoise_amount (%, 100): RNNoise noise suppressor (48 kHz only,");
         let _ = writeln!(o, "#           the strip runs 20 ms later while it is on)");
-        let _ = writeln!(o, "# duck = on | off;  duck_key (strip 1-6 whose sound turns this one down, 1),");
+        let _ = writeln!(o, "# duck = on | off;  duck_key (strip 1-8 whose sound turns this one down, 1),");
         let _ = writeln!(o, "#           duck_threshold (dB, -40), duck_depth (dB, -15), duck_attack (ms, 30),");
         let _ = writeln!(o, "#           duck_hold (ms, 300), duck_release (ms, 800)");
         let _ = writeln!(o, "# clipguard = on | off;  clipguard_ceiling (dBFS, -1): nothing leaves the strip above it");
@@ -1078,6 +1103,17 @@ impl Config {
         let _ = writeln!(o, "buffer_size = {}", self.buffer_size);
         let _ = writeln!(o, "force_buffer_size = {}", self.force_buffer_size);
         let _ = writeln!(o, "create_cables = {}", self.create_cables);
+        // (only when changed, so that BananaSplit 2.9.33 can still read the file)
+        let l = self.layout;
+        for (key, n, classic) in [
+            ("strips", l.strips, Layout::CLASSIC.strips),
+            ("v_buses", l.v, Layout::CLASSIC.v),
+            ("b_buses", l.b, Layout::CLASSIC.b),
+        ] {
+            if n != classic {
+                let _ = writeln!(o, "{key} = {n}");
+            }
+        }
         let g = &self.gui;
         let _ = writeln!(o, "\n[gui]");
         let _ = writeln!(o, "theme = {}", g.theme.as_str());
@@ -1097,7 +1133,10 @@ impl Config {
         if !g.sky_autopause {
             let _ = writeln!(o, "sky_autopause = false");
         }
-        for (i, s) in self.strips.iter().enumerate() {
+        // A channel that came with the layout is written while it is in use
+        // (the same reason).
+        let written = |ch: usize| Layout::CLASSIC.has(ch) || l.has(ch);
+        for (i, s) in self.strips.iter().enumerate().filter(|&(i, _)| written(i)) {
             let _ = writeln!(o, "\n[strip{}]", i + 1);
             let _ = writeln!(o, "name = {}", s.name);
             let _ = writeln!(o, "gain_db = {}", s.gain_db);
@@ -1119,7 +1158,7 @@ impl Config {
             write_eq(&mut o, &s.eq);
             write_dynamics(&mut o, &s.dynamics);
         }
-        for (i, b) in self.buses.iter().enumerate() {
+        for (i, b) in self.buses.iter().enumerate().filter(|&(i, _)| written(NUM_STRIPS + i)) {
             let _ = writeln!(o, "\n[bus.{}]", BUS_IDS[i]);
             let _ = writeln!(o, "name = {}", b.name);
             let _ = writeln!(o, "gain_db = {}", b.gain_db);
@@ -1148,7 +1187,7 @@ impl Config {
         }
         let r = &self.recorder;
         let _ = writeln!(o, "\n[recorder]");
-        let _ = writeln!(o, "# links: 1-6 = strips, V1-V3 / B1-B2 = buses; mode = mix | multi");
+        let _ = writeln!(o, "# links: 1-8 = strips, V1-V5 / B1-B3 = buses; mode = mix | multi");
         let _ = writeln!(
             o,
             "# format = mp3 | wav16 | wav24 | wav32f; bitrate = kbit/s of MP3: 128 | 160 | 192 | 224 | 256 | 320"
@@ -1165,9 +1204,9 @@ impl Config {
         let _ = writeln!(o, "\n[vban]");
         let _ = writeln!(o, "# Network audio, compatible with Voicemeeter's VBAN. Streams (up to 8 each way):");
         let _ =
-            writeln!(o, "#   [vban.in1] .. [vban.in8]:   on, name, from = <sender IPv4> | any, strip = 1-6, buffer_ms");
+            writeln!(o, "#   [vban.in1] .. [vban.in8]:   on, name, from = <sender IPv4> | any, strip = 1-8, buffer_ms");
         let _ =
-            writeln!(o, "#   [vban.out1] .. [vban.out8]: on, name, to = <receiver IPv4>, port, source = 1-6 | V1-B2,");
+            writeln!(o, "#   [vban.out1] .. [vban.out8]: on, name, to = <receiver IPv4>, port, source = 1-8 | V1-B3,");
         let _ =
             writeln!(o, "#                               format = int16 | int24 | int32 | float32, channels = 1 | 2");
         let _ = writeln!(o, "enabled = {}", v.enabled);
@@ -1208,7 +1247,7 @@ impl Config {
             p.mute.store(s.mute, Relaxed);
             p.solo.store(s.solo, Relaxed);
             p.mono.store(s.mono, Relaxed);
-            p.routes.store(s.routes & 0b11111, Relaxed);
+            p.routes.store(s.routes & crate::engine::ALL_BUSES, Relaxed);
             p.eq.apply(&s.eq);
             p.dynamics.apply(&s.dynamics);
         }
@@ -1493,6 +1532,7 @@ mod tests {
         assert!(!e.msg.contains("comment"), "{e:?}");
     }
     use super::*;
+    use crate::engine::{B1, B2};
 
     #[test]
     fn default_round_trips() {
@@ -1524,7 +1564,7 @@ mod tests {
         c.strips[0].eq.bands[0] = Band { on: true, kind: crate::eq::Kind::LowCut, freq: 80.0, gain_db: 0.0, q: 0.71 };
         c.strips[0].eq.bands[4].gain_db = 3.5;
         c.buses[1].eq.bands[5] = Band { on: false, ..c.buses[1].eq.bands[5] };
-        c.buses[4].eq.on = true;
+        c.buses[B2].eq.on = true;
         assert_eq!(Config::parse(&c.to_ini()).unwrap(), c);
         // VBAN
         c.vban.enabled = true;
@@ -1557,9 +1597,9 @@ mod tests {
         let mut c = Config::default();
         c.strips[1].trim_db = 6.5;
         c.strips[1].pan = -0.35;
-        c.buses[4].trim_db = -24.0;
-        c.buses[4].pan = 1.0;
-        c.recorder.play_to = 0b01001;
+        c.buses[B2].trim_db = -24.0;
+        c.buses[B2].pan = 1.0;
+        c.recorder.play_to = 1 | 1 << B1;
         c.gui = GuiConfig {
             theme: Theme::Auto,
             look: Look::Classic,
@@ -1694,7 +1734,7 @@ mod tests {
         let back = Config::parse(&text).unwrap();
         assert_eq!(back.strips[1].dynamics, c.strips[1].dynamics);
         assert_eq!(back.strips[0].dynamics, c.strips[0].dynamics);
-        assert!(Config::parse("[strip1]\nduck_key = 7\n").unwrap_err().msg.contains("out of range"));
+        assert!(Config::parse("[strip1]\nduck_key = 9\n").unwrap_err().msg.contains("out of range"));
         assert_eq!(Config::parse("[strip1]\nduck_key = 2.6\n").unwrap().strips[0].dynamics.duck[K_KEY], 3.0);
         assert!(Config::parse("[strip1]\nclipguard_ceiling = 1\n").unwrap_err().msg.contains("out of range"));
     }
@@ -1735,9 +1775,9 @@ mod tests {
         assert!(Config::parse("[vban]\nport = 0\n").is_err());
         assert!(Config::parse("[vban.in1]\nname = 0123456789abcdefg\n").is_err());
         assert!(Config::parse("[vban.in1]\nfrom = 192.168.1.300\n").is_err());
-        assert!(Config::parse("[vban.in1]\nstrip = 7\n").is_err());
+        assert!(Config::parse("[vban.in1]\nstrip = 9\n").is_err());
         assert!(Config::parse("[vban.in1]\nbuffer_ms = 500\n").is_err());
-        assert!(Config::parse("[vban.out1]\nsource = B3\n").is_err());
+        assert!(Config::parse("[vban.out1]\nsource = B4\n").is_err());
         assert!(Config::parse("[vban.out1]\nformat = mp3\n").is_err());
         assert!(Config::parse("[vban.out1]\nchannels = 8\n").is_err());
         assert!(Config::parse("[vban.out1]\nto = any\n").is_err());
@@ -1747,7 +1787,7 @@ mod tests {
         )
         .unwrap();
         assert!(c.vban.enabled && c.vban.ins[1].on && c.vban.ins[1].from == FromAddr::Any);
-        assert_eq!((c.vban.outs[7].source, c.vban.outs[7].format), (7, SampleFormat::I24));
+        assert_eq!((c.vban.outs[7].source, c.vban.outs[7].format), (NUM_STRIPS + 1, SampleFormat::I24));
         // older files (no EQ, no [vban]) load with the defaults
         let old = Config::parse("[global]\nclient_name = BananaSplit\n[strip1]\nname = Mic\n").unwrap();
         assert_eq!((&old.strips[0].eq, &old.vban), (&EqSettings::default(), &VbanConfig::default()));
@@ -1762,7 +1802,7 @@ mod tests {
         assert_eq!(c.recorder.folder, "~/rec");
         assert_eq!(c.recorder.format, Format::Wav16);
         assert_eq!(c.recorder.mode, Mode::Multi);
-        assert_eq!(c.recorder.links, 0b010_0000_0010);
+        assert_eq!(c.recorder.links, 0b10 | 1 << (NUM_STRIPS + B1));
         let e = Config::parse("[recorder]\nformat = flac\n").unwrap_err();
         assert_eq!(e.line, 2);
         let c = Config::parse("[recorder]\nformat = mp3\nbitrate = 192\n").unwrap();
@@ -1784,7 +1824,7 @@ mod tests {
                      folder = /media/x/voicerecs\nformat = wav24\nmode = mix\nlinks = B2\nplay_to = A1\n";
         let c = Config::parse(users).unwrap();
         assert_eq!((c.recorder.format, c.recorder.kbps), (Format::Mp3, 320));
-        assert_eq!(c.recorder.links, 1 << 10);
+        assert_eq!(c.recorder.links, 1 << (NUM_STRIPS + B2));
         for (text, want) in [
             ("[recorder]\nformat = wav24\nsplit = 60\n", Format::Mp3),
             ("[recorder]\nformat = wav24\nbitrate = 320\n", Format::Wav24),
@@ -1807,7 +1847,7 @@ mod tests {
     fn strict_errors_have_line_numbers() {
         let e = Config::parse("[global]\nbuffer_size = 100\n").unwrap_err();
         assert_eq!(e.line, 2);
-        let e = Config::parse("[strip7]\n").unwrap_err();
+        let e = Config::parse("[strip9]\n").unwrap_err();
         assert_eq!(e.line, 1);
         let e = Config::parse("[strip1]\nroutes = A1,C3\n").unwrap_err();
         assert!(e.msg.contains("C3"));
@@ -1831,7 +1871,7 @@ mod tests {
         // on strip 1, the output on B2 (system out); V1-V3 have none
         let d = Config::default();
         assert_eq!(d.strips[0].connect, [DEFAULT_DEVICE]);
-        assert_eq!(d.buses[4].connect, [DEFAULT_DEVICE]);
+        assert_eq!(d.buses[B2].connect, [DEFAULT_DEVICE]);
         assert!(d.buses[..3].iter().all(|b| b.connect.is_empty() && b.routes == 0));
     }
 
@@ -1847,7 +1887,7 @@ mod tests {
         assert_eq!(c.buses[2].name, "V3");
         assert_eq!(c.buses[1].name, "V2", "any case");
         assert_eq!(c.buses[0].name, "Speakers", "a real name stays");
-        assert_eq!(c.buses[3].name, "B1", "B buses keep their IDs");
+        assert_eq!(c.buses[B1].name, "B1", "B buses keep their IDs");
         // named A1 by the user since 2.8.25: the name stays, also through a save
         let mut c = Config::default();
         c.buses[0].name = "A1".into();
@@ -1873,15 +1913,15 @@ mod tests {
         assert_eq!(a, b);
         assert_eq!(a.strips[1].routes, 0b00001);
         assert_eq!(a.strips[4].routes, 0b00101);
-        assert_eq!(a.buses.each_ref().map(|b| b.routes), [0, 0b01000, 0, 0b00100, 0]);
+        assert_eq!(a.buses.each_ref().map(|b| b.routes), [0, 1 << B1, 0, 0, 0, 0b00100, 0, 0]);
         assert_eq!(
             a.buses.each_ref().map(|b| b.cable),
-            [true, false, false, true, true],
+            [true, false, false, false, false, true, true, true],
             "B2 keeps its cable by default"
         );
         assert_eq!(a.buses[0].connect, [DEFAULT_DEVICE]);
-        assert!(a.buses[4].connect.is_empty(), "B2 keeps no device: the file says so");
-        assert_eq!((a.recorder.links, a.recorder.play_to), (0b100_0100_0001, 0b00010));
+        assert!(a.buses[B2].connect.is_empty(), "B2 keeps no device: the file says so");
+        assert_eq!((a.recorder.links, a.recorder.play_to), (1 | 1 << NUM_STRIPS | 1 << (NUM_STRIPS + B2), 0b00010));
         assert_eq!(a.vban.outs[0].source, NUM_STRIPS + 2);
         // and it is saved with the new names, which load back the same
         let text = a.to_ini();
@@ -1890,6 +1930,39 @@ mod tests {
             "{text}"
         );
         assert_eq!(Config::parse(&text).unwrap(), a);
+    }
+
+    #[test]
+    fn the_layout_and_its_channels_are_written_only_when_used() {
+        // the classic layout writes what 2.9.33 wrote: no new key, no new section
+        let c = Config::default();
+        let text = c.to_ini();
+        for new in ["strips =", "v_buses", "b_buses", "[strip7]", "[strip8]", "[bus.V4]", "[bus.V5]", "[bus.B3]"] {
+            assert!(!text.contains(new), "{new} in\n{text}");
+        }
+        assert_eq!(text.matches("\n[strip").count() + text.matches("\n[bus.").count(), 11);
+        // Potato size: every channel, and back
+        let mut big = c.clone();
+        big.layout = Layout::MAX;
+        big.strips[7].name = "Synth".into();
+        big.buses[4].routes = 1 << B2; // V5 -> B2
+        big.buses[7].connect = vec!["@physical".into()];
+        let text = big.to_ini();
+        assert!(text.contains("strips = 8\nv_buses = 5\nb_buses = 3\n"), "{text}");
+        assert!(text.contains("[strip8]\nname = Synth\n") && text.contains("[bus.V5]") && text.contains("[bus.B3]"));
+        assert_eq!(Config::parse(&text).unwrap(), big);
+        // fewer strips: strip 6 and V3 stay written (2.9.33 reads them), strip 7 not
+        let mut small = c.clone();
+        small.layout = Layout { strips: 4, v: 1, b: 2 };
+        let text = small.to_ini();
+        assert!(text.contains("strips = 4\nv_buses = 1\n") && !text.contains("b_buses"), "{text}");
+        assert!(text.contains("[strip6]") && text.contains("[bus.V3]") && !text.contains("[strip7]"));
+        assert_eq!(Config::parse(&text).unwrap(), small);
+        for bad in
+            ["strips = 0", "strips = 9", "v_buses = 0", "v_buses = 6", "b_buses = 1", "b_buses = 4", "strips = x"]
+        {
+            assert!(Config::parse(&format!("[global]\n{bad}\n")).is_err(), "{bad}");
+        }
     }
 
     #[test]
@@ -1903,7 +1976,10 @@ mod tests {
     #[test]
     fn bus_sends_and_cables() {
         let mut c = Config::default();
-        assert_eq!(c.buses.iter().map(|b| b.cable).collect::<Vec<_>>(), [false, false, false, true, true]);
+        assert_eq!(
+            c.buses.iter().map(|b| b.cable).collect::<Vec<_>>(),
+            [false, false, false, false, false, true, true, true]
+        );
         assert!(c.strips.iter().all(|s| s.cable));
         let text = c.to_ini();
         assert!(
@@ -1913,10 +1989,10 @@ mod tests {
                 ),
             "defaults are not written (2.6 can read the file)"
         );
-        c.buses[3].routes = 0b00001; // B1 -> A1
-        c.buses[4].routes = 0b01000; // B2 -> B1
+        c.buses[B1].routes = 0b00001; // B1 -> A1
+        c.buses[B2].routes = 1 << B1; // B2 -> B1
         c.buses[0].cable = true;
-        c.buses[4].cable = false;
+        c.buses[B2].cable = false;
         c.strips[2].cable = false;
         let text = c.to_ini();
         assert!(text.contains("routes = V1\nconnect =\n") && text.contains("cable = off"), "{text}");
@@ -1924,10 +2000,10 @@ mod tests {
         // apply / capture
         let sh = Shared::new();
         c.apply(&sh);
-        assert_eq!(sh.bus_routes(), [0, 0, 0, 0b00001, 0b01000]);
+        assert_eq!(sh.bus_routes(), [0, 0, 0, 0, 0, 0b00001, 1 << B1, 0]);
         let mut d = Config::default();
         d.capture(&sh);
-        assert_eq!(d.buses[3].routes, 0b00001);
+        assert_eq!(d.buses[B1].routes, 0b00001);
         // errors: itself, a loop (pointing at the line that closes it), a bad id
         assert!(Config::parse("[bus.A2]\nroutes = A2\n").unwrap_err().msg.contains("itself"));
         let e = Config::parse("[bus.A1]\nroutes = B1\n[bus.B1]\nroutes = B2\n[bus.B2]\nroutes = A1\n").unwrap_err();
@@ -1941,7 +2017,7 @@ mod tests {
     fn gains_are_clamped_and_routes_parse() {
         let c = Config::parse("[strip2]\ngain_db = 99\nroutes = b2, a1 ,none\n").unwrap();
         assert_eq!(c.strips[1].gain_db, crate::engine::MAX_GAIN_DB);
-        assert_eq!(c.strips[1].routes, 0b10001);
+        assert_eq!(c.strips[1].routes, 1 << B2 | 1);
         assert_eq!(parse_routes("").unwrap(), 0);
         assert_eq!(format_routes(0), "none");
     }
@@ -1952,14 +2028,14 @@ mod tests {
         let mut c = Config::default();
         c.strips[3].gain_db = -3.0;
         c.strips[3].solo = true;
-        c.buses[4].mute = true;
+        c.buses[B2].mute = true;
         c.recorder.links = 0b100_0000_1000;
         c.strips[1].eq.on = true;
         c.strips[1].eq.bands[3].gain_db = -6.0;
         c.buses[2].eq.bands[0].kind = crate::eq::Kind::LowCut;
-        c.buses[3].limit_db = -6.5;
+        c.buses[B1].limit_db = -6.5;
         c.apply(&sh);
-        assert_eq!(sh.buses[3].limit.load(), -6.5);
+        assert_eq!(sh.buses[B1].limit.load(), -6.5);
         assert_eq!(sh.rec_links.load(Relaxed), 0b100_0000_1000);
         let mut d = Config::default();
         d.capture(&sh);
@@ -1977,7 +2053,7 @@ mod tests {
         assert_eq!(text.matches("limit_db = ").count(), 1);
         assert_eq!(Config::parse(&text).unwrap(), c);
         let p = Config::parse("[bus.B1]\nlimit_db = -99\n[bus.V2]\nlimit_db = off\n").unwrap();
-        assert_eq!((p.buses[3].limit_db, p.buses[1].limit_db), (crate::limiter::LIMIT_MIN_DB, LIMIT_OFF_DB));
+        assert_eq!((p.buses[B1].limit_db, p.buses[1].limit_db), (crate::limiter::LIMIT_MIN_DB, LIMIT_OFF_DB));
         assert!(Config::parse("[bus.B1]\nlimit_db = loud\n").is_err());
         assert!(Config::parse("[strip1]\nlimit_db = -6\n").is_err());
     }

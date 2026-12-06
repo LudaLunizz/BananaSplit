@@ -3,7 +3,7 @@
 //! The same commands as the page (docs/api.md).
 
 use crate::menus::{DEVICES, IDS};
-use crate::state::{Devices, State};
+use crate::state::{Devices, STRIPS, State};
 use crate::view::{Mixer, Sink, col, id};
 use eframe::egui::{self, RichText, Stroke, Ui};
 use serde::Deserialize;
@@ -320,7 +320,7 @@ impl Mixer {
                     .width(70.0)
                     .selected_text(format!("Strip {}", strip + 1))
                     .show_ui(ui, |ui| {
-                        for i in 0..6 {
+                        for i in (0..STRIPS).filter(|&i| s.in_use(i) || i == x.strip as usize) {
                             ui.selectable_value(&mut strip, i, format!("Strip {}", i + 1));
                         }
                     });
@@ -353,14 +353,14 @@ impl Mixer {
                     set("name", &t);
                 }
                 let mut src = x.src as usize;
-                egui::ComboBox::from_id_salt(("vbosrc", k)).width(56.0).selected_text(IDS[src.min(10)]).show_ui(
-                    ui,
-                    |ui| {
-                        for (i, n) in IDS.iter().enumerate() {
+                egui::ComboBox::from_id_salt(("vbosrc", k))
+                    .width(56.0)
+                    .selected_text(IDS[src.min(IDS.len() - 1)])
+                    .show_ui(ui, |ui| {
+                        for (i, n) in IDS.iter().enumerate().filter(|&(i, _)| s.in_use(i) || i == x.src as usize) {
                             ui.selectable_value(&mut src, i, *n);
                         }
-                    },
-                );
+                    });
                 if src != x.src as usize {
                     set("src", IDS[src]);
                 }

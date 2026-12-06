@@ -194,6 +194,16 @@ pub fn apply(hub: &Hub, cmd: Cmd) -> Result<String, ApiError> {
             rec.set_settings(s)?;
             Ok(if rec.is_recording() { "applies to the next recording".into() } else { "ok".into() })
         }
+        Cmd::Layout { strips, v, b } => {
+            let now = bananasplit::engine::Layout::from_off(sh.off.load());
+            let l = bananasplit::engine::Layout {
+                strips: strips.unwrap_or(now.strips),
+                v: v.unwrap_or(now.v),
+                b: b.unwrap_or(now.b),
+            };
+            sh.off.store(l.off());
+            ask(hub, DevOp::Layout(l))
+        }
         Cmd::Name { ch, name } => {
             hub.request(Request::Rename(ch, name));
             ok()

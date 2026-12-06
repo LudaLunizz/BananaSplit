@@ -821,6 +821,7 @@ fn main() -> ExitCode {
     update::clean_leftovers();
     let shared = Shared::new();
     cfg.apply(&shared);
+    shared.off.store(cfg.layout.off());
     let rate = 48_000u32;
     shared.sample_rate.store(rate, SeqCst);
 

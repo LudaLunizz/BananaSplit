@@ -109,7 +109,6 @@ main[hidden] { display: none; }
 
 .row { display: grid; gap: var(--gap); }
 .row.two { grid-template-columns: 1fr 1fr; }
-.row.three { grid-template-columns: repeat(3, 1fr); }
 .k {
   min-height: var(--touch); border-radius: 8px; background: var(--raised); border: 1px solid var(--raised-edge);
   font-weight: 700; padding: 0; min-width: 0;
@@ -176,7 +175,13 @@ function tokenNote(r, text) {
     : "Open BananaSplit's window (or the deck from its menu) to use this";
 }
 // Same numbers as gui.html and engine.rs: 6 input strips, then buses V1 V2 V3 B1 B2.
-const NUM_STRIPS = 6, BUS_IDS = ["V1", "V2", "V3", "B1", "B2"];
+const NUM_STRIPS = 8, BUS_IDS = ["V1", "V2", "V3", "V4", "V5", "B1", "B2", "B3"];
+const NV = 5;
+// Is channel `ch` in use (the state's `layout`; an older BananaSplit: its 6 + 3 + 2)?
+function inUse(L, ch) {
+  const b = ch - NUM_STRIPS;
+  return b < 0 ? ch < L.strips : b < NV ? b < L.v : b - NV < L.b;
+}
 const MIN_DB = -60, MAX_DB = 12;
 // Fader taper: more travel around 0 dB (same as gui.html).
 const TAPER = [[-60, 0], [-36, .15], [-24, .3], [-12, .55], [0, .8], [12, 1]];
@@ -353,7 +358,9 @@ function build(S) {
   strips.textContent = "";
   buses.textContent = "";
   cols.length = 0;
+  const L = S.layout || { strips: 6, v: 3, b: 2 };
   S.ch.forEach((c, ch) => {
+    if (!inUse(L, ch)) return;
     const strip = ch < NUM_STRIPS;
     const bus = strip ? "" : BUS_IDS[ch - NUM_STRIPS] || "";
     const col = el("section", "col " + (strip ? "strip" : "bus " + (bus[0] === "V" ? "a" : "b")));
@@ -394,9 +401,12 @@ function build(S) {
         });
         return k;
       });
-      const r1 = el("div", "row three"), r2 = el("div", "row two");
-      r1.append(...col.routes.slice(0, 3));
-      r2.append(...col.routes.slice(3));
+      // the buses in use: the V ones on the first row, the B ones on the second
+      const r1 = el("div", "row"), r2 = el("div", "row");
+      r1.append(...col.routes.slice(0, L.v));
+      r2.append(...col.routes.slice(NV, NV + L.b));
+      r1.style.gridTemplateColumns = "repeat(" + L.v + ", 1fr)";
+      r2.style.gridTemplateColumns = "repeat(" + L.b + ", 1fr)";
       col.append(r1, r2);
       strips.append(col);
     } else {
@@ -412,7 +422,7 @@ function build(S) {
 // ---- drawing a frame ----
 let shape = "";
 function render(S) {
-  const now = S.ch.map((c) => c.id).join(",");
+  const now = S.ch.map((c) => c.id).join(",") + JSON.stringify(S.layout || null);
   if (now !== shape) { shape = now; build(S); }
   S.ch.forEach((c, ch) => {
     const col = cols[ch];

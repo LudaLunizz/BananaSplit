@@ -160,7 +160,7 @@ header after each BananaSplit start, or run a small script that reads the file.
 | `GET /api/update` | The updater's release page and notes (JSON). |
 | `GET /api/cables` | Windows and macOS only: the virtual cables found and the system's defaults (JSON). 404 on Linux. |
 | `GET /api/vst3` | Linux only: the VST 3 effects found and what each input strip runs (JSON, [below](#other-answers)). |
-| `GET /api/vst3/<ch>` | Linux only: strip `ch`'s (0 to 5) plug-in with its parameters (JSON). |
+| `GET /api/vst3/<ch>` | Linux only: strip `ch`'s (0 to 7) plug-in with its parameters (JSON). |
 | `POST /api/cmd` | One change, form-encoded: [the commands](#post-apicmd-the-commands). |
 | `GET /api/v1/state` | The state with the API's version and `rev`: [API v1](#api-v1). |
 | `GET /api/v1/paths` | Every value API v1 can change, with its range and value now. |
@@ -196,9 +196,9 @@ number.
 
 | | |
 |---|---|
-| `ch` | A channel, `0` to `10`: `0` to `5` are the input strips 1 to 6, `6` to `10` the buses V1, V2, V3, B1, B2 (V1 to V3 were called A1 to A3 up to 2.8.24). |
+| `ch` | A channel, `0` to `15`: `0` to `7` are the input strips 1 to 8, `8` to `15` the buses V1 to V5, B1 to B3 (V1 to V3 were called A1 to A3 up to 2.8.24; up to 2.9.33 there were 11 channels, `0` to `10`, with the buses at `6` to `10`). A channel that is not in use (see `layout`) takes commands but stays silent. |
 | flag (`v`, `on`) | `1`, `true` or `on`; `0`, `false` or `off`. |
-| `bus` | A bus, `0` to `4` (V1 to B2). |
+| `bus` | A bus, `0` to `7` (V1 to V5, then B1 to B3; up to 2.9.33 `0` to `4`, V1 to B2). |
 
 **Levels and routing**
 
@@ -231,6 +231,7 @@ number.
 | `rec` | `v` flag | Start or stop. Starting needs at least one linked channel. | `recording to <file>`, `recording 3 tracks to <folder>`, `recording stopped` |
 | `recset` | any of `mode` (`mix` or `multi`), `format` (`mp3`, `wav16`, `wav24`, `wav32f`), `kbps` (128, 160, 192, 224, 256, 320), `folder` | Recorder settings; what is not given stays. | `ok`, or `applies to the next recording` |
 | `name` | `ch`, `v` | Rename a channel: 1 to 32 characters, no control characters. | `ok` |
+| `layout` | any of `strips` (1 to 8), `v` (1 to 5), `b` (2 to 3) | How many channels are in use (the + and − buttons): strips 1 to `strips`, V1 to V`v`, B1 to B`b`. What is not given stays. A channel taken out of use goes silent, its routes and sends to it stop, and on Linux its cable is removed; its settings are kept. Saved in the config (only when it is not 6, 3, 2). Not in API v1 yet. | `8 strips, 5 V buses, 3 B buses` |
 | `openfolder` | | Open the recorder's folder in the file manager. | `opened <folder>` |
 | `deck` | | Open the touch deck in the browser, with the token (from 2.9.2). | `opening the touch deck in your browser` |
 | `source` | | Open the page about the source and credits (the repository's `NOTICE`) in the browser (from 2.9.6). | `opening the source and credits page in your browser` |
@@ -243,7 +244,7 @@ number.
 | `band` | `ch`, `band` (`0` to `5`), any of `on` flag, `type` (`bell`, `lowshelf`, `highshelf`, `lowcut`, `highcut`, `notch`), `f` Hz (20 to 20000), `g` dB (-24 to 24), `q` (0.1 to 30) | Change what is given of one band. | `ok` |
 | `eqreset` | `ch` | All six bands flat. | `EQ bands reset (flat)` |
 | `gate`, `comp` | `ch` (a strip), `v` flag | The gate or the compressor on or off. | `Gate on`, `Compressor off` ... |
-| `dynset` | `ch` (a strip), `key`, `v` | One setting. Gate: `gate_threshold` (dB, -80 to 0), `gate_range` (-80 to 0), `gate_attack` (ms, 0.1 to 50), `gate_hold` (0 to 2000), `gate_release` (5 to 4000). Compressor: `comp_threshold` (dB, -60 to 0), `comp_ratio` (1 to 20), `comp_knee` (0 to 24), `comp_attack` (ms, 0.1 to 200), `comp_release` (10 to 4000), `comp_makeup` (dB, 0 to 24). Noise suppressor: `denoise_amount` (%, 0 to 100: how much of the suppressed signal replaces the original). Ducker: `duck_key` (the strip whose sound turns this one down, 1 to 6), `duck_threshold` (dB, -80 to 0), `duck_depth` (dB, -60 to 0), `duck_attack` (ms, 1 to 1000), `duck_hold` (0 to 3000), `duck_release` (10 to 5000). Clip guard: `clipguard_ceiling` (dBFS, -24 to 0). A value outside its range is refused. | `ok` |
+| `dynset` | `ch` (a strip), `key`, `v` | One setting. Gate: `gate_threshold` (dB, -80 to 0), `gate_range` (-80 to 0), `gate_attack` (ms, 0.1 to 50), `gate_hold` (0 to 2000), `gate_release` (5 to 4000). Compressor: `comp_threshold` (dB, -60 to 0), `comp_ratio` (1 to 20), `comp_knee` (0 to 24), `comp_attack` (ms, 0.1 to 200), `comp_release` (10 to 4000), `comp_makeup` (dB, 0 to 24). Noise suppressor: `denoise_amount` (%, 0 to 100: how much of the suppressed signal replaces the original). Ducker: `duck_key` (the strip whose sound turns this one down, 1 to 8), `duck_threshold` (dB, -80 to 0), `duck_depth` (dB, -60 to 0), `duck_attack` (ms, 1 to 1000), `duck_hold` (0 to 3000), `duck_release` (10 to 5000). Clip guard: `clipguard_ceiling` (dBFS, -24 to 0). A value outside its range is refused. | `ok` |
 | `hum` | `ch` (a strip), `v`: `off` (or `0`), `50` or `60` | The hum remover: notches on the mains frequency and its harmonics up to 1 kHz. | `Hum remover on 50 Hz`, `Hum remover off` |
 | `denoise` | `ch` (a strip), `v` flag | The noise suppressor (RNNoise) on or off. Only works at 48 kHz; while it is on the strip reaches the buses 20 ms later. | `Noise suppressor on` ... |
 | `duck` | `ch` (a strip), `v` flag | The ducker on or off: while the strip named by `duck_key` is above `duck_threshold`, this strip goes down by `duck_depth`. The key is read after its own fader and mute (a muted microphone ducks nothing), in the same cycle; a strip never ducks itself. | `Ducker on` ... |
@@ -256,7 +257,7 @@ number.
 |---|---|---|---|
 | `vban` | `v` flag | VBAN on or off. | `VBAN on` / `VBAN off` |
 | `vbanport` | `v` | The UDP port to listen on, 1 to 65535. | `VBAN listens on UDP port 6980` |
-| `vbanin` | `slot` (`0` to `7`), any of `name` (1 to 16 printable ASCII characters, no space at either end), `from` (an IPv4 address, `any`, or empty), `strip` (`1` to `6`: the strip it plays into), `buffer` (ms, 0 to 200), `on` flag | One incoming stream. | `ok` |
+| `vbanin` | `slot` (`0` to `7`), any of `name` (1 to 16 printable ASCII characters, no space at either end), `from` (an IPv4 address, `any`, or empty), `strip` (`1` to `8`: the strip it plays into), `buffer` (ms, 0 to 200), `on` flag | One incoming stream. | `ok` |
 | `vbanout` | `slot` (`0` to `7`), any of `name`, `to` (an IPv4 address, or empty), `port`, `src` (`1` to `6`, `V1` to `B2`; the old `A1` to `A3` are accepted too), `format` (`int16`, `int24`, `int32`, `float32`), `channels` (`1` or `2`), `on` flag | One outgoing stream. | `ok` |
 
 **Player**
@@ -330,12 +331,13 @@ times a second while there is something to show). It is one JSON object:
 | `period`, `rtt` | One buffer's length and the round-trip latency, in ms. `measured`: `rtt` was measured, not estimated from the buffer. |
 | `cpu` | Audio load, percent. `xruns`: dropouts since start. `oversize`: cycles of more than 16384 frames, which are silenced instead of processed. `panics`: audio cycles in which the mixer hit a bug (a Rust panic) and played silence instead of stopping. Anything above 0 is a bug worth a report, with what you were doing and the message BananaSplit printed (in the terminal, or in the log of the service). After 100 panicking cycles in a row the mixer plays silence and tries one cycle in 1000 again until one goes through; the skipped cycles are not counted. |
 | `cables` | How many virtual cables are in use. `devRev` goes up when what a channel menu lists changes. |
-| `status` | The status line (text). `anySolo`: a strip is soloed. |
-| `ch` | The 11 channels, below. |
+| `status` | The status line (text). `anySolo`: a strip in use is soloed. |
+| `layout` | The channels in use: `strips` (1 to 8), `v` (1 to 5), `b` (2 to 3), as the `layout` command sets them; 6, 3, 2 unless changed. |
+| `ch` | All 16 channels, below, also the ones not in use. |
 | `rec` | The recorder: `on`, `takeMode` (`mix` or `multi`: how the current take is recorded), the settings `mode`, `format`, `kbps`, `sr`, `folder` (as written) and `path` (expanded), the running take's `secs`, `quiet` (seconds in which nothing audible was recorded), `dropped` (frames lost to a full buffer, filled with silence), `clipped` (samples louder than full scale that were clipped), `tracks`, `files` (the files being written), `error` and `note` (text or `null`). |
-| `vban` | `on`, `port`, `ips` (this computer's addresses: `if`, `ip`, `bc` broadcast), `listening` (the port actually bound, or `null`), `error`, `in` (8 streams: `on`, `name`, `from`, `strip` (0 to 5), `buffer`, `state` (`off`, `blocked`, `waiting`, `receiving`), `text`, `lost`, `dropouts`, `ppm`), `out` (8 streams: `on`, `name`, `to`, `port`, `src` (0 to 10), `format`, `channels`, `state` (`off`, `blocked`, `sending`), `text`, `packets`, `errors`), `seen` (streams heard on the port: `name`, `from`, `sr`, `ch`, `format`). |
+| `vban` | `on`, `port`, `ips` (this computer's addresses: `if`, `ip`, `bc` broadcast), `listening` (the port actually bound, or `null`), `error`, `in` (8 streams: `on`, `name`, `from`, `strip` (0 to 7), `buffer`, `state` (`off`, `blocked`, `waiting`, `receiving`), `text`, `lost`, `dropouts`, `ppm`), `out` (8 streams: `on`, `name`, `to`, `port`, `src` (0 to 15), `format`, `channels`, `state` (`off`, `blocked`, `sending`), `text`, `packets`, `errors`), `seen` (streams heard on the port: `name`, `from`, `sr`, `ch`, `format`). |
 | `player` | `state` (`stopped`, `playing`, `paused`), `take` (key or `null`), `pos`, `dur` (seconds), `underruns`, `error`. |
-| `playTo` | The buses the player feeds, a bit mask (bit 0 = V1 ... bit 4 = B2). At the top level of the state, next to `player` (not inside it). |
+| `playTo` | The buses the player feeds, a bit mask (bit 0 = V1 ... bit 4 = V5, bit 5 = B1 ... bit 7 = B3). At the top level of the state, next to `player` (not inside it). |
 | `takes` | `rev` (goes up when the list changes), `count`, `newest` (key or `null`). The list itself is `GET /api/takes`. |
 | `disk` | `total` and `free` bytes where recordings go, and `low` (less than 1 GB free: the recorder stops and does not start; `rec.error` says why), or `null`. |
 | `scene`, `scenes` | The current scene's name (empty: none) and the saved scenes. |
@@ -350,8 +352,8 @@ A channel in `ch`:
 |---|---|
 | `id` | `1` to `6`, `V1`, `V2`, `V3`, `B1`, `B2` (until 2.8.24: `A1`, `A2`, `A3`). `name` is its name; `strip` is `true` for an input strip. |
 | `gain`, `trim`, `pan` | dB, dB, -1 to 1. `mute`, `mono`; `link`: it is recorded; `solo` (strips only). |
-| `routes` | A bit mask over the buses (bit 0 = V1 ... bit 4 = B2): the buses a strip feeds, or a bus sends to. |
-| `from`, `via` | Buses only (from 2.8.25): what reaches the bus, as a bit mask over the channels (bits 0 to 5 = strips 1 to 6, bit 6 = V1 ... bit 10 = B2). `from`: routed or sent straight into it; `via`: reaching it only through other buses (strip 2 → V1 → B1 sets bit 1 of B1's `via`). |
+| `routes` | A bit mask over the buses (bit 0 = V1 ... bit 4 = V5, bit 5 = B1 ... bit 7 = B3): the buses a strip feeds, or a bus sends to. |
+| `from`, `via` | Buses only (from 2.8.25): what reaches the bus, as a bit mask over the channels (bits 0 to 7 = strips 1 to 8, bit 8 = V1 ... bit 12 = V5, bit 13 = B1 ... bit 15 = B3). `from`: routed or sent straight into it; `via`: reaching it only through other buses (strip 2 → V1 → B1 sets bit 1 of B1's `via`). |
 | `limit`, `limGr` | Buses only (from 2.8.27): the limiter's setting in dBFS (12 = off), and its gain reduction now in dB (0 = not limiting; it falls back about 20 dB a second). |
 | `apps` | From 2.8.27: the apps taking sound from the channel right now (a bus's virtual mic: Discord, OBS, ...), as names. Linux only; always `[]` on Windows and macOS and for strips. |
 | `m`, `mi` | Output and input level `[left, right]` in dB (about -60: silence). |
@@ -387,7 +389,7 @@ main loop is busy.
 
 **`GET /api/vst3`** (Linux). `scanned` (false until the first `op=vst3&a=scan`: this request never
 scans), `plugins` [{`path`, `class`, `name`, `vendor`, `version`, `sub` (its categories, `Fx|Reverb`)}],
-`errors` (bundles that could not be read, with why) and `strips`: six objects {`ch`, and with a
+`errors` (bundles that could not be read, with why) and `strips`: eight objects {`ch`, and with a
 plug-in: `name`, `path`, `class`, `bypass`, `running`, and while it runs `latency` (samples), `rate`,
 `vendor`; `error` when it is not running}. **`GET /api/vst3/<ch>`**: the same object for one strip
 with `params` [{`id`, `title`, `units`, `steps` (0 continuous, 1 on/off, n: n + 1 steps), `value` and
@@ -410,11 +412,11 @@ apply unchanged: a `POST` needs `X-BananaSplit: 1`.
 
 | Path | Kind |
 |---|---|
-| `/strips/{1-6}/gain_db` | Fader, -60 to +12 dB, to 0.1 |
-| `/strips/{1-6}/trim_db` | Input gain (GAIN knob), -24 to +24 dB, to 0.1 |
-| `/strips/{1-6}/pan` | -1 to 1, to 0.01 |
-| `/strips/{1-6}/mute`, `mono`, `solo`, `record`, `eq`, `gate`, `comp` | on/off (`record`: linked to the recorder) |
-| `/strips/{1-6}/sends/{bus}` | on/off: the strip feeds the bus |
+| `/strips/{1-8}/gain_db` | Fader, -60 to +12 dB, to 0.1 |
+| `/strips/{1-8}/trim_db` | Input gain (GAIN knob), -24 to +24 dB, to 0.1 |
+| `/strips/{1-8}/pan` | -1 to 1, to 0.01 |
+| `/strips/{1-8}/mute`, `mono`, `solo`, `record`, `eq`, `gate`, `comp` | on/off (`record`: linked to the recorder) |
+| `/strips/{1-8}/sends/{bus}` | on/off: the strip feeds the bus |
 | `/buses/{bus}/gain_db`, `trim_db`, `pan` | as for strips (`pan` is the balance) |
 | `/buses/{bus}/limit_db` | The limiter, -40 to +12 dBFS, to 0.1 (+12 = off) |
 | `/buses/{bus}/mute`, `mono`, `record`, `eq` | on/off |
@@ -425,38 +427,38 @@ Added after 2.9.2: the EQ bands, the gate and compressor settings, VBAN and the 
 
 | Path | Kind |
 |---|---|
-| `/strips/{1-6}/eq/{1-6}/on`, `/buses/{bus}/eq/{1-6}/on` | on/off: one EQ band (the band's own switch; `eq` is the whole EQ's) |
+| `/strips/{1-8}/eq/{1-6}/on`, `/buses/{bus}/eq/{1-6}/on` | on/off: one EQ band (the band's own switch; `eq` is the whole EQ's) |
 | `.../eq/{1-6}/type` | `bell`, `lowshelf`, `highshelf`, `lowcut`, `highcut` or `notch` (`set` also reads the other names `op=band` reads: `hpf`, `peak` ...) |
 | `.../eq/{1-6}/freq_hz` | 20 to 20000 Hz, to 1 (a MIDI control and a fade move it on a log scale) |
 | `.../eq/{1-6}/gain_db` | -24 to +24 dB, to 0.1 (cuts and the notch have no gain) |
 | `.../eq/{1-6}/q` | 0.1 to 30, to 0.01 (log scale, as the frequency) |
-| `/strips/{1-6}/gate/threshold_db` | -80 to 0 dB, to 0.1 (all gate and compressor settings: to 0.1) |
-| `/strips/{1-6}/gate/range_db` | -80 to 0 dB: how far the closed gate turns the sound down |
-| `/strips/{1-6}/gate/attack_ms`, `hold_ms`, `release_ms` | 0.1 to 50, 0 to 2000, 5 to 4000 ms |
-| `/strips/{1-6}/comp/threshold_db` | -60 to 0 dB |
-| `/strips/{1-6}/comp/ratio` | 1 to 20 (`4` = 4:1) |
-| `/strips/{1-6}/comp/knee_db`, `makeup_db` | 0 to 24 dB, 0 to 24 dB |
-| `/strips/{1-6}/comp/attack_ms`, `release_ms` | 0.1 to 200, 10 to 4000 ms |
-| `/strips/{1-6}/hum` | `off`, `50` or `60`: the hum remover (a choice) |
-| `/strips/{1-6}/denoise` | on/off: the noise suppressor (RNNoise, 48 kHz only, the strip runs 20 ms later) |
-| `/strips/{1-6}/denoise/amount_pct` | 0 to 100 %: how much of the suppressed signal replaces the original |
-| `/strips/{1-6}/duck` | on/off: the ducker (this strip goes down while its key strip sounds) |
-| `/strips/{1-6}/duck/key` | 1 to 6, whole numbers: the key strip (usually the microphone); the strip itself = no ducking |
-| `/strips/{1-6}/duck/threshold_db`, `depth_db` | -80 to 0 dB (the key's level, after its fader), -60 to 0 dB (how far down) |
-| `/strips/{1-6}/duck/attack_ms`, `hold_ms`, `release_ms` | 1 to 1000, 0 to 3000, 10 to 5000 ms |
-| `/strips/{1-6}/clipguard` | on/off: the clip guard (a ceiling at the end of the strip) |
-| `/strips/{1-6}/clipguard/ceiling_db` | -24 to 0 dBFS |
+| `/strips/{1-8}/gate/threshold_db` | -80 to 0 dB, to 0.1 (all gate and compressor settings: to 0.1) |
+| `/strips/{1-8}/gate/range_db` | -80 to 0 dB: how far the closed gate turns the sound down |
+| `/strips/{1-8}/gate/attack_ms`, `hold_ms`, `release_ms` | 0.1 to 50, 0 to 2000, 5 to 4000 ms |
+| `/strips/{1-8}/comp/threshold_db` | -60 to 0 dB |
+| `/strips/{1-8}/comp/ratio` | 1 to 20 (`4` = 4:1) |
+| `/strips/{1-8}/comp/knee_db`, `makeup_db` | 0 to 24 dB, 0 to 24 dB |
+| `/strips/{1-8}/comp/attack_ms`, `release_ms` | 0.1 to 200, 10 to 4000 ms |
+| `/strips/{1-8}/hum` | `off`, `50` or `60`: the hum remover (a choice) |
+| `/strips/{1-8}/denoise` | on/off: the noise suppressor (RNNoise, 48 kHz only, the strip runs 20 ms later) |
+| `/strips/{1-8}/denoise/amount_pct` | 0 to 100 %: how much of the suppressed signal replaces the original |
+| `/strips/{1-8}/duck` | on/off: the ducker (this strip goes down while its key strip sounds) |
+| `/strips/{1-8}/duck/key` | 1 to 8, whole numbers: the key strip (usually the microphone); the strip itself = no ducking |
+| `/strips/{1-8}/duck/threshold_db`, `depth_db` | -80 to 0 dB (the key's level, after its fader), -60 to 0 dB (how far down) |
+| `/strips/{1-8}/duck/attack_ms`, `hold_ms`, `release_ms` | 1 to 1000, 0 to 3000, 10 to 5000 ms |
+| `/strips/{1-8}/clipguard` | on/off: the clip guard (a ceiling at the end of the strip) |
+| `/strips/{1-8}/clipguard/ceiling_db` | -24 to 0 dBFS |
 | `/vban/on` | on/off: VBAN as a whole |
 | `/vban/port` | The UDP port it listens on, 1 to 65535 |
 | `/vban/in/{1-8}/on` | on/off: incoming stream 1 to 8 |
 | `/vban/in/{1-8}/name` | text: the stream name it takes, 1 to 16 printable ASCII characters, no space at either end |
 | `/vban/in/{1-8}/from` | text: the sender's IPv4 address, `any`, or `""` (not set: the stream cannot run) |
-| `/vban/in/{1-8}/strip` | The strip it plays into, 1 to 6 |
+| `/vban/in/{1-8}/strip` | The strip it plays into, 1 to 8 |
 | `/vban/in/{1-8}/buffer_ms` | 0 to 200 ms |
 | `/vban/out/{1-8}/on`, `name` | on/off, text: outgoing stream 1 to 8 (`name` as for incoming streams) |
 | `/vban/out/{1-8}/to` | text: the receiver's IPv4 address, or `""` (not set) |
 | `/vban/out/{1-8}/port` | The receiver's UDP port, 1 to 65535 |
-| `/vban/out/{1-8}/source` | What it sends: `1` to `6`, `V1`, `V2`, `V3`, `B1`, `B2` (the old `A1` to `A3` are read too) |
+| `/vban/out/{1-8}/source` | What it sends: `1` to `8`, `V1` to `V5`, `B1` to `B3` (the old `A1` to `A3` are read too) |
 | `/vban/out/{1-8}/format` | `int16`, `int24`, `int32` or `float32` |
 | `/vban/out/{1-8}/channels` | 1 (mono) or 2 (stereo) |
 | `/player/playing` | on/off: on plays (the loaded take, else the newest: as `op=play`), off pauses |
@@ -465,7 +467,7 @@ Added after 2.9.2: the EQ bands, the gate and compressor settings, VBAN and the 
 | `/player/take` | text: the loaded take's key (from `/api/takes`; `null` when none is loaded). Setting it loads that take without playing it |
 | `/player/sends/{bus}` | on/off: the player plays into the bus |
 
-`{bus}` is `V1`, `V2`, `V3`, `B1` or `B2` (the old `A1` to `A3` are read too, in any case). Values
+`{bus}` is `V1` to `V5` or `B1` to `B3` (the old `A1` to `A3` are read too, in any case). Values
 given outside their range are clamped and rounded as `/api/cmd` does (where `/api/cmd` refuses a
 gate, compressor or band value outside its range, v1 clamps it). A value that is not a number is
 checked as `/api/cmd` checks it, and refused the same way: an EQ type, a source or a format that does

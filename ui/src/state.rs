@@ -4,12 +4,14 @@
 
 use serde::Deserialize;
 
-/// Number of input strips (channels 0 to 5).
-pub const STRIPS: usize = 6;
-/// Number of buses (channels 6 to 10: V1, V2, V3, B1, B2).
-pub const BUSES: usize = 5;
-/// The buses' short names, bit 0 to bit 4 of `routes`.
-pub const BUS_IDS: [&str; BUSES] = ["V1", "V2", "V3", "B1", "B2"];
+/// Number of input strips (channels 0 to 7); `layout` says how many are in use.
+pub const STRIPS: usize = 8;
+/// Number of buses (channels 8 to 15: V1 to V5, B1 to B3).
+pub const BUSES: usize = 8;
+/// Number of virtual buses (V1 to V5); the output buses come after them.
+pub const NV: usize = 5;
+/// The buses' short names, bit 0 to bit 7 of `routes`.
+pub const BUS_IDS: [&str; BUSES] = ["V1", "V2", "V3", "V4", "V5", "B1", "B2", "B3"];
 
 /// One state message.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -39,7 +41,9 @@ pub struct State {
     /// A strip is soloed.
     #[serde(rename = "anySolo")]
     pub any_solo: bool,
-    /// The 11 channels: 6 strips, then 5 buses.
+    /// Which channels are in use.
+    pub layout: Layout,
+    /// The 16 channels: 8 strips, then 8 buses.
     pub ch: Vec<Chan>,
     /// The recorder.
     pub rec: Rec,
@@ -64,6 +68,33 @@ pub struct State {
     pub midi: Option<Midi>,
     /// The recordings.
     pub takes: TakesInfo,
+}
+
+/// How many strips, V buses and B buses are in use (strips 1 to `strips`,
+/// V1 to V`v`, B1 to B`b`); the others are hidden. An older mixer sends
+/// none: the classic 6 / 3 / 2.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Layout {
+    /// Strips in use, 1 to 8.
+    pub strips: usize,
+    /// V buses in use, 1 to 5.
+    pub v: usize,
+    /// B buses in use, 2 to 3.
+    pub b: usize,
+}
+
+impl Default for Layout {
+    fn default() -> Self {
+        Layout { strips: 6, v: 3, b: 2 }
+    }
+}
+
+impl Layout {
+    /// The fewest of each (the `layout` command's limits).
+    pub const MIN: Layout = Layout { strips: 1, v: 1, b: 2 };
+    /// The most of each.
+    pub const MAX: Layout = Layout { strips: STRIPS, v: NV, b: BUSES - NV };
 }
 
 /// The updater.
@@ -167,7 +198,7 @@ impl Default for Stream {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct DevChan {
-    /// `1` ... `B2`.
+    /// `1` ... `B3`.
     pub id: String,
     /// Its virtual cable.
     pub cable: DevCable,
@@ -199,7 +230,7 @@ impl Devices {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct Chan {
-    /// `1` to `6`, `V1` ... `B2`.
+    /// `1` to `8`, `V1` ... `B3`.
     pub id: String,
     /// The name shown on the strip or bus.
     pub name: String,
@@ -221,7 +252,7 @@ pub struct Chan {
     pub solo: bool,
     /// The buses it feeds, bit 0 = V1.
     pub routes: u32,
-    /// Buses only: what reaches it, bits 0..5 strips, 6..10 buses.
+    /// Buses only: what reaches it, one bit per channel (bits 0..8 strips, 8..16 buses).
     pub from: u32,
     /// Buses only: what reaches it only through other buses.
     pub via: u32,
@@ -323,7 +354,7 @@ pub struct Dyn {
     pub dgr: f64,
     /// Ducker on.
     pub dk: bool,
-    /// The ducker's 6 settings (the first is the key strip, 1 to 6).
+    /// The ducker's 6 settings (the first is the key strip, 1 to 8).
     pub k: Vec<f64>,
     /// How far the ducker turned the strip down now, dB (≤ 0).
     pub kgr: f64,
@@ -457,7 +488,7 @@ pub struct VbanIn {
     pub name: String,
     /// The sender's address, `any` or empty.
     pub from: String,
-    /// The strip it plays into, 0 to 5.
+    /// The strip it plays into, 0 to 7.
     pub strip: u8,
     /// Reserve, ms.
     pub buffer: f64,
@@ -479,7 +510,7 @@ pub struct VbanOut {
     pub to: String,
     /// The UDP port.
     pub port: u16,
-    /// The channel it sends, 0 to 10.
+    /// The channel it sends, 0 to 15.
     pub src: u8,
     /// `int16`, `int24`, `int32`, `float32`.
     pub format: String,
@@ -616,15 +647,30 @@ impl State {
     /// Read one state message.
     pub fn parse(json: &str) -> Result<State, String> {
         // lint-allow(flattened-error): the String is the crate's error type and shown to the user
-        serde_json::from_str(json).map_err(|e| format!("state: {e}"))
+        let mut s: State = serde_json::from_str(json).map_err(|e| format!("state: {e}"))?;
+        // the window indexes the channels by these counts
+        let (l, lo, hi) = (s.layout, Layout::MIN, Layout::MAX);
+        s.layout =
+            Layout { strips: l.strips.clamp(lo.strips, hi.strips), v: l.v.clamp(lo.v, hi.v), b: l.b.clamp(lo.b, hi.b) };
+        Ok(s)
     }
 
-    /// The strips (at most 6).
+    /// Channel `ch` (strips, then the buses) is in use.
+    pub fn in_use(&self, ch: usize) -> bool {
+        let l = self.layout;
+        match ch.checked_sub(STRIPS) {
+            None => ch < l.strips,
+            Some(b) if b < NV => b < l.v,
+            Some(b) => b - NV < l.b,
+        }
+    }
+
+    /// The strips (at most 8).
     pub fn strips(&self) -> &[Chan] {
         &self.ch[..self.ch.len().min(STRIPS)]
     }
 
-    /// The buses (at most 5).
+    /// The buses (at most 8).
     pub fn buses(&self) -> &[Chan] {
         let n = self.ch.len();
         &self.ch[n.min(STRIPS)..n.min(STRIPS + BUSES)]
@@ -638,12 +684,10 @@ mod tests {
     #[test]
     fn the_canned_state_reads() {
         let s = State::parse(include_str!("../../gui/tests/pages/canned/state.json")).unwrap();
-        assert_eq!(s.strips().len(), 6);
-        assert_eq!(s.buses().len(), 5);
+        let v2 = s.ch.iter().find(|c| c.id == "V2").unwrap();
         assert_eq!(s.ch[0].name, "Mic");
-        assert_eq!(s.ch[7].id, "V2");
-        assert!(s.ch[0].dynamics.is_some() && s.ch[7].dynamics.is_none());
-        assert_eq!(s.ch[7].limit, 12.0, "an older state without a limiter reads as off");
+        assert!(s.ch[0].dynamics.is_some() && v2.dynamics.is_none());
+        assert_eq!(v2.limit, 12.0, "an older state without a limiter reads as off");
         assert_eq!(s.ch[0].eq.b.len(), 6);
         assert_eq!(s.ch[0].eq.b[0], Band(1, "lowshelf".into(), 100.0, 0.0, 0.71));
         assert_eq!(s.ch[0].dynamics.as_ref().unwrap().c.len(), 6);
@@ -662,6 +706,19 @@ mod tests {
     fn missing_fields_are_no_error() {
         let s = State::parse("{}").unwrap();
         assert!(s.ch.is_empty() && s.strips().is_empty() && s.buses().is_empty());
+    }
+
+    /// The classic layout (also an older mixer's, which sends none) hides
+    /// strips 7-8, V4, V5 and B3; a route bit is the bus's place in BUS_IDS.
+    #[test]
+    fn the_classic_layout_hides_the_new_channels() {
+        let s = State::parse(r#"{"layout":{"strips":6,"v":3,"b":2}}"#).unwrap();
+        assert_eq!(State::parse("{}").unwrap().layout, s.layout);
+        let hidden: Vec<&str> = (0..STRIPS + BUSES).filter(|&c| !s.in_use(c)).map(|c| crate::menus::IDS[c]).collect();
+        assert_eq!(hidden, ["7", "8", "V4", "V5", "B3"]);
+        assert_eq!(BUS_IDS.iter().position(|&b| b == "B1"), Some(5), "B1 is route bit 5");
+        let wild = State::parse(r#"{"layout":{"strips":0,"v":9,"b":1}}"#).unwrap();
+        assert_eq!(wild.layout, Layout { strips: 1, v: NV, b: 2 }, "kept within the limits");
     }
 
     /// A file without a time stamp (`"when":null`) is one take of the

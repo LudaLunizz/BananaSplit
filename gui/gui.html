@@ -139,10 +139,13 @@ button { cursor: pointer; }
 .group { display: flex; flex-direction: column; gap: 10px; min-height: 0; min-width: 0; }
 .group h2 { margin: 0 0 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .group h2 span { color: var(--muted); }
+/* + / −: one channel more or fewer in the group (the state's layout) */
+.group h2 .lay { margin-left: 6px; padding: 0 6px; min-width: 20px; font: inherit; line-height: 16px; color: var(--muted); background: transparent; border: 1px solid var(--panel-edge); border-radius: 5px; cursor: pointer; }
+.group h2 .lay:hover:not(:disabled) { color: var(--text); }
+.group h2 .lay:disabled { opacity: .35; cursor: default; }
+.strip[hidden], .qbar[hidden], .orow[hidden], .arm[hidden], .rt[hidden], .qroute i[hidden] { display: none; }
 /* Groups grow in proportion to their strips, so every strip gets the same width. */
-.group.n6 { flex: 6 6 calc(6 * var(--sw) + 30px); max-width: calc(6 * var(--swmax) + 30px); }
-.group.n3 { flex: 3 3 calc(3 * var(--sw) + 12px); max-width: calc(3 * var(--swmax) + 12px); }
-.group.n2 { flex: 2 2 calc(2 * var(--sw) + 6px); max-width: calc(2 * var(--swmax) + 6px); }
+.group.n { flex: var(--n) var(--n) calc(var(--n) * var(--sw) + (var(--n) - 1) * 6px); max-width: calc(var(--n) * var(--swmax) + (var(--n) - 1) * 6px); }
 .group.rec { margin-left: 16px; flex: 3 1 330px; min-width: 330px; max-width: 620px; }
 .strips { display: flex; gap: 6px; flex: 1 1 auto; min-height: 0; }
 
@@ -745,10 +748,13 @@ button { cursor: pointer; }
 .group { display: flex; flex-direction: column; gap: 6px; min-height: 0; min-width: 0; }
 .group h2 { margin: 0 0 0 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .group h2 span { color: var(--dim); }
+/* + / −: one channel more or fewer in the group (the state's layout) */
+.group h2 .lay { margin-left: 6px; padding: 0 6px; min-width: 20px; font: inherit; line-height: 16px; color: var(--muted); background: transparent; border: 1px solid var(--panel-edge); border-radius: 5px; cursor: pointer; }
+.group h2 .lay:hover:not(:disabled) { color: var(--text); }
+.group h2 .lay:disabled { opacity: .35; cursor: default; }
+.strip[hidden], .qbar[hidden], .orow[hidden], .arm[hidden], .rt[hidden], .qroute i[hidden] { display: none; }
 /* Groups grow in proportion to their strips, so every strip gets the same width. */
-.group.n6 { flex: 6 6 calc(6 * var(--sw) + 30px); max-width: calc(6 * var(--swmax) + 30px); }
-.group.n3 { flex: 3 3 calc(3 * var(--sw) + 12px); max-width: calc(3 * var(--swmax) + 12px); }
-.group.n2 { flex: 2 2 calc(2 * var(--sw) + 6px); max-width: calc(2 * var(--swmax) + 6px); }
+.group.n { flex: var(--n) var(--n) calc(var(--n) * var(--sw) + (var(--n) - 1) * 6px); max-width: calc(var(--n) * var(--swmax) + (var(--n) - 1) * 6px); }
 .group.rec { margin-left: 6px; flex: 3 1 330px; min-width: 330px; max-width: 620px; }
 .strips { display: flex; gap: 6px; flex: 1 1 auto; min-height: 0; }
 
@@ -1400,9 +1406,9 @@ useLook(document.documentElement.dataset.look || "classic");
 </header>
 
 <main class="desk">
-  <section class="group n6" aria-labelledby="h-in"><h2 class="caps" id="h-in">Inputs <span>/ 1–6</span></h2><div class="strips" id="inputs"></div></section>
-  <section class="group n3" aria-labelledby="h-a"><h2 class="caps" id="h-a">Virtual <span>/ V1–V3</span></h2><div class="strips" id="busesA"></div></section>
-  <section class="group n2" aria-labelledby="h-b"><h2 class="caps" id="h-b">Outputs <span>/ B1–B2</span></h2><div class="strips" id="busesB"></div></section>
+  <section class="group n" style="--n: 6" aria-labelledby="h-in"><h2 class="caps" id="h-in">Inputs <span>/ 1–6</span><button class="lay" data-lay="strips" data-d="-1" aria-label="One input strip fewer">−</button><button class="lay" data-lay="strips" data-d="1" aria-label="One input strip more">+</button></h2><div class="strips" id="inputs"></div></section>
+  <section class="group n" style="--n: 3" aria-labelledby="h-a"><h2 class="caps" id="h-a">Virtual <span>/ V1–V3</span><button class="lay" data-lay="v" data-d="-1" aria-label="One V bus fewer">−</button><button class="lay" data-lay="v" data-d="1" aria-label="One V bus more">+</button></h2><div class="strips" id="busesA"></div></section>
+  <section class="group n" style="--n: 2" aria-labelledby="h-b"><h2 class="caps" id="h-b">Outputs <span>/ B1–B2</span><button class="lay" data-lay="b" data-d="-1" aria-label="One B bus fewer">−</button><button class="lay" data-lay="b" data-d="1" aria-label="One B bus more">+</button></h2><div class="strips" id="busesB"></div></section>
   <section class="group rec" aria-labelledby="h-rec">
     <h2 class="caps" id="h-rec">Multitrack recorder</h2>
     <div class="card recorder" id="recorder">
@@ -1434,8 +1440,8 @@ useLook(document.documentElement.dataset.look || "classic");
 
 <footer class="bottom">
   <div class="qm-t"><div class="caps">Quick mix</div><div class="big">Input activity &amp; routing</div></div>
-  <div class="inputs-q"><div class="caps qlbl">Inputs · 1–6</div><div class="qm" id="qm"></div></div>
-  <div class="outputs"><div class="caps">Buses · V1–B2</div><div class="outs" id="outs"></div></div>
+  <div class="inputs-q"><div class="caps qlbl" id="qm-h">Inputs · 1–6</div><div class="qm" id="qm"></div></div>
+  <div class="outputs"><div class="caps" id="outs-h">Buses · V1–B2</div><div class="outs" id="outs"></div></div>
   <div class="card session"><h3>Session &nbsp;/&nbsp; <span id="sessname">No scene</span></h3><p id="status" role="status">Connecting to BananaSplit…</p><p class="stats" id="stats"></p></div>
 </footer>
 </div>
@@ -1737,9 +1743,19 @@ if (MAC && typeof HTMLDialogElement !== "function") {
   document.body.append(p);
   throw new Error("this Safari has no <dialog>");
 }
-const NUM_STRIPS = 6, NUM_CH = 11;
-const BUSES = ["V1", "V2", "V3", "B1", "B2"];
-const IDS = ["1", "2", "3", "4", "5", "6", ...BUSES];
+const NUM_STRIPS = 8, NUM_CH = 16, NV = 5;
+const BUSES = ["V1", "V2", "V3", "V4", "V5", "B1", "B2", "B3"];
+const IDS = ["1", "2", "3", "4", "5", "6", "7", "8", ...BUSES];
+// every bus's bit (a bus mask)
+const ALL_BUSES = (1 << BUSES.length) - 1;
+// How many strips, V buses and B buses are in use (the state's `layout`, the
+// + / − on the groups); the other channels are hidden.
+let lay = { strips: 6, v: 3, b: 2 };
+const LAY_MIN = { strips: 1, v: 1, b: 2 }, LAY_MAX = { strips: NUM_STRIPS, v: NV, b: BUSES.length - NV };
+function inUse(ch) {
+  const b = ch - NUM_STRIPS;
+  return b < 0 ? ch < lay.strips : b < NV ? b < lay.v : b - NV < lay.b;
+}
 const MIN_DB = -60, MAX_DB = 12, TRIM_MIN = -24, TRIM_MAX = 24;
 // A bus limiter's range (dBFS); the top is off.
 const LIM_MIN = -40, LIM_OFF = 12;
@@ -1748,6 +1764,8 @@ const LIM_MIN = -40, LIM_OFF = 12;
 // fill the window's shape. Below MIN_W x MIN_H it would not fit; there the
 // window scrolls instead.
 const REF_W = 1760, REF_H = 960, MIN_W = 1680, MIN_H = 820, MIN_FIT = 0.6, MAX_FIT = 1.75;
+// That size is for the classic 11 channels; each one more makes it this much wider.
+const STRIP_W = 120;
 // Fader taper: more travel around 0 dB, like a console fader.
 const TAPER = [[-60, 0], [-36, .15], [-24, .3], [-12, .55], [0, .8], [12, 1]];
 // Meter segments (dB thresholds, bottom up) and their colours.
@@ -1852,7 +1870,12 @@ const held = (k) => (holds.get(k) || 0) > performance.now();
 // ---- selection --------------------------------------------------------------
 let selected = 0;
 function select(ch) {
-  selected = clamp(ch, 0, NUM_CH - 1);
+  ch = clamp(ch, 0, NUM_CH - 1);
+  // a channel not in use is passed over, the way the selection moved
+  const dir = ch < selected ? -1 : 1;
+  for (let c = ch; c >= 0 && c < NUM_CH; c += dir) if (inUse(c)) { ch = c; break; }
+  if (!inUse(ch)) for (let c = ch; c >= 0 && c < NUM_CH; c -= dir) if (inUse(c)) { ch = c; break; }
+  selected = ch;
   ui.forEach((u, i) => { u.root.classList.toggle("sel", i === selected); if (last) paintRing(u, last.ch[i], last); });
   qmEls.forEach((q, i) => q.classList.toggle("sel", i === selected));
 }
@@ -2097,7 +2120,7 @@ function buildStrip(ch) {
     foot.append(el("span", "caps", "To"));
     const rr = el("div", "routes");
     u.routes = BUSES.map((b, i) => {
-      const k = makeKey("rt " + (i < 3 ? "a" : "b"), b, "Send " + id + " to " + b, () => toggle(ch, "route", k, { bus: i }));
+      const k = makeKey("rt " + (i < NV ? "a" : "b"), b, "Send " + id + " to " + b, () => toggle(ch, "route", k, { bus: i }));
       rr.append(k);
       return k;
     });
@@ -2114,7 +2137,7 @@ function buildStrip(ch) {
     u.routes = [];
     u.srcs = IDS.map((sid, s) => {
       if (s === ch) return null;
-      const cls = "rt src " + (s < NUM_STRIPS ? "in" : s - NUM_STRIPS < 3 ? "a" : "b");
+      const cls = "rt src " + (s < NUM_STRIPS ? "in" : s - NUM_STRIPS < NV ? "a" : "b");
       const k = makeKey(cls, sid, "", () => {
         if (k.classList.contains("loop") && k.getAttribute("aria-pressed") !== "true") { toast(k.title, true); return; }
         toggle(s, "route", k, { bus: me });
@@ -2148,8 +2171,8 @@ function showGain(u, db) {
     if (u.readout.value !== t) u.readout.value = t;
   }
 }
-// The channels of the same kind: all 6 strips, or all 5 buses.
-const group = (u) => ui.filter((x) => x && (x.ch < NUM_STRIPS) === (u.ch < NUM_STRIPS));
+// The channels of the same kind in use: the strips, or the buses.
+const group = (u) => ui.filter((x) => x && inUse(x.ch) && (x.ch < NUM_STRIPS) === (u.ch < NUM_STRIPS));
 // `all` (Ctrl held): the whole group goes to this level
 function setGain(u, db, all) {
   db = round1(clamp(db, MIN_DB, MAX_DB));
@@ -2407,7 +2430,7 @@ for (let ch = 0; ch < NUM_STRIPS; ch++) {
 }
 // every output's level, under the quick mix
 const outEls = BUSES.map((b, i) => {
-  const r = el("button", "orow num" + (i >= 3 ? " b" : ""));
+  const r = el("button", "orow num" + (i >= NV ? " b" : ""));
   r.title = "Select " + b;
   r.nm = el("span", null, b);
   const tr = el("div", "track");
@@ -2621,7 +2644,7 @@ const armEls = IDS.map((id, ch) => {
   return b;
 });
 const playtoEls = BUSES.map((b, i) => {
-  const k = el("button", "rt " + (i < 3 ? "a" : "b"), b);
+  const k = el("button", "rt " + (i < NV ? "a" : "b"), b);
   k.setAttribute("aria-pressed", "false");
   k.title = "Play recordings back on " + b + " (does not change what is recorded)";
   k.addEventListener("click", () => {
@@ -3389,9 +3412,10 @@ function layout() {
   if (!W || !H) return;
   // the same picture at every window size: as big as the window allows,
   // the rest of the window's shape absorbed by longer faders / wider strips
-  const fit = clamp(Math.min(W / REF_W, H / REF_H), MIN_FIT, MAX_FIT);
+  const more = Math.max(0, ui.filter((u) => inUse(u.ch)).length - 11) * STRIP_W;
+  const fit = clamp(Math.min(W / (REF_W + more), H / REF_H), MIN_FIT, MAX_FIT);
   const z = clamp(fit * userZoom, 0.3, 4);
-  const w = Math.max(W / z, MIN_W), h = Math.max(H / z, MIN_H);
+  const w = Math.max(W / z, MIN_W + more), h = Math.max(H / z, MIN_H);
   const app = $("app");
   app.style.width = w.toFixed(2) + "px";
   app.style.height = h.toFixed(2) + "px";
@@ -3492,7 +3516,7 @@ document.addEventListener("keydown", (e) => {
   else if (k === "[") select(selected - 1);
   else if (k === "]") select(selected + 1);
   else if (k === "F2") startRename(u);
-  else if (k >= "1" && k <= "5" && k.length === 1 && u.routes && u.routes[+k - 1] && !(t && t.closest && t.closest(".menu, .cmenu"))) u.routes[+k - 1].click();
+  else if (k >= "1" && k <= "8" && k.length === 1 && u.routes && u.routes.filter((r) => !r.hidden)[+k - 1] && !(t && t.closest && t.closest(".menu, .cmenu"))) u.routes.filter((r) => !r.hidden)[+k - 1].click();
   // a bus card: its "From" row in order, 1-6 the inputs, 7 8 9 0 the
   // other four buses (the same as a click: a send into it, or refused if
   // it would close a loop)
@@ -3658,8 +3682,8 @@ function reachOf(S, from) {
   let seen = 1 << from, frontier = seen;
   while (frontier) {
     let next = 0;
-    for (let b = 0; b < 5; b++) if (frontier & (1 << b)) next |= S.ch[NUM_STRIPS + b].routes;
-    next &= 31 & ~seen;
+    for (let b = 0; b < BUSES.length; b++) if (frontier & (1 << b)) next |= S.ch[NUM_STRIPS + b].routes;
+    next &= ALL_BUSES & ~seen;
     seen |= next;
     frontier = next;
   }
@@ -3678,15 +3702,45 @@ function silentCh(S, x) {
 function liveInto(S, src, bus) {
   if (silentCh(S, src) || silentCh(S, NUM_STRIPS + bus)) return false;
   const own = src >= NUM_STRIPS ? 1 << (src - NUM_STRIPS) : 0;
-  let seen = own, frontier = S.ch[src].routes & 31 & ~own;
+  let seen = own, frontier = S.ch[src].routes & ALL_BUSES & ~own;
   while (frontier) {
     if (frontier & (1 << bus)) return true;
     let next = 0;
-    for (let b = 0; b < 5; b++) if (frontier & (1 << b) && !silentCh(S, NUM_STRIPS + b)) next |= S.ch[NUM_STRIPS + b].routes;
+    for (let b = 0; b < BUSES.length; b++) if (frontier & (1 << b) && !silentCh(S, NUM_STRIPS + b)) next |= S.ch[NUM_STRIPS + b].routes;
     seen |= frontier;
-    frontier = next & 31 & ~seen;
+    frontier = next & ALL_BUSES & ~seen;
   }
   return false;
+}
+
+// Show the channels in use, hide the others (and their keys everywhere).
+function setLayout(l) {
+  lay = { strips: l.strips, v: l.v, b: l.b };
+  ui.forEach((u) => {
+    u.root.hidden = !inUse(u.ch);
+    if (u.ch < NUM_STRIPS) u.routes.forEach((k, b) => { k.hidden = !inUse(NUM_STRIPS + b); });
+    else {
+      u.srcs.forEach((k, s) => { if (k) k.hidden = !inUse(s); });
+      u.srcKeys = u.srcs.filter((k) => k && !k.hidden);
+    }
+  });
+  qmEls.forEach((q, ch) => { q.hidden = !inUse(ch); q.routeEls.forEach((i, b) => { i.hidden = !inUse(NUM_STRIPS + b); }); });
+  outEls.forEach((o, b) => { o.hidden = !inUse(NUM_STRIPS + b); });
+  armEls.forEach((a, ch) => { a.hidden = !inUse(ch); });
+  playtoEls.forEach((k, b) => { k.hidden = !inUse(NUM_STRIPS + b); });
+  const range = (ids) => ids.length > 1 ? ids[0] + "–" + ids[ids.length - 1] : ids[0];
+  for (const [h, n, ids] of [["h-in", lay.strips, IDS], ["h-a", lay.v, BUSES], ["h-b", lay.b, BUSES.slice(NV)]]) {
+    $(h).parentNode.style.setProperty("--n", n);
+    setText($(h).querySelector("span"), "/ " + range(ids.slice(0, n)));
+  }
+  setText($("outs-h"), "Buses · V1–" + BUSES[NV + lay.b - 1]);
+  setText($("qm-h"), "Inputs · " + range(IDS.slice(0, lay.strips)));
+  document.querySelectorAll(".lay").forEach((k) => {
+    const n = lay[k.dataset.lay] + Number(k.dataset.d);
+    k.disabled = n < LAY_MIN[k.dataset.lay] || n > LAY_MAX[k.dataset.lay];
+  });
+  if (!inUse(selected)) select(selected);
+  layout();
 }
 
 // Levels, knobs and faders follow every frame (30 a second); names, tooltips
@@ -3728,6 +3782,9 @@ function render(S) {
   if (S.app.listen === null && !listenAsked && !held("listen") && !document.querySelector("dialog[open]")) { listenAsked = true; openListen(true); }
   setText($("m-listenkb"), S.app.listen ? S.app.listen.replace(/ (Analog|Digital) Stereo.*$/, "").slice(0, 22) : S.app.listen === "" ? "none" : "");
 
+  // the channels in use
+  const L = S.layout;
+  if (L && !held("layout") && (L.strips !== lay.strips || L.v !== lay.v || L.b !== lay.b)) setLayout(L);
   // strips and buses
   S.ch.forEach((c, ch) => {
     const u = ui[ch];
@@ -3761,7 +3818,7 @@ function render(S) {
         u.root.classList.toggle("dim", S.anySolo && !c.solo);
         const q = qmEls[ch];
         setText(q.firstChild, c.name || IDS[ch]);
-        q.routeEls.forEach((i, b) => setClass(i, (c.routes >> b) & 1 ? (b < 3 ? "a" : "b") : ""));
+        q.routeEls.forEach((i, b) => setClass(i, (c.routes >> b) & 1 ? (b < NV ? "a" : "b") : ""));
         q.classList.toggle("muted", silenced);
         setBar(q.bar, (meterDb(silenced ? c.mi : c.m) + 60) / 60);
       } else {
@@ -4303,6 +4360,7 @@ function renderDyn(S, force) {
     const want = Math.round(c.dyn.k[0]);
     const opts = [];
     for (let s = 0; s < NUM_STRIPS; s++) {
+      if (!inUse(s) && s + 1 !== want) continue; // (a strip not in use only while it is the key)
       const name = S.ch[s].name ? S.ch[s].id + " " + S.ch[s].name : "Strip " + S.ch[s].id;
       opts.push([s + 1, s === dynCh ? name + " (itself: no ducking)" : name]);
     }
@@ -4640,7 +4698,7 @@ function vOn(op, slot) {
   return b;
 }
 (function buildVban() {
-  const strips = [1, 2, 3, 4, 5, 6].map((n) => [String(n), String(n)]);
+  const strips = IDS.slice(0, NUM_STRIPS).map((n) => [n, n]);
   const sources = IDS.map((id) => [id, id]);
   for (let k = 0; k < 8; k++) {
     const r = { tr: el("tr") };
@@ -5087,8 +5145,16 @@ setInterval(() => {
 }, 500);
 
 $("inputs").append(...IDS.slice(0, NUM_STRIPS).map((_, i) => buildStrip(i)));
-$("busesA").append(...[6, 7, 8].map(buildStrip));
-$("busesB").append(...[9, 10].map(buildStrip));
+$("busesA").append(...BUSES.slice(0, NV).map((_, i) => buildStrip(NUM_STRIPS + i)));
+$("busesB").append(...BUSES.slice(NV).map((_, i) => buildStrip(NUM_STRIPS + NV + i)));
+document.querySelectorAll(".lay").forEach((k) => k.addEventListener("click", () => {
+  const key = k.dataset.lay, n = lay[key] + Number(k.dataset.d);
+  if (n < LAY_MIN[key] || n > LAY_MAX[key]) return;
+  hold("layout", 1500);
+  setLayout({ ...lay, [key]: n });
+  send({ op: "layout", [key]: n }, true);
+}));
+setLayout(lay);
 select(0);
 applyTheme(document.documentElement.dataset.theme || "auto");
 applyLook(document.documentElement.dataset.look || "classic");

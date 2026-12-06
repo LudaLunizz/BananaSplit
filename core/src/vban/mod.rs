@@ -4,7 +4,7 @@
 //!
 //! * An **incoming** stream is identified by its name and its sender's IP
 //!   address (the stream name is compared without regard to case). It is
-//!   added to the input of one strip (1-6), before that strip's gain, EQ,
+//!   added to the input of one strip (1-8), before that strip's gain, EQ,
 //!   mute and routing, so it mixes like anything else on that strip. Any
 //!   PCM format, 1-8+ channels (channels 1 and 2 are used; mono goes to
 //!   both sides), any VBAN sample rate up to 4x the mixer's: the stream is
@@ -34,7 +34,7 @@ pub mod tx;
 pub use proto::{DEFAULT_PORT, SampleFormat};
 pub use tap::{NUM_IN, NUM_OUT, VbanRt, VbanTap};
 
-use crate::engine::NUM_STRIPS;
+use crate::engine::{Layout, NUM_STRIPS};
 use crate::util::lock;
 use rx::RxStream;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
@@ -142,7 +142,7 @@ pub fn parse_port(v: &str) -> Result<u16, String> {
 ///
 /// # Errors
 ///
-/// Returns a message for the UI if the text is not a strip number 1-6.
+/// Returns a message for the UI if the text is not a strip number 1-8.
 pub fn parse_strip(v: &str) -> Result<usize, String> {
     v.trim()
         .parse::<usize>()
@@ -152,14 +152,14 @@ pub fn parse_strip(v: &str) -> Result<usize, String> {
         .ok_or_else(|| format!("expected a strip 1-{NUM_STRIPS}, got {v:?}"))
 }
 
-/// `1`..`6`, `V1`..`B2` (or `A1`..`A3`, the names up to 2.8.24) -> source
+/// `1`..`8`, `V1`..`B3` (or `A1`..`A3`, the names up to 2.8.24) -> source
 /// index (same numbering as the recorder).
 ///
 /// # Errors
 ///
 /// Returns a message for the UI if the text names no source.
 pub fn parse_source(v: &str) -> Result<usize, String> {
-    crate::recorder::source_index(v).ok_or_else(|| format!("expected a source 1-6, V1, V2, V3, B1 or B2, got {v:?}"))
+    crate::recorder::source_index(v).ok_or_else(|| format!("expected a source 1-8, V1-V5 or B1-B3, got {v:?}"))
 }
 
 /// Read an incoming stream's reserve, in ms, from text.
@@ -198,7 +198,7 @@ pub struct InStream {
     pub name: String,
     /// Who may send it.
     pub from: FromAddr,
-    /// Strip index 0..=5.
+    /// Strip index 0..=7.
     pub strip: usize,
     /// Audio kept in reserve at the buffer's lowest point, ms.
     pub buffer_ms: u32,
@@ -215,7 +215,7 @@ pub struct OutStream {
     pub to: Option<Ipv4Addr>,
     /// Receiver's UDP port.
     pub port: u16,
-    /// Source index 0..=10 (strips 1-6, buses V1-B2).
+    /// Source index 0..=15 (strips 1-8, buses V1-B3).
     pub source: usize,
     /// Sample format of the packets.
     pub format: SampleFormat,
@@ -225,13 +225,13 @@ pub struct OutStream {
 
 impl InStream {
     /// The default for incoming stream `k` (0-based): off, named `Stream` and
-    /// `k + 1`, no sender set, on the last strip, with [`DEFAULT_BUFFER_MS`] in reserve.
+    /// `k + 1`, no sender set, on the last strip of the classic layout (strip 6), with [`DEFAULT_BUFFER_MS`] in reserve.
     pub fn default_for(k: usize) -> InStream {
         InStream {
             on: false,
             name: format!("Stream{}", k + 1),
             from: FromAddr::Unset,
-            strip: NUM_STRIPS - 1,
+            strip: Layout::CLASSIC.strips - 1,
             buffer_ms: DEFAULT_BUFFER_MS,
         }
     }
@@ -254,7 +254,7 @@ impl OutStream {
             name: format!("Stream{}", k + 1),
             to: None,
             port: DEFAULT_PORT,
-            source: NUM_STRIPS + 3, // B1
+            source: NUM_STRIPS + crate::engine::B1,
             format: SampleFormat::I16,
             channels: 2,
         }
@@ -1001,11 +1001,11 @@ mod tests {
         assert!(parse_to("0.0.0.0").is_err() && parse_to("224.0.0.1").is_err() && parse_to("any").is_err());
         assert_eq!(parse_port("6980").unwrap(), 6980);
         assert!(parse_port("0").is_err() && parse_port("70000").is_err());
-        assert_eq!(parse_strip("6").unwrap(), 5);
-        assert!(parse_strip("7").is_err() && parse_strip("A1").is_err());
-        assert_eq!(parse_source("b1").unwrap(), 9);
+        assert_eq!(parse_strip("8").unwrap(), 7);
+        assert!(parse_strip("9").is_err() && parse_strip("A1").is_err());
+        assert_eq!(parse_source("b1").unwrap(), NUM_STRIPS + crate::engine::B1);
         assert_eq!(parse_source("3").unwrap(), 2);
-        assert!(parse_source("B3").is_err());
+        assert!(parse_source("B4").is_err());
         assert_eq!(parse_buffer_ms("200").unwrap(), 200);
         assert!(parse_buffer_ms("201").is_err());
         assert_eq!(parse_channels("mono").unwrap(), 1);
@@ -1046,7 +1046,7 @@ mod tests {
             name: "Mix".into(),
             to: Some(Ipv4Addr::LOCALHOST),
             port,
-            source: 9,
+            source: NUM_STRIPS + crate::engine::B1,
             format: SampleFormat::I24,
             channels: 2,
         };
@@ -1054,13 +1054,16 @@ mod tests {
         cb.ins[4] =
             InStream { on: true, name: "mix".into(), from: FromAddr::Ip(Ipv4Addr::LOCALHOST), strip: 2, buffer_ms: 5 };
         let (va, vb) = (Vban::start(ta.clone(), 48_000, ca), Vban::start(tb.clone(), 48_000, cb));
-        wait_for("both rings", || ta.outs[1].source.load(Relaxed) == 9 && tb.ins[4].strip.load(Relaxed) == 2);
+        wait_for("both rings", || {
+            usize::from(ta.outs[1].source.load(Relaxed)) == NUM_STRIPS + crate::engine::B1
+                && tb.ins[4].strip.load(Relaxed) == 2
+        });
         // engine A produces a constant on B1 (as if B1 carried it), engine B pulls
         let (mut rta, mut rtb) = (VbanRt::default(), VbanRt::default());
         let strips = vec![0.0f32; NUM_STRIPS * 2 * MAX_FRAMES];
         let mut store = vec![vec![0.0f32; 128]; NUM_BUSES * 2];
-        store[6].fill(0.5);
-        store[7].fill(-0.25);
+        store[2 * crate::engine::B1].fill(0.5);
+        store[2 * crate::engine::B1 + 1].fill(-0.25);
         let mut sc = vec![0.0f32; NUM_STRIPS * 2 * MAX_FRAMES];
         let t0 = Instant::now();
         let mut got = false;

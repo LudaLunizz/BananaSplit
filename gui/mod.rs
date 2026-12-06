@@ -181,6 +181,10 @@ pub enum DevOp {
     /// Move an app's stream (`rec`: a recording one) into channel `ch`'s
     /// cable; None: back to the default device.
     Stream { rec: bool, id: u32, ch: Option<usize> },
+    /// The channels in use changed (already in [`Shared::off`]): keep it in
+    /// the config, and give the channels no longer in use up (their cables,
+    /// connections, devices) and the new ones theirs.
+    Layout(bananasplit::engine::Layout),
 }
 
 /// Where the main loop sends the answer to a [`Request::Dev`].
@@ -928,9 +932,15 @@ pub fn state_json(sh: &Shared, f: &Frame) -> String {
         i.xruns, i.oversize, i.panics, i.cables, f.dev_rev
     );
     jstr(&mut o, &plain(f.status));
-    let any_solo = sh.strips.iter().any(|s| s.solo.load(Relaxed));
+    let off = sh.off.load();
+    let any_solo = sh.strips.iter().enumerate().any(|(s, p)| off & (1 << s) == 0 && p.solo.load(Relaxed));
     let links = sh.rec_links.load(Relaxed);
-    let _ = write!(o, ",\"anySolo\":{any_solo},\"ch\":[");
+    let l = bananasplit::engine::Layout::from_off(off);
+    let _ = write!(
+        o,
+        ",\"anySolo\":{any_solo},\"layout\":{{\"strips\":{},\"v\":{},\"b\":{}}},\"ch\":[",
+        l.strips, l.v, l.b
+    );
     for r in 0..ROWS {
         if r > 0 {
             o.push(',');
@@ -1767,13 +1777,13 @@ fn post_cmd(port: u16, body: &str, api_token: Option<&str>) -> Option<(u16, Stri
 // The page hard-codes the fader range and the channel layout.
 const _: () = assert!(MIN_GAIN_DB == -60.0 && MAX_GAIN_DB == 12.0, "gui.html assumes -60..+12 dB");
 const _: () = assert!(MIN_TRIM_DB == -24.0 && MAX_TRIM_DB == 24.0, "gui.html assumes -24..+24 dB of input gain");
-const _: () = assert!(NUM_STRIPS == 6 && NUM_BUSES == 5, "gui.html assumes 6 strips and 5 buses");
+const _: () = assert!(NUM_STRIPS == 8 && NUM_BUSES == 8, "gui.html assumes 8 strips and 8 buses");
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use bananasplit::dynamics::{COMP, GATE};
-    use bananasplit::engine::BUS_IDS;
+    use bananasplit::engine::{B1, B2, BUS_IDS};
     use bananasplit::eq::{DEFAULT_BANDS, Kind};
     use bananasplit::player::PlayState;
     use bananasplit::recorder::{Format, Mode, NUM_SOURCES, RecTap};
@@ -1785,6 +1795,12 @@ mod tests {
     /// A hub in a folder of its own. Tests run in parallel and `hub_in`
     /// starts by removing its folder, so two tests sharing one would delete
     /// each other's recordings (on Windows, mid-take).
+    /// The channels of V1, V2, B1 and B2 (the buses come after the strips).
+    const CH_V1: usize = NUM_STRIPS;
+    const CH_V2: usize = NUM_STRIPS + 1;
+    const CH_B1: usize = NUM_STRIPS + B1;
+    const CH_B2: usize = NUM_STRIPS + B2;
+
     pub(super) fn hub() -> Arc<Hub> {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         hub_in(&format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Relaxed)))
@@ -1966,24 +1982,24 @@ mod tests {
         let sh = &h.shared;
         assert_eq!(command(&h, "op=gain&ch=0&v=-3.04").unwrap(), "-3.0 dB");
         assert_eq!(sh.strips[0].gain_db.load(), -3.0);
-        command(&h, "op=gain&ch=10&v=99").unwrap();
-        assert_eq!(sh.buses[4].gain_db.load(), MAX_GAIN_DB);
+        command(&h, &format!("op=gain&ch={CH_B2}&v=99")).unwrap();
+        assert_eq!(sh.buses[B2].gain_db.load(), MAX_GAIN_DB);
         assert!(command(&h, "op=gain&ch=0&v=NaN").is_err());
-        assert!(command(&h, "op=gain&ch=11&v=0").is_err());
-        command(&h, "op=mute&ch=7&v=1").unwrap();
+        assert!(command(&h, &format!("op=gain&ch={NUM_SOURCES}&v=0")).is_err());
+        command(&h, &format!("op=mute&ch={CH_V2}&v=1")).unwrap();
         assert!(sh.buses[1].mute.load(Relaxed));
         command(&h, "op=mono&ch=2&v=1").unwrap();
         assert!(sh.strips[2].mono.load(Relaxed));
         command(&h, "op=solo&ch=5&v=1").unwrap();
         assert!(sh.strips[5].solo.load(Relaxed));
-        assert!(command(&h, "op=solo&ch=6&v=1").is_err(), "no solo on buses");
-        command(&h, "op=route&ch=1&bus=3&v=1").unwrap();
+        assert!(command(&h, &format!("op=solo&ch={CH_V1}&v=1")).is_err(), "no solo on buses");
+        command(&h, &format!("op=route&ch=1&bus={B1}&v=1")).unwrap();
         command(&h, "op=route&ch=1&bus=0&v=1").unwrap();
         command(&h, "op=route&ch=1&bus=0&v=1").unwrap(); // idempotent, not a toggle
-        assert_eq!(sh.strips[1].routes.load(Relaxed), 0b01001);
-        command(&h, "op=route&ch=1&bus=3&v=0").unwrap();
+        assert_eq!(sh.strips[1].routes.load(Relaxed), 1 << B1 | 1);
+        command(&h, &format!("op=route&ch=1&bus={B1}&v=0")).unwrap();
         assert_eq!(sh.strips[1].routes.load(Relaxed), 0b00001);
-        assert!(command(&h, "op=route&ch=1&bus=5&v=1").is_err());
+        assert!(command(&h, &format!("op=route&ch=1&bus={NUM_BUSES}&v=1")).is_err());
         command(&h, "op=link&ch=0&v=1").unwrap();
         command(&h, "op=link&ch=9&v=1").unwrap();
         assert_eq!(sh.rec_links.load(Relaxed), (1 << 9) | 1);
@@ -1997,7 +2013,7 @@ mod tests {
         assert!(command(&h, "op=name&ch=3&v=a%0Ab").is_err());
         command(&h, "op=name&ch=3&v=+Voice+").unwrap();
         // EQ
-        command(&h, "op=eq&ch=7&v=1").unwrap();
+        command(&h, &format!("op=eq&ch={CH_V2}&v=1")).unwrap();
         assert!(sh.buses[1].eq.on.load(Relaxed));
         command(&h, "op=band&ch=0&band=5&type=lowcut&f=80.4&q=0.707&on=0").unwrap();
         let b = sh.strips[0].eq.bands[5].load();
@@ -2011,7 +2027,7 @@ mod tests {
             "op=band&ch=0&band=0&q=0",
             "op=band&ch=0&band=0&type=comb",
             "op=band&ch=0&band=0&g=NaN",
-            "op=band&ch=11&band=0&g=1",
+            &format!("op=band&ch={NUM_SOURCES}&band=0&g=1"),
             "op=band&ch=0&band=0&on=2",
         ] {
             assert!(command(&h, bad).is_err(), "{bad}");
@@ -2027,12 +2043,12 @@ mod tests {
         let d = sh.strips[0].dynamics.settings();
         assert_eq!((d.gate[0], d.comp[1]), (-36.0, 4.5));
         for bad in [
-            "op=gate&ch=6&v=1",
+            &format!("op=gate&ch={CH_V1}&v=1"),
             "op=dynset&ch=0&key=gate_threshold&v=5",
             "op=dynset&ch=0&key=comp_ratio&v=NaN",
             "op=dynset&ch=0&key=eq1&v=1",
             "op=dynset&ch=0&key=comp_ratio",
-            "op=dynset&ch=7&key=comp_ratio&v=2",
+            &format!("op=dynset&ch={CH_V2}&key=comp_ratio&v=2"),
         ] {
             assert!(command(&h, bad).is_err(), "{bad}");
         }
@@ -2064,7 +2080,7 @@ mod tests {
                 name: "Mix".into(),
                 to: Some([192, 168, 1, 255].into()),
                 port: 7000,
-                source: 10,
+                source: CH_B2,
                 format: SampleFormat::F32,
                 channels: 1
             }
@@ -2118,7 +2134,7 @@ mod tests {
         let mut cfg = Config::default();
         cfg.strips[0].name = "Mic \"1\" <b>\\".into();
         h.shared.rec_links.store(1, Relaxed);
-        h.shared.strips[0].routes.store(0b01000, Relaxed);
+        h.shared.strips[0].routes.store(1 << B1, Relaxed);
         let info = Info {
             client: "BananaSplit",
             sample_rate: 48000,
@@ -2151,9 +2167,9 @@ mod tests {
             last: std::time::Instant::now(),
         });
         h.shared.strips[1].trim_db.store(6.0);
-        h.shared.buses[4].pan.store(-0.25);
-        h.shared.buses[3].routes.store(0b00001, Relaxed); // B1 -> V1
-        h.shared.buses[3].limit.store(-6.0);
+        h.shared.buses[B2].pan.store(-0.25);
+        h.shared.buses[B1].routes.store(0b00001, Relaxed); // B1 -> V1
+        h.shared.buses[B1].limit.store(-6.0);
         cfg.gui.scene = "Live <Room>".into();
         let ps = h.player.status();
         let scene_list = vec!["Live <Room>".to_string()];
@@ -2161,7 +2177,7 @@ mod tests {
         let in_meters = [[-30.0f32, -31.5]; ROWS];
         let mut chans = vec![ChanView { dev: "Not connected".into(), ..Default::default() }; ROWS];
         chans[0] = ChanView { dev: "Yeti <USB>".into(), cable: true, apps: vec![] };
-        chans[9] =
+        chans[CH_B1] =
             ChanView { dev: "Vesktop".into(), cable: true, apps: vec!["Vesktop".into(), "OBS \"Studio\"".into()] };
         let ips = [crate::gui_platform::LocalIp {
             iface: "enp3s0".into(),
@@ -2197,15 +2213,12 @@ mod tests {
         assert!(json.contains(r#""status":"saved\nok""#));
         assert!(json.contains(r#""rtt":8.00"#) && json.contains(r#""cpu":0.0"#));
         assert!(json.contains(r#""id":"1","name""#) && json.contains(r#""id":"B2""#));
-        assert!(json.contains(&format!(r#""link":true,"solo":false,"routes":8,"m":[-60.0,-12.5],"mi":[-30.0,-31.5],"conn":"Firefox","dev":"Yeti {lt}USB{gt}","cable":true,"apps":[],"eq":{{"on":false,"b":[[1,"lowshelf",100,0.0,0.71],[1,"bell",250,0.0,1.00],"#)), "{json}");
+        assert!(json.contains(&format!(r#""link":true,"solo":false,"routes":{},"m":[-60.0,-12.5],"mi":[-30.0,-31.5],"conn":"Firefox","dev":"Yeti {lt}USB{gt}","cable":true,"apps":[],"eq":{{"on":false,"b":[[1,"lowshelf",100,0.0,0.71],[1,"bell",250,0.0,1.00],"#, 1 << B1)), "{json}");
         assert!(json.contains(r#""id":"B1","name":"Mic out","strip":false,"gain":0.0,"trim":0.0,"pan":0.00,"mute":false,"mono":false,"link":false,"routes":1,"from":1,"via":0,"limit":-6.0,"limGr":0.0,"m":"#), "{json}");
         // V1 gets strip 1 through B1 (strip 1 → B1 → V1), and B1 straight
         assert!(json.contains(r#""id":"V1","name""#), "{json}");
         assert!(
-            json.contains(&format!(
-                r#""routes":0,"from":{},"via":1,"limit":12.0,"limGr":0.0,"m":"#,
-                1 << (NUM_STRIPS + 3)
-            )),
+            json.contains(&format!(r#""routes":0,"from":{},"via":1,"limit":12.0,"limGr":0.0,"m":"#, 1 << CH_B1)),
             "{json}"
         );
         assert!(json.contains(r#""cables":8,"devRev":42,"#));
@@ -2222,10 +2235,11 @@ mod tests {
             "{json}"
         );
         assert!(json.contains(r#"[1,"bell",1500,-4.5,1.00]"#));
-        assert!(json.contains(r#""rec":{"on":false"#) && json.contains(r#""error":null,"note":null},"vban":{"on":true,"port":6980,"ips":[{"if":"enp3s0","ip":"192.168.1.23","bc":"192.168.1.255"}],"listening":6980,"error":null,"in":[{"on":false,"name":"Stream1","from":"","strip":5,"buffer":10,"state":"off""#), "{json}");
+        let vin = vban::InStream::default_for(0).strip; // the strip a new incoming stream plays into
+        assert!(json.contains(r#""rec":{"on":false"#) && json.contains(&format!(r#""error":null,"note":null}},"vban":{{"on":true,"port":6980,"ips":[{{"if":"enp3s0","ip":"192.168.1.23","bc":"192.168.1.255"}}],"listening":6980,"error":null,"in":[{{"on":false,"name":"Stream1","from":"","strip":{vin},"buffer":10,"state":"off""#)), "{json}");
         let (lt, gt) = (format!("\\u{:04x}", '<' as u32), format!("\\u{:04x}", '>' as u32));
-        assert!(json.contains(&format!(r#"{{"on":true,"name":"Voice {lt}1{gt}","from":"","strip":5,"buffer":10,"state":"waiting","text":"waiting for \"Voice {lt}1{gt}\" from any sender""#)), "{json}");
-        assert!(json.contains(r#""out":[{"on":false,"name":"Stream1","to":"192.168.1.20","port":6980,"src":9,"format":"int16","channels":2,"state":"off","text":"off""#), "{json}");
+        assert!(json.contains(&format!(r#"{{"on":true,"name":"Voice {lt}1{gt}","from":"","strip":{vin},"buffer":10,"state":"waiting","text":"waiting for \"Voice {lt}1{gt}\" from any sender""#)), "{json}");
+        assert!(json.contains(&format!(r#""out":[{{"on":false,"name":"Stream1","to":"192.168.1.20","port":6980,"src":{CH_B1},"format":"int16","channels":2,"state":"off","text":"off""#)), "{json}");
         assert!(
             json.contains(
                 r#""seen":[{"name":"Stream1","from":"10.0.0.2","sr":44100,"ch":2,"format":"24-bit"}]},"player":"#
@@ -2266,23 +2280,23 @@ mod tests {
         let sh = &h.shared;
         assert_eq!(command(&h, "op=trim&ch=0&v=6.04").unwrap(), "gain +6.0 dB");
         assert_eq!(sh.strips[0].trim_db.load(), 6.0);
-        command(&h, "op=trim&ch=10&v=-99").unwrap();
-        assert_eq!(sh.buses[4].trim_db.load(), MIN_TRIM_DB);
+        command(&h, &format!("op=trim&ch={CH_B2}&v=-99")).unwrap();
+        assert_eq!(sh.buses[B2].trim_db.load(), MIN_TRIM_DB);
         assert!(command(&h, "op=trim&ch=0&v=nan").is_err());
         assert_eq!(command(&h, "op=pan&ch=1&v=-0.254").unwrap(), "L25");
         assert_eq!(sh.strips[1].pan.load(), -0.25);
         assert_eq!(command(&h, "op=pan&ch=7&v=3").unwrap(), "R100");
         assert_eq!(command(&h, "op=pan&ch=7&v=0").unwrap(), "C");
-        assert!(command(&h, "op=pan&ch=11&v=0").is_err());
-        assert_eq!(command(&h, "op=limit&ch=9&v=-6.04").unwrap(), "limit -6.0 dB");
-        assert_eq!(sh.buses[3].limit.load(), -6.0);
-        assert_eq!(command(&h, "op=limit&ch=9&v=off").unwrap(), "limit off");
-        assert_eq!(sh.buses[3].limit.load(), bananasplit::limiter::LIMIT_OFF_DB);
+        assert!(command(&h, &format!("op=pan&ch={NUM_SOURCES}&v=0")).is_err());
+        assert_eq!(command(&h, &format!("op=limit&ch={CH_B1}&v=-6.04")).unwrap(), "limit -6.0 dB");
+        assert_eq!(sh.buses[B1].limit.load(), -6.0);
+        assert_eq!(command(&h, &format!("op=limit&ch={CH_B1}&v=off")).unwrap(), "limit off");
+        assert_eq!(sh.buses[B1].limit.load(), bananasplit::limiter::LIMIT_OFF_DB);
         assert!(command(&h, "op=limit&ch=0&v=-6").is_err());
-        command(&h, "op=playto&bus=3&v=1").unwrap();
+        command(&h, &format!("op=playto&bus={B1}&v=1")).unwrap();
         command(&h, "op=playto&bus=0&v=0").unwrap();
-        assert_eq!(h.player.routes(), 0b01000);
-        assert!(command(&h, "op=playto&bus=5&v=1").is_err());
+        assert_eq!(h.player.routes(), 1 << B1);
+        assert!(command(&h, &format!("op=playto&bus={NUM_BUSES}&v=1")).is_err());
         // no recordings yet
         assert!(command(&h, "op=play").unwrap_err().msg.contains("no recordings"));
         assert!(command(&h, "op=play&key=nope").unwrap_err().msg.contains("no longer"));
@@ -2711,9 +2725,9 @@ mod tests {
         wait("crossing picks up", &|| sh.strips[0].gain_db.load() > 6.0);
 
         // relative encoder: three clicks up, one down
-        cmd("op=gain&ch=9&v=0").unwrap();
+        cmd(&format!("op=gain&ch={CH_B1}&v=0")).unwrap();
         dev.play(&[0xb0, 16, 1, 16, 1, 16, 1, 16, 127]);
-        wait("the encoder steps", &|| sh.buses[3].gain_db.load() > 0.0);
+        wait("the encoder steps", &|| sh.buses[B1].gain_db.load() > 0.0);
         // a button toggles, its release does nothing
         dev.play(&[0x90, 16, 127, 0x90, 16, 0]);
         wait("toggle", &|| sh.strips[0].mute.load(Relaxed));
@@ -2874,7 +2888,7 @@ mod tests {
             cmd(r#"{"cmd":"toggle","path":"/buses/B1/mute"}"#).1,
             r#"{"ok":true,"text":"ok","path":"/buses/B1/mute","value":true}"#
         );
-        assert!(sh.buses[3].mute.load(Relaxed));
+        assert!(sh.buses[B1].mute.load(Relaxed));
         assert_eq!(cmd(r#"{"cmd":"step","path":"/strips/1/gain_db","by":-100}"#).1.rsplit(':').next(), Some("-60.0}"));
         assert_eq!(cmd(r#"{"cmd":"set","path":"/strips/2/sends/V1","value":true}"#).0, 200);
         assert_eq!(sh.strips[1].routes.load(Relaxed) & 1, 1);
@@ -2928,7 +2942,7 @@ mod tests {
             cmd(r#"{"cmd":"set","path":"/buses/B1/eq/2/freq_hz","value":99999}"#).1,
             r#"{"ok":true,"text":"ok","path":"/buses/B1/eq/2/freq_hz","value":20000}"#
         );
-        assert_eq!(sh.eq(9).bands[1].load().freq, 20_000.0);
+        assert_eq!(sh.eq(CH_B1).bands[1].load().freq, 20_000.0);
         assert_eq!(
             cmd(r#"{"cmd":"set","path":"/strips/1/eq/2/type","value":"notch"}"#).1,
             r#"{"ok":true,"text":"ok","path":"/strips/1/eq/2/type","value":"notch"}"#
@@ -2954,7 +2968,7 @@ mod tests {
         );
         assert_eq!(h.vban.config().ins[1].from, vban::FromAddr::Ip(Ipv4Addr::new(192, 168, 1, 20)));
         assert_eq!(cmd(r#"{"cmd":"set","path":"/vban/out/1/source","value":"V2"}"#).0, 200);
-        assert_eq!(h.vban.config().outs[0].source, 7);
+        assert_eq!(h.vban.config().outs[0].source, CH_V2);
         // a batch with one bad new value changes nothing
         let (code, e) = cmd(
             r#"[{"cmd":"set","path":"/vban/in/3/name","value":"Desk"},{"cmd":"set","path":"/strips/1/eq/1/gain_db","value":6},{"cmd":"set","path":"/vban/out/1/to","value":"nowhere"}]"#,
@@ -2964,7 +2978,7 @@ mod tests {
         assert_eq!((h.vban.config().ins[2].name.as_str(), sh.eq(0).bands[0].load().gain_db), ("Stream3", 0.0));
         // the player: no recordings yet, so playing is refused as op=play refuses it
         assert_eq!(cmd(r#"{"cmd":"set","path":"/player/sends/B2","value":true}"#).0, 200);
-        assert_eq!(h.player.routes() & 1 << 4, 1 << 4);
+        assert_eq!(h.player.routes() & 1 << B2, 1 << B2);
         assert_eq!(cmd(r#"{"cmd":"set","path":"/player/playing","value":true}"#).0, 400);
         assert_eq!(
             cmd(r#"{"cmd":"set","path":"/player/playing","value":false}"#).1,
