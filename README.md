@@ -22,7 +22,7 @@
 
 ## Features
 
-- **6 input strips, 5 buses.** V1–V3 are mixes in between, B1 is the mic out (a virtual microphone for Discord, OBS, …) and B2 the system out on your default output. Any bus can play on a device, be a virtual mic, or both, and buses can feed each other (an input into V1, V1 into B2 but not B1: you hear it, the stream doesn’t). V1–V3 were called A1–A3 up to 2.8.24; those names are still read.
+- **6 input strips, 5 buses, up to 8 and 8.** The + and − buttons next to Inputs, Virtual and Outputs set how many are in use: up to 8 input strips and the buses V1–V5 and B1–B3. V1–V3 (to V5) are mixes in between, B1 is the mic out (a virtual microphone for Discord, OBS, …) and B2 the system out on your default output. Any bus can play on a device, be a virtual mic, or both, and buses can feed each other (an input into V1, V1 into B2 but not B1: you hear it, the stream doesn’t). V1–V3 were called A1–A3 up to 2.8.24; those names are still read.
 - **Per-channel menus** to pick devices, apps and a virtual cable for every channel.
 - **Input gain, pan and a 6-band EQ** on every channel, with mute, solo and mono, a **gate and compressor** on every input strip, and a **limiter** on every bus.
 - **A ducker and a clip guard on every strip.** The music goes down smoothly while you talk (any strip can duck any other, read in the same cycle, no added latency), and a ceiling at the end of each strip keeps a shout or a hot gain from clipping, with any microphone.
@@ -47,7 +47,7 @@ As of November 2026, Linux has several good tools in this space. [PulseMeeter](h
 
 What BananaSplit offers is one Voicemeeter Banana-style mixer, with the same strips, buses and window on Linux, Windows and macOS:
 
-- 6 input strips and 5 buses, with a 6-band EQ on every channel, a gate, a compressor, a ducker and a clip guard on every strip and a limiter on every bus, all built in;
+- 6 input strips and 5 buses (up to 8 strips and 8 buses with + and −), with a 6-band EQ on every channel, a gate, a compressor, a ducker and a clip guard on every strip and a limiter on every bus, all built in;
 - VBAN network audio that works with Voicemeeter;
 - a multitrack recorder (MP3 or WAV) and player, and scenes;
 - MIDI controllers (faders, levels, EQ bands, gate and compressor settings, the player and VBAN streams), a local HTTP API (API v1) and a touch deck page;

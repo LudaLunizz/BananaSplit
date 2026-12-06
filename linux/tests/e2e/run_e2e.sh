@@ -114,7 +114,7 @@ fi
 XDG_RUNTIME_DIR="$RUNDIR" LD_LIBRARY_PATH="$HERE" "$BIN" --gui --no-open --gui-port $PORT --config "$TMP/bananasplit.ini" 2>"$TMP/second.txt" || fail "second --gui failed"
 grep -q "already running" "$TMP/second.txt" || fail "second --gui did not find the running one"
 [ "$(cmd 'op=link&ch=0&v=1')" = 200 ] || fail "link strip 1"
-[ "$(cmd 'op=link&ch=6&v=1')" = 200 ] || fail "link V1"
+[ "$(cmd 'op=link&ch=8&v=1')" = 200 ] || fail "link V1"
 [ "$(cmd "op=recset&mode=multi&format=wav32f&folder=$TMP/rec")" = 200 ] || fail "recorder settings"
 [ "$(cmd 'op=rec&v=1')" = 200 ] || fail "start recording: $(cat "$TMP/resp")"
 # state is republished every UI frame (33 ms): allow a few frames for it to show up
@@ -130,11 +130,11 @@ sleep 0.3
 [ "$(cmd 'op=rec&v=0')" = 200 ] || fail "stop recording"
 sleep 0.5
 # EQ and VBAN settings from the GUI (after the take: they would change its audio)
-[ "$(cmd 'op=eq&ch=7&v=1')" = 200 ] || fail "EQ on"
-[ "$(cmd 'op=band&ch=7&band=0&type=lowcut&f=80&q=0.71')" = 200 ] || fail "EQ band"
-[ "$(cmd 'op=band&ch=7&band=3&g=-4.5')" = 200 ] || fail "EQ gain"
-[ "$(cmd 'op=band&ch=7&band=6&g=1')" = 400 ] || fail "EQ band 7 accepted"
-[ "$(cmd 'op=band&ch=7&band=1&g=99')" = 400 ] || fail "EQ gain 99 accepted"
+[ "$(cmd 'op=eq&ch=9&v=1')" = 200 ] || fail "EQ on"
+[ "$(cmd 'op=band&ch=9&band=0&type=lowcut&f=80&q=0.71')" = 200 ] || fail "EQ band"
+[ "$(cmd 'op=band&ch=9&band=3&g=-4.5')" = 200 ] || fail "EQ gain"
+[ "$(cmd 'op=band&ch=9&band=6&g=1')" = 400 ] || fail "EQ band 7 accepted"
+[ "$(cmd 'op=band&ch=9&band=1&g=99')" = 400 ] || fail "EQ gain 99 accepted"
 [ "$(cmd 'op=vbanin&slot=1&on=1&name=Laptop&from=192.168.1.30&strip=6&buffer=20')" = 200 ] || fail "VBAN in"
 # (src=A1: the name of V1 up to 2.8.24, still accepted; saved as V1)
 [ "$(cmd 'op=vbanout&slot=2&on=1&name=Mix&to=127.0.0.1&port=9&src=A1&format=int24')" = 200 ] || fail "VBAN out"

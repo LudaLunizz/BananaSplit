@@ -427,7 +427,7 @@ impl Host {
             .strip_prefix("/api/vst3/")
             .and_then(|c| c.parse().ok())
             .filter(|&c| c < NUM_STRIPS)
-            .ok_or("no such strip (0..5)")?;
+            .ok_or("no such strip (0..7)")?;
         Ok(self.strip_json(ch))
     }
 
@@ -435,7 +435,7 @@ impl Host {
         let get = |k: &str| f.iter().find(|(key, _)| key == k).map(|(_, v)| v.as_str());
         let req = |k: &str| get(k).ok_or_else(|| format!("missing {k}"));
         let ch = || -> Result<usize, String> {
-            req("ch")?.parse::<usize>().ok().filter(|&c| c < NUM_STRIPS).ok_or_else(|| "bad channel (0..5)".into())
+            req("ch")?.parse::<usize>().ok().filter(|&c| c < NUM_STRIPS).ok_or_else(|| "bad channel (0..7)".into())
         };
         match req("a")? {
             "scan" => {

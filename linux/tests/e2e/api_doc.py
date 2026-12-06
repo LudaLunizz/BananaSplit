@@ -78,9 +78,9 @@ try:
     for k in st['takes']: check(documented(k), f'takes key {k!r} is documented')
     check(st['app']['platform'] == 'linux', 'app.platform is "linux"')
     check('welcome' not in st['app'], 'no welcome on Linux')
-    # --- the channels: 11, ids, strips have dyn, buses do not
-    check([c['id'] for c in st['ch']] == ['1','2','3','4','5','6','V1','V2','V3','B1','B2'], 'channel ids as documented')
-    check('dyn' in st['ch'][0] and 'dyn' not in st['ch'][6], 'dyn on strips only')
+    # --- the channels: 16, ids, strips have dyn, buses do not
+    check([c['id'] for c in st['ch']] == [str(n) for n in range(1, 9)] + [f'V{n}' for n in range(1, 6)] + ['B1', 'B2', 'B3'], 'channel ids as documented')
+    check('dyn' in st['ch'][0] and 'dyn' not in st['ch'][8], 'dyn on strips only')
     check(len(st['ch'][0]['eq']['b']) == 6 and len(st['ch'][0]['eq']['b'][0]) == 5, 'eq: 6 bands of 5 values')
     check(len(st['ch'][0]['dyn']['g']) == 5 and len(st['ch'][0]['dyn']['c']) == 6, 'dyn: 5 gate and 6 compressor settings')
     check(st['ch'][0]['dyn'].get('hum') == 0 and st['ch'][0]['dyn'].get('dn') is False and len(st['ch'][0]['dyn'].get('d', [])) == 1 and 'dgr' in st['ch'][0]['dyn'], 'dyn: hum off, noise suppressor off with 1 setting and its reduction')
@@ -111,19 +111,19 @@ try:
     # --- the strips' VST 3 effects (Linux): the API with no plug-ins (CI has none; tests/e2e/vst3.py
     # runs it with real ones)
     h, b = req('GET', '/api/vst3'); v3 = json.loads(b)
-    check(h.startswith('HTTP/1.1 200') and v3['scanned'] is False and v3['plugins'] == [] and [s['ch'] for s in v3['strips']] == list(range(6)), f'GET /api/vst3 before a scan (got {b!r})')
+    check(h.startswith('HTTP/1.1 200') and v3['scanned'] is False and v3['plugins'] == [] and [s['ch'] for s in v3['strips']] == list(range(8)), f'GET /api/vst3 before a scan (got {b!r})')
     for k in ('scanned', 'plugins', 'errors', 'strips', 'params', 'running', 'latency'): check(f'`{k}`' in doc, f'api.md names the /api/vst3 key {k}')
     code, b = cmd('op=vst3&a=scan'); check(code == 403, f'op=vst3 without the token -> 403 (got {code})')
     code, b = cmd('op=vst3&a=scan', T); check(code == 200 and b.startswith('found '), f'op=vst3&a=scan -> found ... (got {code} {b!r})')
     check(json.loads(req('GET', '/api/vst3')[1])['scanned'] is True, '/api/vst3 scanned after a scan')
     for body, want in [('op=vst3&a=load&ch=0&path=/usr/lib/x86_64-linux-gnu/libc.so.6&class=' + '0' * 32, 'not one of the effects found (scan again?)'),
-                       ('op=vst3&a=load&ch=6&path=/x.vst3&class=' + '0' * 32, 'bad channel (0..5)'),
+                       ('op=vst3&a=load&ch=8&path=/x.vst3&class=' + '0' * 32, 'bad channel (0..7)'),
                        ('op=vst3&a=param&ch=0&id=1&value=0.5', 'no plug-in running on this strip'),
                        ('op=vst3&a=bypass&ch=0&on=1', 'no plug-in on this strip'), ('op=vst3&a=zzz', 'unknown vst3 action "zzz"')]:
         code, b = cmd(body, T); check((code, b) == (400, want), f'{body} -> 400 {want!r} (got {code} {b!r})')
     code, b = cmd('op=vst3&a=remove&ch=0', T); check((code, b) == (200, 'strip 1 has no plug-in'), f'op=vst3&a=remove -> 200 (got {code} {b!r})')
     h, b = req('GET', '/api/vst3/0'); check(h.startswith('HTTP/1.1 200') and json.loads(b) == {'ch': 0, 'params': []}, f'GET /api/vst3/0 (got {b!r})')
-    for wrong in ['/api/vst3/6', '/api/vst3/x', '/api/vst3/']:
+    for wrong in ['/api/vst3/8', '/api/vst3/x', '/api/vst3/']:
         check(req('GET', wrong)[0].startswith('HTTP/1.1 404'), f'GET {wrong} is 404')
     # --- the protected operations: refused without the token (saying where it is), done with it
     for body in ['op=quit', 'op=rec&v=1', 'op=vban&v=1', 'op=vbanport&v=6981', 'op=vbanin&slot=0&from=any', 'op=openfolder', 'op=recset&folder=/tmp']:
@@ -156,7 +156,7 @@ try:
     check(v1st['api'] == 1 and isinstance(v1st['rev'], int) and set(v1st) - {'api', 'rev'} == set(st), 'v1 state = api, rev + the state')
     v1doc = doc[doc.index('## API v1'):doc.index('## Errors')]
     paths = json.loads(req('GET', '/api/v1/paths')[1])['paths']
-    check(len(paths) == 726, f'726 v1 paths (got {len(paths)})')
+    check(len(paths) == 1039, f'1039 v1 paths (got {len(paths)})')
     kind_fields = {'flag': set(), 'text': set(), 'choice': {'choices'}, 'number': {'min', 'max', 'step', 'unit', 'fade'}}
     for pth in paths:
         tail = pth['path'].split('/')[-1] if '/sends/' not in pth['path'] else 'sends'
@@ -192,7 +192,7 @@ try:
     code, r = v1('[{"cmd":"fade","path":"/buses/V1/gain_db","to":-20,"ms":500},{"cmd":"set","path":"/strips/3/sends/B1","value":true}]')
     check(code == 200 and r['ok'] is True and len(r['results']) == 2, f'v1 batch (got {r})')
     time.sleep(0.8)
-    check(json.loads(req('GET', '/api/v1/state')[1])['ch'][6]['gain'] == -20.0, 'v1 fade arrived')
+    check(json.loads(req('GET', '/api/v1/state')[1])['ch'][8]['gain'] == -20.0, 'v1 fade arrived')
     code, r = v1('[{"cmd":"set","path":"/strips/4/mute","value":false},{"cmd":"set","path":"/nope","value":1}]')
     check(code == 400 and r['error'].startswith('command 2: '), f'v1 batch checked whole (got {r})')
     check(v1('{"cmd":"recall","scene":"Gone"}')[0] == 400, 'v1 recall of a missing scene is 400')

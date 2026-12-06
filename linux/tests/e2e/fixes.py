@@ -191,23 +191,23 @@ OLD_A1 = "[bus.A1]\nconnect = @default\n[bus.B2]\nconnect =\n"
 m = Mixer(ini=OLD_A1, PACTL_MORE_DEVICES="1")
 try:
     YETI_OUT, YETI_IN = "Yeti Stereo Microphone Analog Stereo-63", "Yeti Stereo Microphone Analog Stereo"
-    m.until(lambda d: conn(d, 6) == [YETI_OUT] and conn(d, 0) == [YETI_IN], "V1 plays on the default output, strip 1 takes the default input")
+    m.until(lambda d: conn(d, 8) == [YETI_OUT] and conn(d, 0) == [YETI_IN], "V1 plays on the default output, strip 1 takes the default input")
     m.pactl("set-default-sink", "alsa_output.pci-0000_00_1f.3.analog-stereo")
     m.pactl("set-default-source", "alsa_input.pci-0000_00_1f.3.analog-stereo")
-    m.until(lambda d: conn(d, 6) == ["system"] and conn(d, 0) == ["system"],
+    m.until(lambda d: conn(d, 8) == ["system"] and conn(d, 0) == ["system"],
             "a new default output and input: V1 and strip 1 move there at once, the old devices are let go")
     st, _ = m.post(op="reconnect")
     time.sleep(0.6)
     d = m.get("/api/devices")
-    check(conn(d, 6) == ["system"] and conn(d, 0) == ["system"], f"another pass keeps only the new ones: {conn(d, 6)} {conn(d, 0)}")
+    check(conn(d, 8) == ["system"] and conn(d, 0) == ["system"], f"another pass keeps only the new ones: {conn(d, 8)} {conn(d, 0)}")
     # a device the channel also has its own line for stays
-    st, _ = m.post(op="dev", ch=6, client=YETI_OUT, v=1)
+    st, _ = m.post(op="dev", ch=8, client=YETI_OUT, v=1)
     m.pactl("set-default-sink", "alsa_output.usb-Blue_Yeti-00.analog-stereo")
-    m.until(lambda d: conn(d, 6) == [YETI_OUT], "back to the Yeti")
+    m.until(lambda d: conn(d, 8) == [YETI_OUT], "back to the Yeti")
     m.pactl("set-default-sink", "alsa_output.pci-0000_00_1f.3.analog-stereo")
-    m.until(lambda d: sorted(conn(d, 6)) == sorted([YETI_OUT, "system"]), "a device ticked in the menu stays when the default moves on")
-    st, _ = m.post(op="dev", ch=6, client=YETI_OUT, v=0)
-    m.until(lambda d: conn(d, 6) == ["system"] and "^Yeti" not in " ".join(d["ch"][6]["connect"]) and "@default" in d["ch"][6]["connect"],
+    m.until(lambda d: sorted(conn(d, 8)) == sorted([YETI_OUT, "system"]), "a device ticked in the menu stays when the default moves on")
+    st, _ = m.post(op="dev", ch=8, client=YETI_OUT, v=0)
+    m.until(lambda d: conn(d, 8) == ["system"] and "^Yeti" not in " ".join(d["ch"][8]["connect"]) and "@default" in d["ch"][8]["connect"],
             "unticking the Yeti drops its line; V1 still follows the default (system)")
     # The README's own setup: the desktop's default output is strip 3's
     # cable. V1 stays on the device it had, not on @physical's first device.
@@ -215,7 +215,7 @@ try:
     time.sleep(1.5)
     d = m.get("/api/devices")
     s = m.get("/api/state")
-    check(conn(d, 6) == ["system"], f"the default output is BananaSplit's own cable: V1 stays on system ({conn(d, 6)})")
+    check(conn(d, 8) == ["system"], f"the default output is BananaSplit's own cable: V1 stays on system ({conn(d, 8)})")
     check("staying with \"system\"" in s["status"], f"and says so: {s['status']}")
     # the default input off in the menu: what it connected goes too
     st, _ = m.post(op="devdefault", ch=0, v=0)
@@ -227,61 +227,61 @@ finally:
 hide = tempfile.mktemp(prefix="bs-hide-")
 m = Mixer(ini=OLD_A1, PACTL_MORE_DEVICES="1", MOCKJACK_HIDE_FILE=hide)
 try:
-    m.until(lambda d: conn(d, 6) == [YETI_OUT], "V1 on the default output")
+    m.until(lambda d: conn(d, 8) == [YETI_OUT], "V1 on the default output")
     m.pactl("set-default-sink", "alsa_output.pci-0000_00_1f.3.analog-stereo")
-    m.until(lambda d: conn(d, 6) == ["system"], "V1 follows it to system")
+    m.until(lambda d: conn(d, 8) == ["system"], "V1 follows it to system")
     m.pactl("set-default-sink", "bananasplit_in3")
     m.until(lambda s: "staying with \"system\"" in s["status"], "the default output is strip 3's cable: V1 stays with system",
             path="/api/state")
     with open(hide, "w") as f:
         f.write("system\n")  # unplugged
-    m.until(lambda d: conn(d, 6) == [YETI_OUT], "system unplugged: V1 takes the other output instead of nothing")
+    m.until(lambda d: conn(d, 8) == [YETI_OUT], "system unplugged: V1 takes the other output instead of nothing")
     with open(hide, "w") as f:
         f.write("")  # plugged in again
-    m.until(lambda d: conn(d, 6) == ["system"], "plugged in again: V1 goes back to system (and lets the other output go)")
+    m.until(lambda d: conn(d, 8) == ["system"], "plugged in again: V1 goes back to system (and lets the other output go)")
 finally:
     check(m.stop() == 0, "quit cleanly")
 m = Mixer(ini=OLD_A1, PACTL_MORE_DEVICES="1")
 try:
-    m.until(lambda d: conn(d, 6) == [YETI_OUT], "V1 on the default output")
+    m.until(lambda d: conn(d, 8) == [YETI_OUT], "V1 on the default output")
     m.pactl("set-default-sink", "alsa_output.pci-0000_00_1f.3.analog-stereo")
-    m.until(lambda d: conn(d, 6) == ["system"], "V1 follows it to system")
+    m.until(lambda d: conn(d, 8) == ["system"], "V1 follows it to system")
     m.pactl("set-default-sink", "bananasplit_in3")
     m.until(lambda s: "staying with \"system\"" in s["status"], "V1 stays with system", path="/api/state")
-    st, msg = m.post(op="dev", ch=6, client="system", v=0)
+    st, msg = m.post(op="dev", ch=8, client="system", v=0)
     check(st == 200, f"untick system in V1's menu while V1 stays with it: {msg}")
     m.post(op="reconnect")
     time.sleep(1.0)
     d = m.get("/api/devices")
-    check(conn(d, 6) == [] and "@default" not in d["ch"][6]["connect"],
-          f"it stays off after the next pass (the @default line that kept it goes): {conn(d, 6)} {d['ch'][6]['connect']}")
-    st, msg = m.post(op="devdefault", ch=6, v=1)
-    m.until(lambda d: conn(d, 6) == [YETI_OUT], "Default output on again: V1 takes a fallback")
+    check(conn(d, 8) == [] and "@default" not in d["ch"][8]["connect"],
+          f"it stays off after the next pass (the @default line that kept it goes): {conn(d, 8)} {d['ch'][8]['connect']}")
+    st, msg = m.post(op="devdefault", ch=8, v=1)
+    m.until(lambda d: conn(d, 8) == [YETI_OUT], "Default output on again: V1 takes a fallback")
 finally:
     check(m.stop() == 0, "quit cleanly")
 m = Mixer(ini=OLD_A1, PACTL_MORE_DEVICES="1")
 try:
-    m.until(lambda d: conn(d, 6) == [YETI_OUT], "V1 on the default output")
+    m.until(lambda d: conn(d, 8) == [YETI_OUT], "V1 on the default output")
     m.pactl("set-default-sink", "alsa_output.pci-0000_00_1f.3.analog-stereo")
-    m.until(lambda d: conn(d, 6) == ["system"], "V1 follows it to system")
+    m.until(lambda d: conn(d, 8) == ["system"], "V1 follows it to system")
     m.pactl("set-default-sink", "bananasplit_in3")
     m.until(lambda s: "staying with \"system\"" in s["status"], "V1 stays with system", path="/api/state")
-    m.post(op="dev", ch=6, client="system", v=0)
-    m.post(op="devdefault", ch=6, v=1)  # at once, before any other pass
-    d = m.until(lambda d: conn(d, 6) == [YETI_OUT], "unticked, then Default output on at once: a fallback, not the device just unticked")
+    m.post(op="dev", ch=8, client="system", v=0)
+    m.post(op="devdefault", ch=8, v=1)  # at once, before any other pass
+    d = m.until(lambda d: conn(d, 8) == [YETI_OUT], "unticked, then Default output on at once: a fallback, not the device just unticked")
 finally:
     check(m.stop() == 0, "quit cleanly")
 m = Mixer(ini="[bus.A1]\nconnect = @physical\n[bus.B2]\nconnect =\n", PACTL_MORE_DEVICES="1")
 try:
-    m.until(lambda d: conn(d, 6) == [YETI_OUT], "V1 (@physical) on the default output, a physical one")
+    m.until(lambda d: conn(d, 8) == [YETI_OUT], "V1 (@physical) on the default output, a physical one")
     m.pactl("set-default-sink", "alsa_output.pci-0000_00_1f.3.analog-stereo")
-    m.until(lambda d: conn(d, 6) == ["system"], "V1 (@physical) follows the default to system")
+    m.until(lambda d: conn(d, 8) == ["system"], "V1 (@physical) follows the default to system")
     m.pactl("set-default-sink", "bananasplit_in3")
     time.sleep(1.2)
     m.post(op="reconnect")
     time.sleep(1.0)
-    check(conn(m.get("/api/devices"), 6) == ["system"],
-          f"the default is strip 3's cable: V1 stays with system, not the first device listed: {conn(m.get('/api/devices'), 6)}")
+    check(conn(m.get("/api/devices"), 8) == ["system"],
+          f"the default is strip 3's cable: V1 stays with system, not the first device listed: {conn(m.get('/api/devices'), 8)}")
 finally:
     check(m.stop() == 0, "quit cleanly")
 
@@ -503,15 +503,15 @@ m = Mixer(ini=f"[strip4]\nconnect = ^{YETI}-71:\n[strip5]\nconnect = ^system-1:\
              "[bus.A3]\nconnect = ^system:\n[bus.B2]\nconnect = ^system-71:\n")
 try:
     # saved when the Yeti's output was "-71"; now it is "-63"
-    m.until(lambda d: conn(d, 7) == [f"{YETI}-63"], "V2 finds the Yeti's output under its new number")
+    m.until(lambda d: conn(d, 9) == [f"{YETI}-63"], "V2 finds the Yeti's output under its new number")
     d = m.get("/api/devices")
     check(conn(d, 3) == [], f"strip 4: two fit (the Yeti's mic, and what its output plays), so no guess: {conn(d, 3)}")
     check(f'PipeWire numbers JACK names that are taken twice, and now "{YETI}" and "{YETI}-63" are there' in m.stderr(),
           "and says which two")
     check(conn(d, 4) == [], f"strip 5: \"system-1\" is a name of its own, not system renumbered: {conn(d, 4)}")
-    check(conn(d, 8) == ["system"] and conn(d, 10) == [], f"B2's \"system-71\" does not take V3's \"system\": V3 {conn(d, 8)}, B2 {conn(d, 10)}")
-    st, msg = m.post(op="dev", ch=7, client=f"{YETI}-63", v=0)
-    d = m.until(lambda d: conn(d, 7) == [] and d["ch"][7]["connect"] == [], "unticking it in V2's menu removes the old line too")
+    check(conn(d, 10) == ["system"] and conn(d, 14) == [], f"B2's \"system-71\" does not take V3's \"system\": V3 {conn(d, 10)}, B2 {conn(d, 14)}")
+    st, msg = m.post(op="dev", ch=9, client=f"{YETI}-63", v=0)
+    d = m.until(lambda d: conn(d, 9) == [] and d["ch"][9]["connect"] == [], "unticking it in V2's menu removes the old line too")
 finally:
     check(m.stop() == 0, "quit cleanly")
 # two microphones of the same model: PipeWire numbers the second one
@@ -565,8 +565,8 @@ try:
     m.post(op="dev", ch=2, client="Razer Kiyo Analog Stereo", v=1)
     m.until(lambda s: s["ch"][2]["conn"] == "Razer Kiyo Analog Stereo", "after changes in its menu, it says what is connected now",
             secs=2.0, path="/api/state")
-    m.post(op="name", ch=9, v="Stream")
-    s = m.until(lambda s: s["ch"][9]["name"] == "Stream", "B1 renamed", path="/api/state")
+    m.post(op="name", ch=13, v="Stream")
+    s = m.until(lambda s: s["ch"][13]["name"] == "Stream", "B1 renamed", path="/api/state")
     check(s["status"] == "renamed bus B1", f"a bus's cable is not named after it, so nothing about its cable: {s['status']}")
     m.post(op="name", ch=2, v="Browser")
     s = m.until(lambda s: s["ch"][2]["name"] == "Browser", "strip 3 renamed", path="/api/state")
@@ -594,8 +594,8 @@ finally:
 m = Mixer(MOCKJACK_SHUTDOWN_AT="1200")
 try:
     m.post(op="gain", ch=2, v=-9.5)
-    m.post(op="cable", ch=6, v=1)
-    m.post(op="route", ch=9, bus=0, v=1)
+    m.post(op="cable", ch=8, v=1)
+    m.post(op="route", ch=13, bus=0, v=1)
     for _ in range(100):
         if m.proc.poll() is not None:
             break
