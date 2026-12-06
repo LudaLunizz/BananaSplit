@@ -653,6 +653,10 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### What's new in 2.9.34
+
+* **Up to 8 inputs and 8 buses** (#346, PR #347). Room for 8 input strips and the buses V1-V5 and B1-B3: the **+** and **−** next to *Inputs*, *Virtual* and *Outputs* set how many are in use. It starts as before (6 inputs, V1-V3, B1, B2), so nothing changes until you press **+**. A strip or bus taken away goes quiet, leaves the window, the deck and the terminal view, and lets go of its devices and its virtual cable; its settings are kept for when it comes back. The config and scenes only get new keys while you use more than before, so 2.9.33 still reads them as long as you don't. A scene no longer resets a channel it has no section for. For scripts: `op=layout` and the state's `layout`; the channel numbers of `/api/cmd` and the state changed (strips `0`-`7`, buses `8`-`15`; API v1 is unchanged). On Windows, Splitter has cables for the first 6 strips and V1-V3, B1, B2 only.
+
 ### What's new in 2.9.33
 
 * **Last of the code clean-up** (#342, PR #343). No change to how the mixer looks or sounds. The Soundboard and the shared window no longer print their connection token if their debug text ends up in a log. Tests now work in their own throw-away folders, and a test that used to pass quietly when `tar`, `gzip` or `sha256sum` was missing now fails there. Redundant docs, an unused MP3 decoder bookkeeping struct and an unused Windows helper are gone, and every crate's lint baseline is now empty.
