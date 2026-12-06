@@ -776,6 +776,7 @@ fn main() -> ExitCode {
     mac::chanmenu::keep_cables_in(&args.path.with_file_name("cables.txt"));
     let shared = Shared::new();
     cfg.apply(&shared);
+    shared.off.store(cfg.layout.off());
     let rate = mac::coreaudio::RATE;
     shared.sample_rate.store(rate, SeqCst);
 

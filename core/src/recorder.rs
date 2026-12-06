@@ -57,15 +57,15 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, BufWriter, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering::{Acquire, Relaxed, Release, SeqCst};
-use std::sync::atomic::{AtomicU8, AtomicU32, AtomicUsize};
+use std::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, AtomicUsize};
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-/// Strips 1..6 followed by buses V1..B2.
+/// Strips 1..8 followed by buses V1..B3.
 pub const NUM_SOURCES: usize = NUM_STRIPS + NUM_BUSES;
 /// Bit mask with every source linked.
-pub const ALL_LINKS: u16 = (1 << NUM_SOURCES) - 1;
+pub const ALL_LINKS: u16 = u16::MAX >> (16 - NUM_SOURCES);
 /// Default ring size in 32-bit words (16 MiB, allocated on first take):
 /// ~4 s of all 22 channels at 48 kHz, ~43 s of a stereo mix.
 pub const DEFAULT_RING_WORDS: usize = 1 << 22;
@@ -88,8 +88,9 @@ const HDR: usize = 5;
 /// Words before the samples of every block in the ring (see the module docs).
 pub const HEADER_WORDS: usize = HDR;
 const MAGIC: u32 = 0xB5A1_0000;
-const ACTIVE: u32 = 1 << 31;
-const MULTI: u32 = 1 << 16;
+// The state word: session (bits 0..16), MULTI, the 16-channel mask, ACTIVE.
+const ACTIVE: u64 = 1 << 63;
+const MULTI: u64 = 1 << 16;
 const MASK_SHIFT: u32 = 17;
 const HEADER_REFRESH: Duration = Duration::from_secs(2);
 /// The longest one pass of the writer spends writing before its housekeeping.
@@ -112,9 +113,10 @@ pub fn low_disk(free: Option<u64>, folder: &Path) -> Option<String> {
         .then(|| format!("less than {} GB free on the disk of {}", MIN_FREE_BYTES / 1_000_000_000, folder.display()))
 }
 
-/// Short id of a recorder source: `"1"`..`"6"` for strips, `"V1"`..`"B2"` for buses.
+/// Short id of a recorder source: `"1"`..`"8"` for strips, `"V1"`..`"B3"` for buses.
 pub fn source_id(i: usize) -> &'static str {
-    const IDS: [&str; NUM_SOURCES] = ["1", "2", "3", "4", "5", "6", "V1", "V2", "V3", "B1", "B2"];
+    const IDS: [&str; NUM_SOURCES] =
+        ["1", "2", "3", "4", "5", "6", "7", "8", "V1", "V2", "V3", "V4", "V5", "B1", "B2", "B3"];
     IDS.get(i).copied().unwrap_or("?")
 }
 
@@ -140,7 +142,7 @@ pub fn parse_links(v: &str) -> Result<u16, String> {
         }
         match source_index(tok) {
             Some(i) => mask |= 1 << i,
-            None => return Err(format!("unknown recorder source {tok:?} (expected 1-6, V1, V2, V3, B1, B2)")),
+            None => return Err(format!("unknown recorder source {tok:?} (expected 1-8, V1-V5, B1-B3)")),
         }
     }
     Ok(mask)
@@ -474,7 +476,7 @@ impl RingWriter<'_> {
 pub struct RecTap {
     ring: OnceLock<Ring>,
     ring_words: usize,
-    state: AtomicU32,
+    state: AtomicU64,
     /// Incremented by the audio thread at the end of every cycle (stop handshake).
     cycles: AtomicU32,
     /// Frames dropped because the ring was full (current take).
@@ -497,7 +499,7 @@ impl RecTap {
         Arc::new(RecTap {
             ring: OnceLock::new(),
             ring_words: words,
-            state: AtomicU32::new(0),
+            state: AtomicU64::new(0),
             cycles: AtomicU32::new(0),
             dropped: AtomicU32::new(0),
             rate: AtomicU32::new(0),
@@ -513,13 +515,13 @@ impl RecTap {
     /// The state word that starts `session`: the recording bit set, the
     /// multi-mode bit, and `mask` (cut to [`ALL_LINKS`]) as the latched link
     /// mask. See the layout above.
-    pub fn state_word(session: u16, multi: bool, mask: u16) -> u32 {
-        ACTIVE | ((mask & ALL_LINKS) as u32) << MASK_SHIFT | if multi { MULTI } else { 0 } | session as u32
+    pub fn state_word(session: u16, multi: bool, mask: u16) -> u64 {
+        ACTIVE | u64::from(mask & ALL_LINKS) << MASK_SHIFT | if multi { MULTI } else { 0 } | u64::from(session)
     }
 
     /// Control side: start session `session`. The audio thread writes
     /// blocks for it from its next cycle on. `mask` is used in multi mode.
-    pub fn activate(&self, session: u16, multi: bool, mask: u16) -> u32 {
+    pub fn activate(&self, session: u16, multi: bool, mask: u16) -> u64 {
         self.ring();
         self.dropped.store(0, SeqCst);
         let w = Self::state_word(session, multi, mask);
@@ -537,7 +539,7 @@ impl RecTap {
 
     /// Stop only if session `word` is still the active one (writer error
     /// path, disk full). True if this stopped it.
-    fn deactivate_if(&self, word: u32) -> bool {
+    fn deactivate_if(&self, word: u64) -> bool {
         self.state.compare_exchange(word, word & !ACTIVE, SeqCst, SeqCst).is_ok()
     }
 
@@ -581,7 +583,7 @@ fn link_targets(links: u16) -> [f32; NUM_SOURCES] {
 impl RecRt {
     /// Follow the control state; returns (session, multi, mask) if recording.
     #[inline]
-    fn sync(&mut self, st: u32, links: u16) -> Option<(u16, bool, u16)> {
+    fn sync(&mut self, st: u64, links: u16) -> Option<(u16, bool, u16)> {
         if st & ACTIVE == 0 {
             self.session = None;
             return None;
@@ -1223,7 +1225,7 @@ pub const AUDIBLE: f32 = 1e-4;
 /// One recording: 1 (mix) or N (multi) stereo tracks, split into parts.
 pub struct Take {
     session: u16,
-    word: u32,
+    word: u64,
     spec: Spec,
     channels: usize,
     /// Where and under which names (to continue at another sample rate):
@@ -2104,7 +2106,7 @@ fn wait_for_audio(tap: &RecTap, cycles: u32) {
 /// The writer stops take `word` itself (as [`Recorder::stop`] would), with
 /// `why` in the status. False if it was not recording (not started yet, or
 /// already stopped: then a `Stop` is on its way).
-fn stop_take(tap: &RecTap, word: u32, status: &Mutex<Status>, why: String) -> bool {
+fn stop_take(tap: &RecTap, word: u64, status: &Mutex<Status>, why: String) -> bool {
     let mut st = lock(status);
     if !st.on || !tap.deactivate_if(word) {
         return false;
@@ -2285,15 +2287,19 @@ mod tests {
 
     #[test]
     fn links_parse_and_format() {
-        assert_eq!(parse_links("1, a1 ,B2").unwrap(), 0b100_0100_0001, "the names up to 2.8.24");
-        assert_eq!(parse_links("1, v1 ,B2").unwrap(), 0b100_0100_0001);
+        assert_eq!(
+            parse_links("1, a1 ,B2").unwrap(),
+            1 | 1 << NUM_STRIPS | 1 << (NUM_STRIPS + crate::engine::B2),
+            "the names up to 2.8.24"
+        );
+        assert_eq!(parse_links("1, v1 ,B2").unwrap(), parse_links("1, a1 ,B2").unwrap());
         assert_eq!(source_index("A3"), source_index("V3"));
         assert_eq!(parse_links("none").unwrap(), 0);
         assert_eq!(parse_links("").unwrap(), 0);
         assert_eq!(format_links(0), "none");
-        assert_eq!(format_links(ALL_LINKS), "1,2,3,4,5,6,V1,V2,V3,B1,B2");
+        assert_eq!(format_links(ALL_LINKS), "1,2,3,4,5,6,7,8,V1,V2,V3,V4,V5,B1,B2,B3");
         assert_eq!(parse_links(&format_links(0b101_0010_0110)).unwrap(), 0b101_0010_0110);
-        assert!(parse_links("7").unwrap_err().contains("\"7\""));
+        assert!(parse_links("9").unwrap_err().contains("\"9\""));
         assert!(parse_links("C1").is_err());
         for i in 0..NUM_SOURCES {
             assert_eq!(parse_links(source_id(i)).unwrap(), 1 << i);
@@ -2303,8 +2309,8 @@ mod tests {
     #[test]
     fn labels_and_settings() {
         assert_eq!(source_label(0, "Mic"), "1-Mic");
-        assert_eq!(source_label(6, "My Speakers / L+R"), "V1-My_Speakers_L_R");
-        assert_eq!(source_label(10, "  "), "B2");
+        assert_eq!(source_label(NUM_STRIPS, "My Speakers / L+R"), "V1-My_Speakers_L_R");
+        assert_eq!(source_label(NUM_STRIPS + crate::engine::B2, "  "), "B2");
         // never `_part<n>` at the end: that is how a take's later parts end
         assert_eq!(source_label(0, "Guitar part2"), "1-Guitar-part2");
         assert_eq!(source_label(0, "Guitar_part12"), "1-Guitar-part12");
@@ -2463,7 +2469,7 @@ mod tests {
         let mut rig = Rig::new();
         rig.cycle(&tap, 0, 64); // inactive: nothing written
         assert!(tap.ring.get().is_none());
-        let mask = 0b000_0100_0010; // strip 2 and A1
+        let mask = 0b10 | 1 << NUM_STRIPS; // strip 2 and A1
         tap.activate(7, true, mask);
         rig.live[1] = true;
         rig.cycle(&tap, 0, 64); // live links are irrelevant in multi mode
@@ -2490,7 +2496,7 @@ mod tests {
         let mut rig = Rig::new();
         tap.activate(1, false, 0);
         let n = 100;
-        rig.cycle(&tap, 0b000_0100_0001, n); // strip 1 + A1, starts at full weight
+        rig.cycle(&tap, 1 | 1 << NUM_STRIPS, n); // strip 1 + A1, starts at full weight
         let (_, _, _, ch, v) = read_block(tap.ring());
         assert_eq!(ch, 2);
         assert!((v[0] - 0.11).abs() < 1e-6 && (v[1] - 0.22).abs() < 1e-6);
@@ -2504,10 +2510,10 @@ mod tests {
         }
         // new take: starts at current links without a ramp
         tap.activate(2, false, 0);
-        rig.cycle(&tap, 0b100_0000_0000, n); // B2 only
+        rig.cycle(&tap, 1 << (NUM_STRIPS + crate::engine::B2), n); // B2 only
         let (sess, _, _, _, v) = read_block(tap.ring());
         assert_eq!(sess, 2);
-        assert!((v[0] - 0.9).abs() < 1e-6 && (v[1] - 1.0).abs() < 1e-6);
+        assert!((v[0] - 1.3).abs() < 1e-6 && (v[1] - 1.4).abs() < 1e-6);
     }
 
     #[test]
@@ -2516,23 +2522,23 @@ mod tests {
         let mut rig = Rig::new();
         tap.activate(3, true, ALL_LINKS);
         let ring = tap.ring();
-        assert_eq!(ring.capacity(), 1 << 19); // 2^19 >= 5 + 22 * 16384
-        let per = HDR + 22 * 1024; // 22533 words per 1024-frame block
-        let fits = ring.capacity() / per; // 23 blocks, 6029 words left over
-        assert_eq!(fits, 23);
+        assert_eq!(ring.capacity(), 1 << 20); // 2^20 >= 5 + 32 * 16384
+        let per = HDR + 32 * 1024; // 32773 words per 1024-frame block
+        let fits = ring.capacity() / per; // 31 blocks, 32613 words left over
+        assert_eq!(fits, 31);
         for _ in 0..fits {
             rig.cycle(&tap, 0, 1024);
         }
         assert_eq!(tap.dropped_frames(), 0);
-        rig.cycle(&tap, 0, 1024); // needs 22533 > 6029: dropped
+        rig.cycle(&tap, 0, 1024); // needs 32773 > 32613: dropped
         assert_eq!(tap.dropped_frames(), 1024);
-        rig.cycle(&tap, 0, 200); // needs 4405: fits, carries the gap
+        rig.cycle(&tap, 0, 200); // needs 6405: fits, carries the gap
         for _ in 0..fits {
             let (_, n, gap, _, _) = read_block(ring);
             assert_eq!((n, gap), (1024, 0));
         }
         let (sess, n, gap, ch, _) = read_block(ring);
-        assert_eq!((sess, n, gap, ch), (3, 200, 1024, 22));
+        assert_eq!((sess, n, gap, ch), (3, 200, 1024, 32));
         // an oversize/skipped cycle becomes silence in the next block
         rig.rt.skip(&tap, 0, 5);
         rig.cycle(&tap, 0, 32);
@@ -2786,7 +2792,10 @@ mod tests {
         sh.strips[1].gain_db.store(-6.0206);
         sh.rec_links.store(parse_links("1,A1").unwrap(), Relaxed);
         let names: Vec<String> =
-            ["Mic", "Game", "c", "d", "e", "f", "Speakers", "x", "y", "z", "w"].iter().map(|s| s.to_string()).collect();
+            ["Mic", "Game", "c", "d", "e", "f", "g", "h", "Speakers", "x", "y", "z", "w", "v", "u", "t"]
+                .iter()
+                .map(|s| s.to_string())
+                .collect();
 
         let mut store = vec![vec![0.0f32; N]; NUM_BUSES * 2];
         // impulse on strips 1 and 2 at (cycle, frame 77) only
@@ -3425,7 +3434,10 @@ mod tests {
         sh.strips[0].routes.store(0b00001, Relaxed); // strip 1 -> A1
         sh.rec_links.store(parse_links("1,A1").unwrap(), Relaxed);
         let names: Vec<String> =
-            ["Mic", "b", "c", "d", "e", "f", "Speakers", "x", "y", "z", "w"].iter().map(|s| s.to_string()).collect();
+            ["Mic", "b", "c", "d", "e", "f", "g", "h", "Speakers", "x", "y", "z", "w", "v", "u", "t"]
+                .iter()
+                .map(|s| s.to_string())
+                .collect();
         let mut store = vec![vec![0.0f32; N]; NUM_BUSES * 2];
         let mut run = |eng: &mut Engine, impulse: bool| {
             for s in 0..NUM_STRIPS {

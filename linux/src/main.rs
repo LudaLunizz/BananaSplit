@@ -503,6 +503,7 @@ fn run(args: Args) -> Result<(), String> {
 
     let shared = Shared::new();
     cfg.apply(&shared);
+    shared.off.store(cfg.layout.off());
     // The recorder exists only when there is a UI to drive it; --headless
     // runs the same audio path without it. VBAN runs in every mode (nothing
     // is sent or received while it is off, the default).

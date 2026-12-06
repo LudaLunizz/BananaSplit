@@ -45,7 +45,7 @@ const FILE: &str = "app-buses";
 /// One line of `app-buses`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rule {
-    /// The bus (0 = V1 … 4 = B2).
+    /// The bus (0 = V1 … 4 = V5, 5 = B1 … 7 = B3).
     pub bus: usize,
     pub app: String,
     /// The node the stream asks for (`target.object`); empty: any stream of the app.
@@ -83,7 +83,7 @@ pub fn render(rules: &[Rule]) -> String {
     let mut o = String::from(
         "# Apps BananaSplit puts on a bus's virtual microphone whenever they start recording (bus, app).\n\
          # Ticking an app in a bus's menu adds it; moving it back to the default microphone removes it.\n\
-         # You can edit this file: one \"<bus V1-V3, B1, B2> <app>\" per line, e.g. \"B2 obs\".\n\
+         # You can edit this file: one \"<bus V1-V5, B1-B3> <app>\" per line, e.g. \"B2 obs\".\n\
          # A program with two streams (Vesktop: microphone and screen share) names the one it means\n\
          # by what the stream asks for: \"B2 vesktop @ vencord-screen-share\".\n",
     );
@@ -308,6 +308,7 @@ pub fn failed_move(failed: &mut HashMap<u32, Instant>, id: u32, now: Instant) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bananasplit::engine::{B1, B2};
 
     #[test]
     fn a_move_that_keeps_failing_is_given_up_after_a_while() {
@@ -344,9 +345,12 @@ mod tests {
             _ => None,
         }
     }
-    /// V1 .. B2 virtual microphones; V1-V3 have none, B1 and B2 are there.
+    /// V1 .. B3 virtual microphones; only B1 and B2 are there.
     fn cables() -> Vec<Option<String>> {
-        vec![None, None, None, Some("bananasplit_out_b1".into()), Some("bananasplit_out_b2".into())]
+        let mut c = vec![None; NUM_BUSES];
+        c[B1] = Some("bananasplit_out_b1".into());
+        c[B2] = Some("bananasplit_out_b2".into());
+        c
     }
     fn ours(n: &str) -> bool {
         n.starts_with("bananasplit_")
@@ -365,15 +369,15 @@ mod tests {
         assert_eq!(
             r,
             [
-                Rule { bus: 4, app: "vesktop".into(), asks: "vencord-screen-share".into() },
-                Rule { bus: 3, app: "OBS Studio".into(), asks: String::new() },
+                Rule { bus: B2, app: "vesktop".into(), asks: "vencord-screen-share".into() },
+                Rule { bus: B1, app: "OBS Studio".into(), asks: String::new() },
             ]
         );
         let text = render(&r);
         assert!(text.starts_with('#'), "explains itself: {text}");
         assert_eq!(parse(&text), r, "{text}");
         // the same app and stream again: the later line wins
-        assert_eq!(rules("B1 obs\nB2 OBS\n"), [Rule { bus: 4, app: "OBS".into(), asks: String::new() }]);
+        assert_eq!(rules("B1 obs\nB2 OBS\n"), [Rule { bus: B2, app: "OBS".into(), asks: String::new() }]);
     }
 
     /// The restart of 2.9.5: Vesktop's screen share asks for
@@ -385,7 +389,7 @@ mod tests {
         let mic = st(467, "vesktop", 61, "bananasplit_out_b1");
         let share = st(42461, "vesktop", 61, "vencord-screen-share");
         let p = go(&r, &[mic, share]);
-        assert_eq!(p.moves, [(42461, 4)]);
+        assert_eq!(p.moves, [(42461, B2)]);
         assert_eq!(p.done, [467, 42461]);
     }
 
@@ -407,9 +411,9 @@ mod tests {
         let r = rules("B2 obs\n");
         let obs =
             |pinned: &str, target| Stream { app: "OBS".into(), binary: "obs".into(), ..st(3, "obs", target, pinned) };
-        assert_eq!(go(&r, &[obs("", 60)]).moves, [(3, 4)]);
+        assert_eq!(go(&r, &[obs("", 60)]).moves, [(3, B2)]);
         // its own cable is gone (a name of ours that is no microphone now)
-        assert_eq!(go(&r, &[obs("bananasplit_out_v1", 60)]).moves, [(3, 4)]);
+        assert_eq!(go(&r, &[obs("bananasplit_out_v1", 60)]).moves, [(3, B2)]);
         // it asked for a live microphone of ours on purpose (B1): left there
         let p = go(&r, &[obs("bananasplit_out_b1", 61)]);
         assert!(p.moves.is_empty());
@@ -438,18 +442,18 @@ mod tests {
         let file = d.join(FILE);
         std::fs::write(&file, "B1 obs\n").unwrap();
         let mut a = AppBuses::load(&d.join("bananasplit.ini"));
-        a.set("vesktop", "vencord-screen-share", Some(4)).unwrap();
+        a.set("vesktop", "vencord-screen-share", Some(B2)).unwrap();
         let text = std::fs::read_to_string(&file).unwrap();
         assert_eq!(
             parse(&text),
             [
-                Rule { bus: 3, app: "obs".into(), asks: String::new() },
-                Rule { bus: 4, app: "vesktop".into(), asks: "vencord-screen-share".into() },
+                Rule { bus: B1, app: "obs".into(), asks: String::new() },
+                Rule { bus: B2, app: "vesktop".into(), asks: "vencord-screen-share".into() },
             ],
             "{text}"
         );
         // the microphone stream of the same app is its own rule
-        a.set("vesktop", "bananasplit_out_b1", Some(3)).unwrap();
+        a.set("vesktop", "bananasplit_out_b1", Some(B1)).unwrap();
         assert_eq!(parse(&std::fs::read_to_string(&file).unwrap()).len(), 3);
         // moved to another bus, then back to the default microphone
         a.set("Vesktop", "vencord-screen-share", Some(2)).unwrap();
@@ -479,7 +483,7 @@ mod tests {
         let mine: &[u8] = b"B1 obs\nB2 caf\xe9\n";
         std::fs::write(&file, mine).unwrap();
         let mut a = AppBuses::load(&d.join("bananasplit.ini"));
-        assert!(a.set("vesktop", "", Some(4)).unwrap_err().contains("cannot be read"));
+        assert!(a.set("vesktop", "", Some(B2)).unwrap_err().contains("cannot be read"));
         assert_eq!(std::fs::read(&file).unwrap(), mine, "the hand edit is kept");
     }
 }

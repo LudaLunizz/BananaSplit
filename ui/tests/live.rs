@@ -6,6 +6,7 @@
 //! mock JACK), never the one you use.
 
 use bananasplit_ui::net::{Conn, Link};
+use bananasplit_ui::state::{BUSES, STRIPS};
 use bananasplit_ui::view::Mixer;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
@@ -31,7 +32,7 @@ fn against_a_running_mixer() {
     let port: u16 = std::env::var("BS_UI_PORT").expect("BS_UI_PORT").parse().unwrap();
     let token = std::env::var("BS_UI_TOKEN").unwrap_or_default();
     let link = Link::start(Conn { port, token }, || {});
-    wait(&link, "the first state", |s| s.ch.len() == 11);
+    wait(&link, "the first state", |s| s.ch.len() == STRIPS + BUSES);
     assert!(link.shared.lock().unwrap().online);
     wait(&link, "strip 2 unmuted at the start", |s| !s.ch[1].mute);
 

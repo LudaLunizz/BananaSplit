@@ -53,7 +53,7 @@ pub const REAPER_FLAG: &str = "--reap-cables";
 /// Last line BananaSplit sends the watchdog on a normal exit.
 const DISARM: &str = "done";
 
-/// Strips 1-6, then buses V1..B2.
+/// Strips 1-8, then buses V1..B3.
 pub const NUM_CHANNELS: usize = NUM_STRIPS + NUM_BUSES;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -90,7 +90,7 @@ fn sanitize(s: &str) -> String {
 pub struct CableSet {
     /// One per strip.
     pub strips: Vec<CableSpec>,
-    /// One per bus, the virtual ones (V1 to V3) and the hardware ones (B1, B2).
+    /// One per bus, the virtual ones (V1 to V5) and the hardware ones (B1 to B3).
     pub buses: Vec<CableSpec>,
     /// Live cables whose description is not the configured one any more.
     pub older: Vec<CableSpec>,
@@ -125,7 +125,7 @@ impl CableSet {
                         format!("{}-In{}-{nm}", cfg.client_name, i + 1)
                     },
                     is_source: false,
-                    enabled: cfg.strips[i].cable,
+                    enabled: cfg.strips[i].cable && cfg.layout.has(i),
                 }
             })
             .collect();
@@ -134,7 +134,7 @@ impl CableSet {
                 node_name: format!("{prefix}_out_{}", LEGACY_BUS_IDS[b].to_ascii_lowercase()),
                 description: format!("{}-Out-{}", cfg.client_name, BUS_IDS[b]),
                 is_source: true,
-                enabled: cfg.buses[b].cable,
+                enabled: cfg.buses[b].cable && cfg.layout.has(NUM_STRIPS + b),
             })
             .collect();
         CableSet { strips, buses, older: Vec::new() }
@@ -465,7 +465,7 @@ fn load(c: &CableSpec) -> Result<u32, String> {
 /// Loaded cable modules; unloaded on drop. Modules are found by their
 /// exact `sink_name` whenever one is unloaded, not by the id they had.
 pub struct Cables {
-    /// Per channel (strips 1-6, then V1..B2): the cable it has.
+    /// Per channel (strips 1-8, then V1..B3): the cable it has.
     live: Vec<Option<CableSpec>>,
     /// When BananaSplit last made the channel's cable again.
     remade: Vec<Option<Instant>>,
@@ -688,6 +688,7 @@ impl Drop for Cables {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bananasplit::engine::{B1, B2};
 
     #[test]
     fn a_command_that_does_not_answer_is_given_up_on() {
@@ -720,8 +721,8 @@ mod tests {
         assert_eq!(set.buses.len(), NUM_BUSES);
         assert_eq!(set.strips[2].node_name, "bananasplit_in3");
         assert_eq!(set.strips[2].description, "BananaSplit-In3-Desk-top--main");
-        assert_eq!(set.buses[3].node_name, "bananasplit_out_b1");
-        assert_eq!(set.buses[4].description, "BananaSplit-Out-B2");
+        assert_eq!(set.buses[B1].node_name, "bananasplit_out_b1");
+        assert_eq!(set.buses[B2].description, "BananaSplit-Out-B2");
         assert_eq!(set.buses[0].description, "BananaSplit-Out-V1");
         assert_eq!(
             set.buses[0].node_name, "bananasplit_out_a1",
@@ -729,9 +730,12 @@ mod tests {
         );
         assert!(set.buses.iter().all(|b| b.is_source) && set.strips.iter().all(|s| !s.is_source));
         let on: Vec<bool> = set.strips.iter().chain(&set.buses).map(|c| c.enabled).collect();
-        assert_eq!(on, [true, true, true, true, true, false, false, true, false, true, true]);
-        assert_eq!(set.spec(7).unwrap().node_name, "bananasplit_out_a2");
-        assert!(set.spec(11).is_none());
+        // strips 7, 8 and V4, V5, B3 are not in use (the classic layout): no cable
+        let strips = [true, true, true, true, true, false, false, false];
+        let buses = [false, true, false, false, false, true, true, false];
+        assert_eq!(on, [&strips[..], &buses[..]].concat());
+        assert_eq!(set.spec(NUM_STRIPS + 1).unwrap().node_name, "bananasplit_out_a2");
+        assert!(set.spec(NUM_CHANNELS).is_none());
         // every cable a channel can have is swept, switched on or not
         assert_eq!(set.node_names().len(), NUM_CHANNELS);
         assert_eq!(set.strips[0].jack_regex(), "^(bananasplit_in1|BananaSplit-In1-Mic)[^:]*:");
@@ -771,7 +775,7 @@ mod tests {
                 && all.ends_with("made them again"),
             "{all}"
         );
-        let off = summary(&[Lost(9, "BananaSplit-Out-B1".into(), None)], true).unwrap();
+        let off = summary(&[Lost(NUM_STRIPS + B1, "BananaSplit-Out-B1".into(), None)], true).unwrap();
         assert!(off.ends_with("(switch it on in B1's menu)"), "{off}");
         let two =
             summary(&[Lost(3, "D".into(), None), Lost(4, "E".into(), None), Remade(0, "A".into())], false).unwrap();

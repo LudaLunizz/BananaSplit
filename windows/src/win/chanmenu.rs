@@ -225,8 +225,12 @@ fn build_plan_info(cfg: &Config, caps: &[DevInfo], rens: &[DevInfo]) -> Plan {
     // Input" (apps record "Splitter B1"). A cable counts only with both
     // halves there (one may be switched off in the Windows sound settings),
     // on the same Splitter device.
+    // (a channel not in use has none: it must not take one another channel needs)
+    let wants = |ch: usize| {
+        cfg.layout.has(ch) && if ch < NUM_STRIPS { cfg.strips[ch].cable } else { cfg.buses[ch - NUM_STRIPS].cable }
+    };
     for s in 0..NUM_STRIPS {
-        if !cfg.strips[s].cable {
+        if !wants(s) {
             continue;
         }
         if let Some((inp, out)) = route::splitter_pair(caps, rens, s) {
@@ -235,7 +239,7 @@ fn build_plan_info(cfg: &Config, caps: &[DevInfo], rens: &[DevInfo]) -> Plan {
         }
     }
     for b in 0..NUM_BUSES {
-        if !cfg.buses[b].cable {
+        if !wants(NUM_STRIPS + b) {
             continue;
         }
         if let Some((inp, out)) = route::splitter_pair(caps, rens, NUM_STRIPS + b) {
@@ -247,7 +251,7 @@ fn build_plan_info(cfg: &Config, caps: &[DevInfo], rens: &[DevInfo]) -> Plan {
     // in order, then buses. A pair the channel already connects by its own
     // `connect` entries is skipped.
     for s in 0..NUM_STRIPS {
-        if !cfg.strips[s].cable || strip_cable[s].is_some() {
+        if !wants(s) || strip_cable[s].is_some() {
             continue;
         }
         let free = families.iter().enumerate().find(|(idx, f)| {
@@ -261,7 +265,7 @@ fn build_plan_info(cfg: &Config, caps: &[DevInfo], rens: &[DevInfo]) -> Plan {
         }
     }
     for b in 0..NUM_BUSES {
-        if !cfg.buses[b].cable || bus_cable[b].is_some() {
+        if !wants(NUM_STRIPS + b) || bus_cable[b].is_some() {
             continue;
         }
         let free = families.iter().enumerate().find(|(idx, f)| {
@@ -456,6 +460,10 @@ fn apply_dev(cfg: &mut Config, op: DevOp) -> Result<String, String> {
                 }
             }
             Ok(list_with(cfg, &devs))
+        }
+        DevOp::Layout(l) => {
+            cfg.layout = l;
+            Ok(format!("{} strips, {} V buses, {} B buses", l.strips, l.v, l.b))
         }
         DevOp::Stream { .. } => Err("Windows does not let BananaSplit move another app's stream; pick the device in the app's own audio settings.".into()),
     }

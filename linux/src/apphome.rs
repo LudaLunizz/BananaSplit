@@ -123,7 +123,7 @@ pub fn plan(
     p
 }
 
-/// Parse `app-strips`: lines "<strip 1-6> <app>"; `#` starts a comment line.
+/// Parse `app-strips`: lines "<strip 1-8> <app>"; `#` starts a comment line.
 pub fn parse(text: &str) -> BTreeMap<String, usize> {
     let mut m = BTreeMap::new();
     for l in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
@@ -140,7 +140,7 @@ pub fn render(m: &BTreeMap<String, usize>) -> String {
     let mut o = String::from(
         "# Apps BananaSplit puts on their strip whenever they start playing (strip number, app).\n\
          # Ticking an app in a strip's menu adds it; moving it back to a device of the computer removes it.\n\
-         # You can edit this file: one \"<strip 1-6> <app>\" per line, e.g. \"5 strawberry\".\n",
+         # You can edit this file: one \"<strip 1-8> <app>\" per line, e.g. \"5 strawberry\".\n",
     );
     for (app, k) in m {
         o.push_str(&format!("{} {app}\n", k + 1));
@@ -452,7 +452,8 @@ mod tests {
         a.set("strawberry", None).unwrap();
         assert_eq!(parse(&std::fs::read_to_string(&file).unwrap()), homes(&[("Discord", 1)]));
         // edited by hand while it runs (a later modification time)
-        std::fs::write(&file, "# mine\n5 strawberry\n2 Discord\nnot a line\n7 too high\n").unwrap();
+        let too_high = NUM_STRIPS + 1;
+        std::fs::write(&file, format!("# mine\n5 strawberry\n2 Discord\nnot a line\n{too_high} too high\n")).unwrap();
         let later = SystemTime::now() + std::time::Duration::from_secs(5);
         std::fs::File::options().write(true).open(&file).unwrap().set_modified(later).unwrap();
         a.done.insert(99);

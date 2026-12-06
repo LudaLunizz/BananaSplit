@@ -75,7 +75,7 @@ impl InSlot {
 /// shares with the sender thread.
 pub struct OutSlot {
     ring: OnceLock<Ring>,
-    /// Source 0..=10 (strips 1-6, then buses V1-B2); NONE = off.
+    /// Source 0..=15 (strips 1-8, then buses V1-B3); NONE = off.
     pub(crate) source: AtomicU8,
     /// Frames the engine could not hand over (the sender fell behind).
     pub(crate) dropped: AtomicU32,
@@ -536,15 +536,15 @@ mod tests {
         tap.outs[1].ring();
         tap.outs[2].ring();
         tap.outs[0].source.store(1, Relaxed); // strip 2
-        tap.outs[1].source.store(9, Relaxed); // B1
+        tap.outs[1].source.store((NUM_STRIPS + crate::engine::B1) as u8, Relaxed); // B1
         tap.outs[2].source.store(4, Relaxed); // strip 5, silent this cycle
         let mut sc = scratch();
         sc[2 * MAX_FRAMES..][..32].fill(0.3);
         sc[3 * MAX_FRAMES..][..32].fill(-0.3);
         sc[8 * MAX_FRAMES..][..32].fill(9.0); // raw input of a skipped strip
         let mut store = vec![vec![0.0f32; 32]; NUM_BUSES * 2];
-        store[6].fill(0.7);
-        store[7].fill(-0.7);
+        store[2 * crate::engine::B1].fill(0.7);
+        store[2 * crate::engine::B1 + 1].fill(-0.7);
         let mut it = store.iter_mut();
         let buses: [[&mut [f32]; 2]; NUM_BUSES] =
             std::array::from_fn(|_| [it.next().unwrap().as_mut_slice(), it.next().unwrap().as_mut_slice()]);

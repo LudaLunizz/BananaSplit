@@ -538,7 +538,8 @@ impl Graph {
 
         let mut strip_devs = Vec::with_capacity(NUM_STRIPS);
         for s in 0..NUM_STRIPS {
-            let mut patterns = cfg.strips[s].connect.clone();
+            // a strip not in use opens no device
+            let mut patterns = if cfg.layout.has(s) { cfg.strips[s].connect.clone() } else { Vec::new() };
             if let Some(c) = &strip_cable[s]
                 && !patterns.iter().any(|p| p.eq_ignore_ascii_case(c))
             {
@@ -550,7 +551,7 @@ impl Graph {
         }
         let mut bus_devs = Vec::with_capacity(NUM_BUSES);
         for b in 0..NUM_BUSES {
-            let mut patterns = cfg.buses[b].connect.clone();
+            let mut patterns = if cfg.layout.has(NUM_STRIPS + b) { cfg.buses[b].connect.clone() } else { Vec::new() };
             if let Some(c) = &bus_cable[b]
                 && !patterns.iter().any(|p| p.eq_ignore_ascii_case(c))
             {

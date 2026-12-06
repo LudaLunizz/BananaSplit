@@ -59,7 +59,9 @@ fn report_json(caps: &[DevInfo], rens: &[DevInfo], def_cap: Option<&str>, def_re
     // cables are complete (both halves on one device; one may be switched
     // off in Windows)
     let (mut cables, mut missing) = (Vec::new(), Vec::new());
-    for ch in 0..NUM_STRIPS + NUM_BUSES {
+    // shortcut: the Splitter driver has endpoints for the classic 11 channels only (strips 7-8, V4, V5 and B3
+    // get none, so they are not "missing"); give it 16 when the driver gets them.
+    for ch in (0..NUM_STRIPS + NUM_BUSES).filter(|&ch| bananasplit::engine::Layout::CLASSIC.has(ch)) {
         let complete = route::splitter_pair(caps, rens, ch).is_some();
         if complete { &mut cables } else { &mut missing }.push(route::splitter_name(ch));
     }

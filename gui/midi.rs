@@ -1644,7 +1644,8 @@ mod tests {
         assert_eq!(rel_value(&key, 1.0, 1), 2.0);
         assert_eq!(rel_value(&key, 2.0, 1), 3.0);
         assert_eq!(rel_value(&key, 3.0, -1), 2.0);
-        assert_eq!(rel_value(&key, 6.0, 1), 6.0, "at the end it stays");
+        let last = bananasplit::engine::NUM_STRIPS as f32;
+        assert_eq!(rel_value(&key, last, 1), last, "at the end it stays");
         let ratio = Target::parse("/strips/2/comp/ratio").unwrap();
         assert!(rel_value(&ratio, 3.0, 1) > 3.0);
     }

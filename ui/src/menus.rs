@@ -4,14 +4,15 @@
 //! same commands as the page's (gui/gui.html: buildChanMenu, buildSceneMenu,
 //! the main menu).
 
-use crate::state::{Cand, Devices, STRIPS, State};
+use crate::state::{BUSES, Cand, Devices, STRIPS, State};
 use crate::view::{Mixer, Sink, col, id};
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Key, Order, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
 };
 
-/// The channel ids, 0 to 10.
-pub const IDS: [&str; 11] = ["1", "2", "3", "4", "5", "6", "V1", "V2", "V3", "B1", "B2"];
+/// The channel ids, 0 to 15.
+pub const IDS: [&str; STRIPS + BUSES] =
+    ["1", "2", "3", "4", "5", "6", "7", "8", "V1", "V2", "V3", "V4", "V5", "B1", "B2", "B3"];
 
 /// A menu that is open, with the rectangle of the button it hangs under.
 #[derive(Clone, Copy, Debug, PartialEq)]

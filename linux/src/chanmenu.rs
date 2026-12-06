@@ -377,6 +377,39 @@ pub fn handle(
                 Ok(format!("{}'s virtual cable is off (its apps went back to the default device)", id(ch)))
             }
         }
+        DevOp::Layout(l) => {
+            let was = std::mem::replace(&mut cfg.layout, l);
+            let mut notes = Vec::new();
+            // a channel no longer in use lets go of its devices and its cable
+            // (the config keeps both for when it comes back)
+            for ch in (0..NUM_CHANNELS).filter(|&ch| was.has(ch) && !l.has(ch)) {
+                for c in backend.connected_clients(ch) {
+                    if !is_own_cable(cables, ch, &c)
+                        && let Err(e) = backend.disconnect_client(ch, &c)
+                    {
+                        notes.push(e);
+                    }
+                }
+                if let Err(e) = cables.remove(ch) {
+                    notes.push(e);
+                }
+            }
+            // a new one gets its cable (if it has one), then every channel its devices
+            let set = CableSet::for_config(cfg);
+            for ch in (0..NUM_CHANNELS).filter(|&ch| l.has(ch) && !was.has(ch)) {
+                if let Some(spec) = set.spec(ch).filter(|s| s.enabled)
+                    && let Err(e) = cables.add(ch, spec)
+                {
+                    notes.push(e);
+                }
+            }
+            backend.autoconnect(cfg, cables);
+            let mut m = format!("{} strips, {} V buses, {} B buses", l.strips, l.v, l.b);
+            if !notes.is_empty() {
+                m.push_str(&format!(" ({})", notes.join("; ")));
+            }
+            Ok(m)
+        }
         DevOp::Stream { rec, id: sid, ch } => {
             let list = if rec { &info.recording } else { &info.playing };
             let app = list.iter().find(|s| s.id == sid).map_or_else(|| format!("stream {sid}"), |s| s.app.clone());
@@ -448,6 +481,7 @@ fn unhook(
 mod tests {
     use super::*;
     use crate::devices::{Device, Devices, Stream};
+    use bananasplit::engine::{B1, B2};
 
     fn info() -> PulseInfo {
         let dev = |index, name: &str, desc: &str, nick: Option<&str>, is_source| Device {
@@ -521,24 +555,25 @@ mod tests {
         let set = CableSet::for_config(&cfg);
         let mut cables = Cables::none("test");
         cables.test_live(1, set.spec(1).unwrap().clone());
-        cables.test_live(9, set.spec(9).unwrap().clone());
-        cables.test_live(10, set.spec(10).unwrap().clone());
+        let (b1, b2, v1) = (NUM_STRIPS + B1, NUM_STRIPS + B2, NUM_STRIPS);
+        cables.test_live(b1, set.spec(b1).unwrap().clone());
+        cables.test_live(b2, set.spec(b2).unwrap().clone());
         let info = info();
         let mut conns = vec![Vec::new(); NUM_CHANNELS];
         conns[0] = vec!["Yeti Stereo Microphone Analog Stereo".to_string()];
-        conns[6] = vec!["Speakers Analog Stereo".to_string(), "HDMI 3".to_string()];
+        conns[v1] = vec!["Speakers Analog Stereo".to_string(), "HDMI 3".to_string()];
         let v = views(&cables, &info, &conns);
         assert_eq!(v[0].dev, "Yeti Stereo Microphone");
         assert!(!v[0].cable);
         assert_eq!(v[1].dev, "Discord", "the app that plays into strip 2's cable");
         assert!(v[1].cable);
         assert_eq!(v[2].dev, "Not connected");
-        assert_eq!(v[6].dev, "Speakers · HDMI 3");
-        assert_eq!(v[9].dev, "OBS", "the app that records B1's virtual mic");
-        assert_eq!(v[10].dev, "Virtual mic");
+        assert_eq!(v[v1].dev, "Speakers · HDMI 3");
+        assert_eq!(v[b1].dev, "OBS", "the app that records B1's virtual mic");
+        assert_eq!(v[b2].dev, "Virtual mic");
         assert_eq!(channel_of(&info, &cables, 51, false), Some(1));
         assert_eq!(channel_of(&info, &cables, 50, false), None);
-        assert_eq!(channel_of(&info, &cables, 53, true), Some(9));
+        assert_eq!(channel_of(&info, &cables, 53, true), Some(b1));
         cables.test_clear();
     }
 }

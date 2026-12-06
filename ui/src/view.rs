@@ -1,13 +1,13 @@
-//! The mixer drawn with egui: the page's "Console" look (header, six strips,
-//! three virtual and two output buses, the recorder, the footer), laid out
-//! by hand in rectangles so it looks the same on every system.
+//! The mixer drawn with egui: the page's "Console" look (header, the strips,
+//! virtual and output buses in use, the recorder, the footer), laid out by
+//! hand in rectangles so it looks the same on every system.
 //!
 //! Every change goes out through a [`Sink`] as the same `POST /api/cmd`
 //! command the page sends; the window never changes the mixer itself. While a
 //! control is held (and a moment after), it shows its own value instead of
 //! the state's, so a fader does not jump back while its command is on the way.
 
-use crate::state::{BUS_IDS, BUSES, Chan, STRIPS, State};
+use crate::state::{BUS_IDS, BUSES, Chan, Layout, NV, STRIPS, State};
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Id, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, pos2,
     vec2,
@@ -62,9 +62,9 @@ pub mod col {
     pub const AMBER: Color32 = Color32::from_rgb(0xf0, 0xb4, 0x3c);
     /// Meters from -3 dB, recording, errors.
     pub const RED: Color32 = Color32::from_rgb(0xec, 0x5b, 0x5b);
-    /// Virtual buses V1-V3.
+    /// Virtual buses V1-V5.
     pub const BLUE: Color32 = Color32::from_rgb(0x4a, 0x8c, 0xff);
-    /// Output buses B1-B2, recorder choices.
+    /// Output buses B1-B3, recorder choices.
     pub const PURPLE: Color32 = Color32::from_rgb(0xa8, 0x7c, 0xff);
     /// Output bus cards, VBAN on.
     pub const YELLOW: Color32 = Color32::from_rgb(0xe8, 0xc5, 0x47);
@@ -197,8 +197,13 @@ fn ask_wave(last: Option<&WaveAsked>, path: &str, secs: f64, rec_on: bool, faile
     }
 }
 
-/// The size the layout is drawn for (points): a smaller window scales it down.
+/// The size the layout is drawn for (points), with the classic 11 channels
+/// in use: a smaller window scales it down.
 const DESIGN: (f32, f32) = (1240.0, 700.0);
+const DESIGN_CH: usize = 11;
+/// Each channel in use past [`DESIGN_CH`] widens the layout by a card and
+/// its gap, so it zooms out instead of squeezing the cards (as on the page).
+const STRIP_W: f32 = 86.0;
 
 /// How long a control keeps its own value after it was let go, s.
 const HOLD: f64 = 0.8;
@@ -266,7 +271,8 @@ impl Mixer {
         let want = state.map(|s| s.app.zoom).filter(|z| (0.5..=2.0).contains(z)).map_or(1.0, |z| z as f32);
         let cur = ui.ctx().zoom_factor();
         let (w_now, h_now) = (full.width() * cur, full.height() * cur); // at zoom 1
-        let fit = (w_now / DESIGN.0).min(h_now / DESIGN.1);
+        let more = state.map_or(0, |s| (s.layout.strips + s.layout.v + s.layout.b).saturating_sub(DESIGN_CH));
+        let fit = (w_now / (DESIGN.0 + more as f32 * STRIP_W)).min(h_now / DESIGN.1);
         let z = want.min(fit).max(0.4);
         if (cur - z).abs() > 0.001 {
             ui.ctx().set_zoom_factor(z);
@@ -284,25 +290,47 @@ impl Mixer {
         let gap_group = 14.0;
         let gap = 6.0;
         let mix_w = body.width() - rec_w - gap_group;
-        let cw = (mix_w - 2.0 * gap_group - 8.0 * gap) / 11.0;
+        let (l, min, max) = (s.layout, Layout::MIN, Layout::MAX);
+        let cards = (l.strips + l.v + l.b) as f32;
+        let cw = (mix_w - 2.0 * gap_group - (cards - 3.0) * gap) / cards;
         let top = body.min.y + 18.0;
         let mut x = body.min.x;
         let label = |x: f32, t: &str| {
             p.text(pos2(x, body.min.y + 2.0), Align2::LEFT_TOP, t, FontId::proportional(11.0), col::DIM);
         };
-        for (i, c) in s.ch.iter().take(STRIPS + BUSES).enumerate() {
-            if i == 0 {
-                label(x, "INPUTS / 1–6");
-            } else if i == STRIPS {
+        let ids = |a: &str, b: &str| if a == b { a.to_string() } else { format!("{a}–{b}") };
+        let groups = [
+            ("INPUTS", ids("1", &l.strips.to_string()), "strips", "input strip", 0, l.strips, min.strips, max.strips),
+            ("VIRTUAL", ids("V1", BUS_IDS[l.v - 1]), "v", "V bus", STRIPS, l.v, min.v, max.v),
+            ("OUTPUTS", ids("B1", BUS_IDS[NV + l.b - 1]), "b", "B bus", STRIPS + NV, l.b, min.b, max.b),
+        ];
+        for (g, (name, range, key, what, first, n, lo, hi)) in groups.into_iter().enumerate() {
+            if g > 0 {
                 x += gap_group - gap;
-                label(x, "VIRTUAL / V1–V3");
-            } else if i == STRIPS + 3 {
-                x += gap_group - gap;
-                label(x, "OUTPUTS / B1–B2");
             }
-            let r = Rect::from_min_size(pos2(x, top), vec2(cw, body.max.y - top));
-            self.channel(ui, &cx, s, i, c, r);
-            x += cw + gap;
+            // the heading, cut short where its − and + start (kept inside the group)
+            let gw = n as f32 * (cw + gap) - gap;
+            let font = FontId::proportional(11.0);
+            let t = p.layout_no_wrap(format!("{name} / {range}"), font, col::DIM);
+            let bx = (x + t.size().x + 8.0).min(x + gw - 38.0).max(x);
+            p.with_clip_rect(Rect::from_min_max(pos2(x, body.min.y), pos2(bx - 4.0, top))).galley(
+                pos2(x, body.min.y + 2.0),
+                t,
+                col::DIM,
+            );
+            for (k, (sign, to)) in [("−", n - 1), ("+", n + 1)].into_iter().enumerate() {
+                let r = Rect::from_min_size(pos2(bx + k as f32 * 20.0, body.min.y + 1.0), vec2(18.0, 14.0));
+                let word = if k == 0 { "fewer" } else { "more" };
+                if lay_button(ui, id(("lay", key, k)), r, sign, (lo..=hi).contains(&to), &format!("One {what} {word}"))
+                {
+                    cx.sink.act(&[("op", "layout"), (key, &to.to_string())]);
+                }
+            }
+            for ch in first..first + n {
+                let r = Rect::from_min_size(pos2(x, top), vec2(cw, body.max.y - top));
+                self.channel(ui, &cx, s, ch, &s.ch[ch], r);
+                x += cw + gap;
+            }
         }
         let rx = body.max.x - rec_w;
         label(rx, "MULTITRACK RECORDER");
@@ -399,7 +427,7 @@ impl Mixer {
         let me = ch.wrapping_sub(STRIPS);
         let accent = if strip {
             col::GREEN
-        } else if me < 3 {
+        } else if me < NV {
             col::BLUE
         } else {
             col::YELLOW
@@ -519,11 +547,12 @@ impl Mixer {
         if strip {
             let row = Rect::from_min_max(pos2(x0, yb - rb), pos2(x1, yb));
             yb -= rb + 2.0;
-            for b in 0..BUSES {
+            let buses: Vec<usize> = (0..BUSES).filter(|&b| s.in_use(STRIPS + b)).collect();
+            for (k, &b) in buses.iter().enumerate() {
                 let key = format!("route{ch}_{b}");
                 let on = self.flag(cx, &key, (c.routes >> b) & 1 == 1);
-                let cr = cell(row, b, BUSES, 3.0);
-                let tint = if b < 3 { col::BLUE } else { col::PURPLE };
+                let cr = cell(row, k, buses.len(), 3.0);
+                let tint = if b < NV { col::BLUE } else { col::PURPLE };
                 if button(ui, id(("route", ch, b)), cr, BUS_IDS[b], on, tint).clicked() {
                     self.toggle(cx, &key, on, &[("op", "route"), ("ch", &ch.to_string()), ("bus", &b.to_string())]);
                 }
@@ -535,14 +564,17 @@ impl Mixer {
             let row2 = Rect::from_min_max(pos2(x0 + 12.0, yb - rb), pos2(x1, yb));
             let row1 = Rect::from_min_max(pos2(x0 + 12.0, yb - 2.0 * rb - 3.0), pos2(x1, yb - rb - 3.0));
             yb -= 2.0 * rb + 6.0;
-            let others: Vec<usize> = (0..BUSES).filter(|&b| b != me).collect();
-            let srcs: Vec<(usize, Rect, String)> = (0..STRIPS)
-                .map(|i| (i, cell(row1, i, STRIPS, 2.0), (i + 1).to_string()))
+            let ins: Vec<usize> = (0..STRIPS).filter(|&i| s.in_use(i)).collect();
+            let others: Vec<usize> = (0..BUSES).filter(|&b| b != me && s.in_use(STRIPS + b)).collect();
+            let srcs: Vec<(usize, Rect, String)> = ins
+                .iter()
+                .enumerate()
+                .map(|(k, &i)| (i, cell(row1, k, ins.len(), 2.0), (i + 1).to_string()))
                 .chain(
                     others
                         .iter()
                         .enumerate()
-                        .map(|(k, &b)| (STRIPS + b, cell(row2, k, BUSES - 1, 2.0), BUS_IDS[b].to_string())),
+                        .map(|(k, &b)| (STRIPS + b, cell(row2, k, others.len(), 2.0), BUS_IDS[b].to_string())),
                 )
                 .collect();
             for (src, cr, txt) in srcs {
@@ -552,7 +584,7 @@ impl Mixer {
                 let looped = src >= STRIPS && (mine >> (src - STRIPS)) & 1 == 1;
                 let tint = if src < STRIPS {
                     col::GREEN
-                } else if src - STRIPS < 3 {
+                } else if src - STRIPS < NV {
                     col::BLUE
                 } else {
                     col::PURPLE
@@ -727,11 +759,13 @@ impl Mixer {
         y += 46.0;
 
         p.text(pos2(x0, y + 9.0), Align2::LEFT_CENTER, "PLAY BACK ON", FontId::proportional(10.0), col::DIM);
+        // the classic five buses' width, shared by the buses in use
         let row = Rect::from_min_max(pos2(x1 - 5.0 * 30.0, y), pos2(x1, y + 18.0));
-        for b in 0..BUSES {
+        let buses: Vec<usize> = (0..BUSES).filter(|&b| s.in_use(STRIPS + b)).collect();
+        for (k, &b) in buses.iter().enumerate() {
             let key = format!("playto{b}");
             let on = self.flag(cx, &key, (s.play_to >> b) & 1 == 1);
-            if button(ui, id(("playto", b)), cell(row, b, BUSES, 3.0), BUS_IDS[b], on, col::BLUE).clicked() {
+            if button(ui, id(("playto", b)), cell(row, k, buses.len(), 3.0), BUS_IDS[b], on, col::BLUE).clicked() {
                 self.toggle(cx, &key, on, &[("op", "playto"), ("bus", &b.to_string())]);
             }
         }
@@ -747,10 +781,11 @@ impl Mixer {
             }
         }
         y += 26.0;
-        let rows = (STRIPS + BUSES).div_ceil(3);
-        for i in 0..STRIPS + BUSES {
+        let armed: Vec<usize> = (0..STRIPS + BUSES).filter(|&i| s.in_use(i)).collect();
+        let rows = armed.len().div_ceil(3);
+        for (k, &i) in armed.iter().enumerate() {
             let c = &s.ch[i];
-            let (rw, cl) = (i / 3, i % 3);
+            let (rw, cl) = (k / 3, k % 3);
             let cr = cell(Rect::from_min_size(pos2(x0, y + rw as f32 * 26.0), vec2(w, 22.0)), cl, 3, 4.0);
             let key = format!("link{i}");
             let on = self.flag(cx, &key, c.link);
@@ -976,6 +1011,24 @@ fn button(ui: &mut Ui, id: Id, r: Rect, text: &str, on: bool, tint: Color32) -> 
     resp
 }
 
+/// A group's − or +: one channel fewer or more. Dimmed and dead when `ok`
+/// is false (the layout's limit); true when clicked.
+fn lay_button(ui: &mut Ui, id: Id, r: Rect, text: &str, ok: bool, label: &str) -> bool {
+    let resp = ui.interact(r, id, if ok { Sense::click() } else { Sense::hover() });
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ok, label));
+    let p = ui.painter();
+    p.rect_stroke(r, 3.0, Stroke::new(1.0, col::EDGE), StrokeKind::Inside);
+    let tc = if !ok {
+        col::FAINT
+    } else if resp.hovered() {
+        col::TEXT
+    } else {
+        col::DIM
+    };
+    p.text(r.center(), Align2::CENTER_CENTER, text, FontId::proportional(11.0), tc);
+    ok && resp.clicked()
+}
+
 /// An armed-track cell of the recorder: a dot (red when armed), id, name.
 fn track(ui: &mut Ui, id: Id, r: Rect, ch_id: &str, name: &str, on: bool) -> Response {
     let resp = ui.interact(r, id, Sense::click());
@@ -1157,11 +1210,12 @@ mod tests {
     #[test]
     fn a_bus_reaches_what_its_sends_reach() {
         let mut s = State { ch: vec![Chan::default(); STRIPS + BUSES], ..Default::default() };
-        s.ch[STRIPS].routes = 0b01000; // V1 → B1
-        s.ch[STRIPS + 3].routes = 0b10000; // B1 → B2
-        assert_eq!(reach(&s, 0), 0b11000, "V1 reaches B1 and, through it, B2");
-        assert_eq!(reach(&s, 3), 0b10000);
-        assert_eq!(reach(&s, 4), 0);
+        let (b1, b2) = (NV, NV + 1);
+        s.ch[STRIPS].routes = 1 << b1; // V1 → B1
+        s.ch[STRIPS + b1].routes = 1 << b2; // B1 → B2
+        assert_eq!(reach(&s, 0), 1 << b1 | 1 << b2, "V1 reaches B1 and, through it, B2");
+        assert_eq!(reach(&s, b1), 1 << b2);
+        assert_eq!(reach(&s, b2), 0);
     }
 
     #[test]

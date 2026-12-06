@@ -9,7 +9,7 @@ use super::MAX_NAME;
 use super::api::ApiError;
 use bananasplit::config::{Look, Theme, check_connect, parse_listen, parse_pan, parse_trim, parse_zoom};
 use bananasplit::dynamics::{COMP, DENOISE, DUCK, GATE, GUARD, K_KEY};
-use bananasplit::engine::{NUM_BUSES, NUM_STRIPS, clamp_db};
+use bananasplit::engine::{Layout, NUM_BUSES, NUM_STRIPS, clamp_db};
 use bananasplit::eq::{self, BANDS, Kind};
 use bananasplit::limiter;
 use bananasplit::recorder::{self, Format, Mode, NUM_SOURCES};
@@ -164,7 +164,7 @@ pub enum UpdateAct {
 }
 
 /// One command of the page (or another client), checked: channels are in range
-/// (0..5 strips, 6..10 buses), numbers are numbers, names are names.
+/// (0..7 strips, 8..15 buses), numbers are numbers, names are names.
 #[derive(Debug, PartialEq)]
 pub enum Cmd {
     /// A channel's output gain in dB, to 0.1 and within the fader's range.
@@ -247,6 +247,12 @@ pub enum Cmd {
     Name {
         ch: usize,
         name: String,
+    },
+    /// How many strips, V buses and B buses are in use (a count not given stays).
+    Layout {
+        strips: Option<usize>,
+        v: Option<usize>,
+        b: Option<usize>,
     },
     // ---- EQ, gate and compressor ----
     Eq {
@@ -478,6 +484,19 @@ impl Cmd {
                 }
                 Cmd::Name { ch, name: v.to_string() }
             }
+            "layout" => {
+                let count = |k: &str, lo: usize, hi: usize| -> Result<Option<usize>, String> {
+                    f.get(k)
+                        .map(|v| v.parse().ok().filter(|n| (lo..=hi).contains(n)).ok_or(format!("{k} is {lo} to {hi}")))
+                        .transpose()
+                };
+                let (lo, hi) = (Layout::MIN, Layout::MAX);
+                Cmd::Layout {
+                    strips: count("strips", lo.strips, hi.strips)?,
+                    v: count("v", lo.v, hi.v)?,
+                    b: count("b", lo.b, hi.b)?,
+                }
+            }
             "eq" => Cmd::Eq { ch: f.ch()?, on: f.flag()? },
             "band" => {
                 let ch = f.ch()?;
@@ -656,6 +675,11 @@ impl Cmd {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bananasplit::engine::{B1, B2};
+
+    /// The channel of V1 and of V2 (the buses come after the strips).
+    const V1: usize = NUM_STRIPS;
+    const V2: usize = NUM_STRIPS + 1;
 
     /// The command, or the message a refusal gives.
     fn p(body: &str) -> Result<Cmd, String> {
@@ -677,7 +701,7 @@ mod tests {
             p("op=dynset&ch=0&key=duck_key&v=2.6"),
             Ok(Cmd::DynSet { strip: 0, setting: DynSetting::Duck(K_KEY), value: 3.0 })
         );
-        assert_eq!(refused("op=duck&ch=7&v=1"), "this is on the input strips only");
+        assert_eq!(refused(&format!("op=duck&ch={V2}&v=1")), "this is on the input strips only");
     }
 
     #[test]
@@ -693,11 +717,12 @@ mod tests {
         assert_eq!(p("op=listen&v="), Ok(Cmd::Listen(String::new())));
         assert_eq!(p("op=listen"), Ok(Cmd::Listen(String::new())));
         assert!(p("op=listen&v=a%0Ab").is_err());
-        assert_eq!(p("op=limit&ch=9&v=-6.04"), Ok(Cmd::Limit { bus: 3, db: -6.0 }));
-        assert_eq!(p("op=limit&ch=6&v=off"), Ok(Cmd::Limit { bus: 0, db: limiter::LIMIT_OFF_DB }));
-        assert_eq!(p("op=limit&ch=10&v=-99"), Ok(Cmd::Limit { bus: 4, db: limiter::LIMIT_MIN_DB }));
+        let (b1, b2) = (NUM_STRIPS + B1, NUM_STRIPS + B2);
+        assert_eq!(p(&format!("op=limit&ch={b1}&v=-6.04")), Ok(Cmd::Limit { bus: B1, db: -6.0 }));
+        assert_eq!(p(&format!("op=limit&ch={V1}&v=off")), Ok(Cmd::Limit { bus: 0, db: limiter::LIMIT_OFF_DB }));
+        assert_eq!(p(&format!("op=limit&ch={b2}&v=-99")), Ok(Cmd::Limit { bus: B2, db: limiter::LIMIT_MIN_DB }));
         assert!(p("op=limit&ch=2&v=-6").is_err(), "strips have none");
-        assert!(p("op=limit&ch=7&v=nan").is_err());
+        assert!(p(&format!("op=limit&ch={V2}&v=nan")).is_err());
         assert_eq!(p("op=mute&ch=10&v=1"), Ok(Cmd::Mute { ch: 10, on: true }));
         assert_eq!(p("op=mono&ch=0&v=off"), Ok(Cmd::Mono { ch: 0, on: false }));
         assert_eq!(p("op=solo&ch=3&v=true"), Ok(Cmd::Solo { strip: 3, on: true }));
@@ -735,13 +760,13 @@ mod tests {
     fn what_is_wrong_is_said() {
         assert_eq!(refused(""), "missing \"op\"");
         assert_eq!(refused("op=gain"), "missing \"ch\"");
-        assert_eq!(refused("op=gain&ch=11&v=0"), "bad channel");
+        assert_eq!(refused(&format!("op=gain&ch={NUM_SOURCES}&v=0")), "bad channel");
         assert_eq!(refused("op=gain&ch=-1&v=0"), "bad channel");
         assert_eq!(refused("op=gain&ch=0&v=loud"), "gain must be a number");
         assert_eq!(refused("op=gain&ch=0&v=nan"), "gain must be finite");
         assert_eq!(refused("op=mute&ch=0&v=yes"), "expected 0 or 1, got \"yes\"");
         assert_eq!(refused("op=mute&ch=0"), "missing \"v\"");
-        assert_eq!(refused("op=route&ch=0&bus=5&v=1"), "bad bus");
+        assert_eq!(refused(&format!("op=route&ch=0&bus={NUM_BUSES}&v=1")), "bad bus");
         assert_eq!(refused("op=playto&bus=x&v=1"), "bad bus");
         assert_eq!(refused("op=stream&kind=tape&id=1"), "unknown stream kind \"tape\"");
         assert_eq!(refused("op=stream&kind=play&id=x"), "bad stream id");
@@ -753,7 +778,7 @@ mod tests {
         assert_eq!(refused("op=dev&ch=0&client=&v=1"), "bad client name");
         assert_eq!(refused("op=dynset&ch=0&key=nope&v=1"), "unknown setting \"nope\"");
         assert_eq!(refused("op=hum&ch=0&v=55"), "hum must be off, 50 or 60, got \"55\"");
-        assert_eq!(refused("op=hum&ch=7&v=50"), "this is on the input strips only");
+        assert_eq!(refused(&format!("op=hum&ch={V2}&v=50")), "this is on the input strips only");
         assert_eq!(refused("op=seek"), "missing \"v\"");
         assert_eq!(refused("op=seek&v=-1"), "position must be 0 to 1000000000");
         assert!(Cmd::parse("op=%zz").is_err(), "a broken percent escape");
@@ -768,8 +793,8 @@ mod tests {
         assert_eq!(refused("op=gain&ch=99&v=x"), "bad channel");
         assert_eq!(refused("op=mute&ch=99&v=7"), "bad channel");
         // a bus has no solo, whatever the flag says
-        assert_eq!(refused("op=solo&ch=7&v=7"), "buses have no solo");
-        assert_eq!(refused("op=solo&ch=7"), "buses have no solo");
+        assert_eq!(refused(&format!("op=solo&ch={V2}&v=7")), "buses have no solo");
+        assert_eq!(refused(&format!("op=solo&ch={V2}")), "buses have no solo");
         // the client's name before its channel
         assert_eq!(refused("op=dev&ch=99&client=&v=1"), "bad client name");
         // the scene's name before its action
@@ -791,8 +816,8 @@ mod tests {
         assert_eq!(p("op=update&a=bogus"), Ok(Cmd::Update(UpdateAct::Unknown("bogus".into()))));
         assert_eq!(p("op=update&a=restart"), Ok(Cmd::Update(UpdateAct::Restart)));
         assert_eq!(
-            p("op=route&ch=6&bus=0&v=1"),
-            Ok(Cmd::Route { ch: 6, bus: 0, on: true }),
+            p(&format!("op=route&ch={V1}&bus=0&v=1")),
+            Ok(Cmd::Route { ch: V1, bus: 0, on: true }),
             "V1 feeding V1 is for apply to refuse"
         );
     }

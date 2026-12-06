@@ -4,7 +4,7 @@
 //! same commands as the page: `eq`, `band`, `eqreset`, `hum`, `denoise`,
 //! `gate`, `comp`, `duck`, `clipguard`, `dynset`, `dynreset`.
 
-use crate::state::{Band, State};
+use crate::state::{Band, STRIPS, State};
 use crate::view::{Mixer, Sink, col, id};
 use eframe::egui::{self, Align2, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use std::f64::consts::PI;
@@ -460,9 +460,9 @@ impl Mixer {
         ui.columns(2, |cols| {
             card(&mut cols[0], "Ducker", |ui| {
                 self.switch(ui, sink, now, &format!("duck{ch}"), d.dk, &[("op", "duck"), ("ch", &chs)]);
-                // the key strip: every strip by number and name
+                // the key strip: every strip in use (and the key) by number and name
                 let hk = format!("dyn{ch}/duck_key");
-                let key = self.held(&hk, d.k.first().copied().unwrap_or(1.0), now).round().clamp(1.0, 6.0) as usize;
+                let key = self.held(&hk, d.k.first().copied().unwrap_or(1.0), now).round().clamp(1.0, STRIPS as f64) as usize;
                 let name = |i: usize| {
                     let c = &s.ch[i - 1];
                     let n = if c.name.is_empty() { format!("Strip {}", c.id) } else { format!("{} {}", c.id, c.name) };
@@ -471,7 +471,7 @@ impl Mixer {
                 egui::ComboBox::from_id_salt(("duckkey", ch)).selected_text(format!("Ducked by {}", name(key))).show_ui(
                     ui,
                     |ui| {
-                        for i in 1..=s.ch.len().min(6) {
+                        for i in (1..=s.ch.len().min(STRIPS)).filter(|&i| s.in_use(i - 1) || i == key) {
                             if ui.selectable_label(i == key, name(i)).clicked() && i != key {
                                 self.hold(&hk, i as f64, now);
                                 sink.send(

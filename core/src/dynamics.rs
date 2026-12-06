@@ -29,7 +29,7 @@
 //!   allocation, locks or syscalls; parameters are atomics read once per
 //!   cycle; the state never becomes non-finite.
 
-use crate::engine::AtomicF32;
+use crate::engine::{AtomicF32, NUM_STRIPS};
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering::Relaxed};
 
 /// One setting: config key, name for people, unit, range, default.
@@ -110,7 +110,7 @@ pub const DENOISE: [Spec; DENOISE_N] = [spec("denoise_amount", "Amount", "%", 0.
 
 /// Number of ducker settings, the length of [`DUCK`].
 pub const DUCK_N: usize = 6;
-/// Index of the ducker's key strip (1 to 6): the strip whose sound turns this one down.
+/// Index of the ducker's key strip (1 to 8): the strip whose sound turns this one down.
 pub const K_KEY: usize = 0;
 /// Index of the ducker threshold (dB): the key strip's level that starts the ducking.
 pub const K_THRESHOLD: usize = 1;
@@ -125,7 +125,7 @@ pub const K_RELEASE: usize = 5;
 
 /// The ducker's settings, in this order everywhere.
 pub const DUCK: [Spec; DUCK_N] = [
-    spec("duck_key", "Key strip", "", 1.0, 6.0, 1.0),
+    spec("duck_key", "Key strip", "", 1.0, NUM_STRIPS as f32, 1.0),
     spec("duck_threshold", "Threshold", "dB", -80.0, 0.0, -40.0),
     spec("duck_depth", "Depth", "dB", -60.0, 0.0, -15.0),
     spec("duck_attack", "Attack", "ms", 1.0, 1000.0, 30.0),
@@ -141,10 +141,10 @@ pub const CG_CEILING: usize = 0;
 /// The clip guard's settings: nothing leaves the strip above the ceiling.
 pub const GUARD: [Spec; GUARD_N] = [spec("clipguard_ceiling", "Ceiling", "dB", -24.0, 0.0, -1.0)];
 
-/// The ducker's key strip (index 0..5) from its setting (1 to 6, rounded and clamped).
+/// The ducker's key strip (index 0..7) from its setting (1 to 8, rounded and clamped).
 #[inline]
 pub fn duck_key_index(v: f32) -> usize {
-    (DUCK[K_KEY].clamp(v).round() as usize).clamp(1, 6) - 1
+    (DUCK[K_KEY].clamp(v).round() as usize).clamp(1, NUM_STRIPS) - 1
 }
 
 /// Mains frequencies the hum remover takes (0 = off).
@@ -1118,8 +1118,8 @@ mod tests {
     fn duck_key_index_rounds_and_clamps() {
         assert_eq!(duck_key_index(1.0), 0);
         assert_eq!(duck_key_index(3.4), 2);
-        assert_eq!(duck_key_index(6.0), 5);
-        assert_eq!(duck_key_index(99.0), 5);
+        assert_eq!(duck_key_index(8.0), 7);
+        assert_eq!(duck_key_index(99.0), 7);
         assert_eq!(duck_key_index(f32::NAN), 0);
     }
 

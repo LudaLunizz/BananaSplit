@@ -154,7 +154,8 @@ pub struct RecLine {
 /// The terminal screen's state: what is selected, the meters and which page
 /// is shown.
 pub struct View {
-    /// The selected row, `0..ROWS` (strips 0-5, then the buses V1 .. B2).
+    /// The selected row, `0..ROWS` (strips 0-7, then the buses V1 .. B3);
+    /// only channels in use are shown (see [`Shared::off`]).
     pub sel: usize,
     meters: [[f32; 2]; ROWS],
     /// Input levels (what comes in, also while a row is muted).
@@ -191,6 +192,27 @@ impl Default for View {
             field: 1,
         }
     }
+}
+
+/// The channels in use (the rows shown), in order.
+fn shown(sh: &Shared) -> Vec<usize> {
+    let off = sh.off.load();
+    (0..ROWS).filter(|&c| off & (1 << c) == 0).collect()
+}
+
+/// The buses in use (the route columns, keys 1, 2, ... in order).
+fn shown_buses(sh: &Shared) -> Vec<usize> {
+    shown(sh).into_iter().filter_map(|c| c.checked_sub(NUM_STRIPS)).collect()
+}
+
+/// The shown row `step` rows away from `sel` (wrapping or held at the ends).
+fn step_row(sh: &Shared, sel: usize, step: isize, wrap: bool) -> usize {
+    let rows = shown(sh);
+    let n = rows.len() as isize;
+    // a row no longer shown counts as the first shown row after it
+    let at = rows.iter().position(|&r| r >= sel).unwrap_or(rows.len() - 1) as isize;
+    let to = if wrap { (at + step).rem_euclid(n) } else { (at + step).clamp(0, n - 1) };
+    rows[to as usize]
 }
 
 /// One step of an EQ value: `dir` = -1 / +1, `coarse` = bigger steps.
@@ -428,8 +450,8 @@ impl View {
             Key::Char(b'e') => {
                 p.on.fetch_xor(true, Relaxed);
             }
-            Key::Char(b'[') => self.sel = (self.sel + ROWS - 1) % ROWS,
-            Key::Char(b']') => self.sel = (self.sel + 1) % ROWS,
+            Key::Char(b'[') => self.sel = step_row(sh, self.sel, -1, true),
+            Key::Char(b']') => self.sel = step_row(sh, self.sel, 1, true),
             Key::Char(b'E') | Key::Char(b'\r') | Key::Char(b'\n') => self.page = Page::Mixer,
             Key::Char(b'R') => return Action::Record,
             Key::Char(b'r') => return Action::Reconnect,
@@ -442,6 +464,9 @@ impl View {
     }
 
     fn handle_mixer(&mut self, sh: &Shared, key: Key) -> Action {
+        self.sel = step_row(sh, self.sel, 0, false);
+        // key 1 is the first bus in use, 2 the next, ...
+        let bus_key = |c: u8| shown_buses(sh).get((c - b'1') as usize).copied();
         let is_strip = self.sel < NUM_STRIPS;
         let gain = |v: &Self| {
             if v.sel < NUM_STRIPS { &sh.strips[v.sel].gain_db } else { &sh.buses[v.sel - NUM_STRIPS].gain_db }
@@ -450,8 +475,8 @@ impl View {
             a.fetch_xor(true, Relaxed);
         };
         match key {
-            Key::Up | Key::Char(b'k') => self.sel = self.sel.saturating_sub(1),
-            Key::Down | Key::Char(b'j') | Key::Char(b'\t') => self.sel = (self.sel + 1).min(ROWS - 1),
+            Key::Up | Key::Char(b'k') => self.sel = step_row(sh, self.sel, -1, false),
+            Key::Down | Key::Char(b'j') | Key::Char(b'\t') => self.sel = step_row(sh, self.sel, 1, false),
             Key::Left | Key::Char(b'h') => gain(self).store(step_gain(gain(self).load(), -1.0)),
             Key::Right | Key::Char(b'l') => gain(self).store(step_gain(gain(self).load(), 1.0)),
             Key::Char(b',') => gain(self).store(step_gain(gain(self).load(), -0.1)),
@@ -472,10 +497,15 @@ impl View {
                 }
             }
             Key::Char(b's') if is_strip => toggle(&sh.strips[self.sel].solo),
-            Key::Char(c @ b'1'..=b'5') if is_strip => sh.toggle_route(self.sel, (c - b'1') as usize),
+            Key::Char(c @ b'1'..=b'8') if is_strip => {
+                if let Some(b) = bus_key(c) {
+                    sh.toggle_route(self.sel, b)
+                }
+            }
             // a bus feeds another bus (never itself, never in a loop)
-            Key::Char(c @ b'1'..=b'5') => {
-                let (from, to) = (self.sel - NUM_STRIPS, (c - b'1') as usize);
+            Key::Char(c @ b'1'..=b'8') => {
+                let Some(to) = bus_key(c) else { return Action::None };
+                let from = self.sel - NUM_STRIPS;
                 let r = &sh.buses[from].routes;
                 if r.load(Relaxed) & (1 << to) != 0 {
                     r.fetch_and(!(1u8 << to), Relaxed);
@@ -490,7 +520,7 @@ impl View {
                     r.fetch_or(1 << to, Relaxed);
                 }
             }
-            // rows are numbered like the recorder sources: strips 1-6, then V1..B2
+            // rows are numbered like the recorder sources: strips 1-8, then V1..B3
             Key::Char(b'c') => sh.toggle_rec_link(self.sel),
             Key::Char(b'e') => {
                 sh.eq(self.sel).on.fetch_xor(true, Relaxed);
@@ -550,8 +580,10 @@ impl View {
         let line_end = "\x1b[0m\x1b[K\n";
         let cols = self.cols.max(MIN_COLS);
         let nw = self.name_w();
-        // sel+id+link, name, gain, two meters, peak, flags, routes
-        let row_w = 4 + 1 + nw + 1 + 6 + 2 + METER_W + 1 + METER_W + 6 + 9 + 2 + 14; // 79 at 80 cols
+        // sel+id+link, name, gain, two meters, peak, flags, routes (3 columns a bus)
+        let buses = shown_buses(sh);
+        let row_w = 4 + 1 + nw + 1 + 6 + 2 + METER_W + 1 + METER_W + 6 + 9 + 2 + 3 * buses.len() - 1; // 79 at 80 cols, 5 buses
+        let strips = shown(sh).len() - buses.len();
 
         let period_ms =
             if info.sample_rate > 0 { info.buffer_size as f64 * 1000.0 / info.sample_rate as f64 } else { 0.0 };
@@ -563,8 +595,10 @@ impl View {
         let ok = rt_ms < 10.0;
         let _ = write!(
             o,
-            "\x1b[1m BananaSplit\x1b[0m  6 strips · 5 buses · JACK client \"{}\" · {} cables{line_end}",
-            info.client, info.cables
+            "\x1b[1m BananaSplit\x1b[0m  {strips} strips · {} buses · JACK client \"{}\" · {} cables{line_end}",
+            buses.len(),
+            info.client,
+            info.cables
         );
         let _ = write!(
             o,
@@ -583,7 +617,7 @@ impl View {
         // VBAN (in place of a blank line)
         let _ = write!(o, " {}{line_end}", fit(info.vban, cols - 2));
         match self.page {
-            Page::Mixer => self.render_mixer(&mut o, sh, cfg, nw, row_w),
+            Page::Mixer => self.render_mixer(&mut o, sh, cfg, nw, row_w, &buses),
             Page::Eq => self.render_eq(&mut o, sh, cfg, info, cols),
         }
 
@@ -609,7 +643,8 @@ impl View {
                 );
                 let _ = write!(
                     o,
-                    "\x1b[2m 1-5 route  g gate  C comp  c arm  R rec  v VBAN  r reconnect  w save  q quit{line_end}"
+                    "\x1b[2m 1-{} route  g gate  C comp  c arm  R rec  v VBAN  r reconnect  w save  q quit{line_end}",
+                    buses.len()
                 );
             }
             Page::Eq => {
@@ -642,22 +677,26 @@ impl View {
     }
 
     /// The 13 lines of the mixer table (header, 6 strips, separator, 5 buses).
-    fn render_mixer(&self, o: &mut String, sh: &Shared, cfg: &Config, nw: usize, row_w: usize) {
+    fn render_mixer(&self, o: &mut String, sh: &Shared, cfg: &Config, nw: usize, row_w: usize, buses: &[usize]) {
         let line_end = "\x1b[0m\x1b[K\n";
+        let ids: Vec<&str> = buses.iter().map(|&b| BUS_IDS[b]).collect();
         let _ = write!(
             o,
-            "\x1b[2m  #  {:<nw$} {:>6}  {:<mw$} {:<mw$} PEAK M S O E D  V1 V2 V3 B1 B2{line_end}",
+            "\x1b[2m  #  {:<nw$} {:>6}  {:<mw$} {:<mw$} PEAK M S O E D  {}{line_end}",
             "NAME",
             "GAIN",
             "L",
             "R",
+            ids.join(" "),
             mw = METER_W
         );
 
-        let any_solo = sh.strips.iter().any(|s| s.solo.load(Relaxed));
+        let off = sh.off.load();
+        let any_solo = sh.strips.iter().enumerate().any(|(s, p)| off & (1 << s) == 0 && p.solo.load(Relaxed));
         let links = sh.rec_links.load(Relaxed);
-        for r in 0..ROWS {
-            if r == NUM_STRIPS {
+        let first_bus = NUM_STRIPS + buses.first().copied().unwrap_or(0);
+        for r in shown(sh) {
+            if r == first_bus {
                 let _ = write!(o, "\x1b[2m  ── buses {}{line_end}", "─".repeat(row_w - 11));
             }
             let selected = r == self.sel;
@@ -733,8 +772,8 @@ impl View {
                 o.push(' ');
             }
             o.push_str("  ");
-            for (b, idb) in BUS_IDS.iter().enumerate() {
-                let sep = if b > 0 { " " } else { "" };
+            for (i, (&b, idb)) in buses.iter().zip(&ids).enumerate() {
+                let sep = if i > 0 { " " } else { "" };
                 if r == NUM_STRIPS + b {
                     let _ = write!(o, "{sep}\x1b[2m──\x1b[0m"); // a bus never feeds itself
                 } else if routes & (1 << b) != 0 {
@@ -823,6 +862,7 @@ fn meter(o: &mut String, db: f32, grey: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::{B1, B2};
 
     fn strip_ansi(s: &str) -> String {
         let mut o = String::new();
@@ -864,34 +904,34 @@ mod tests {
         }
         assert_eq!(sh.strips[0].gain_db.load(), MAX_GAIN_DB);
         v.handle(&sh, Key::Char(b'4'));
-        assert_eq!(sh.strips[0].routes.load(Relaxed), 0b01000);
+        assert_eq!(sh.strips[0].routes.load(Relaxed), 1 << B1, "key 4: the 4th bus in use");
         v.handle(&sh, Key::Char(b'm'));
         assert!(sh.strips[0].mute.load(Relaxed));
         for _ in 0..50 {
             v.handle(&sh, Key::Down);
         }
-        assert_eq!(v.sel, ROWS - 1);
+        assert_eq!(v.sel, NUM_STRIPS + B2, "the last row in use");
         v.handle(&sh, Key::Char(b's')); // no solo on buses
         // a bus feeds other buses with 1-5, never itself, never in a loop
         assert!(matches!(v.handle(&sh, Key::Char(b'1')), Action::None));
-        assert_eq!(sh.buses[NUM_BUSES - 1].routes.load(Relaxed), 0b00001, "B2 -> V1");
+        assert_eq!(sh.buses[B2].routes.load(Relaxed), 0b00001, "B2 -> V1");
         assert!(matches!(v.handle(&sh, Key::Char(b'5')), Action::Note(n) if n.contains("itself")));
         v.sel = NUM_STRIPS; // V1
         assert!(matches!(v.handle(&sh, Key::Char(b'5')), Action::Note(n) if n.contains("loop")));
         assert_eq!(sh.buses[0].routes.load(Relaxed), 0, "V1 -> B2 would loop");
-        v.sel = ROWS - 1;
+        v.sel = NUM_STRIPS + B2;
         v.handle(&sh, Key::Char(b'1'));
-        assert_eq!(sh.buses[NUM_BUSES - 1].routes.load(Relaxed), 0, "1 again stops it");
+        assert_eq!(sh.buses[B2].routes.load(Relaxed), 0, "1 again stops it");
         v.handle(&sh, Key::Char(b'm'));
-        assert!(sh.buses[NUM_BUSES - 1].mute.load(Relaxed));
-        // recorder: c links the selected row (B2 = source 10), R asks to record
+        assert!(sh.buses[B2].mute.load(Relaxed));
+        // recorder: c links the selected row (B2 = source 14), R asks to record
         v.handle(&sh, Key::Char(b'c'));
-        assert_eq!(sh.rec_links.load(Relaxed), 1 << 10);
+        assert_eq!(sh.rec_links.load(Relaxed), 1 << (NUM_STRIPS + B2));
         v.sel = 0;
         v.handle(&sh, Key::Char(b'c'));
         v.handle(&sh, Key::Char(b'c'));
         v.handle(&sh, Key::Char(b'c'));
-        assert_eq!(sh.rec_links.load(Relaxed), (1 << 10) | 1);
+        assert_eq!(sh.rec_links.load(Relaxed), (1 << (NUM_STRIPS + B2)) | 1);
         assert!(matches!(v.handle(&sh, Key::Char(b'R')), Action::Record));
         assert!(matches!(v.handle(&sh, Key::Char(b'r')), Action::Reconnect));
         assert!(matches!(v.handle(&sh, Key::Char(b'q')), Action::Quit));
@@ -951,7 +991,7 @@ mod tests {
         sh.strips[1].input_peak[0].push_for_test(0.5);
         sh.strips[1].peak[0].push_for_test(0.0);
         sh.strips[2].peak[0].push_for_test(0.5);
-        sh.buses[3].routes.store(0b00001, Relaxed); // B1 -> V1
+        sh.buses[B1].routes.store(0b00001, Relaxed); // B1 -> V1
         v.update_meters(&sh);
         assert!(v.in_meters()[1][0] > -7.0 && v.meters()[1][0] <= FLOOR_DB);
         let info = Info {
@@ -1036,7 +1076,7 @@ mod tests {
         assert_eq!(at(hdr, "GAIN"), at(row, "+0.0"), "GAIN ends where the value ends");
         assert_eq!(at(hdr, "PEAK"), at(row, "-∞") - 2);
         // silent and loud rows have the same layout (PEAK used to be 7 or 8 wide)
-        let mut v2 = View { sel: ROWS - 1, ..View::default() };
+        let mut v2 = View { sel: NUM_STRIPS + B2, ..View::default() };
         v2.meters[1] = [-20.0, -24.0];
         let lines = fits(&v2.render(&sh, &cfg, &info, &[]), 80);
         let s1 = lines.iter().find(|l| l.starts_with("  1")).unwrap();
@@ -1160,8 +1200,8 @@ mod tests {
         v.handle(&sh, Key::Char(b'['));
         v.handle(&sh, Key::Char(b'['));
         v.handle(&sh, Key::Char(b'['));
-        assert_eq!(v.sel, NUM_STRIPS - 1);
-        v.sel = ROWS - 1;
+        assert_eq!(v.sel, 5, "strip 6: the last strip in use");
+        v.sel = NUM_STRIPS + B2;
         v.handle(&sh, Key::Char(b']'));
         assert_eq!(v.sel, 0, "wraps around");
         v.handle(&sh, Key::Char(b'e'));
