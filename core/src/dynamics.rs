@@ -374,6 +374,9 @@ impl DynParams {
 const FADE_S: f32 = 0.010;
 /// Release of the gate's level detector (between two peaks of a low note).
 const GATE_DETECT_S: f32 = 0.020;
+/// Release of the compressor's level detector. Without it the gain follows the
+/// rectified waveform of a low note (60 Hz measured -22 to -44 dB THD).
+const COMP_DETECT_S: f32 = 0.020;
 /// Level the detectors treat as silence.
 const FLOOR: f32 = 1e-9;
 
@@ -434,6 +437,8 @@ pub struct DynRt {
     gate_open: bool,
     /// Samples of hold left.
     hold_left: u32,
+    /// Compressor level detector, linear (instant attack, `COMP_DETECT_S` release).
+    comp_env: f32,
     /// Compressor gain change, dB (≤ 0).
     comp_db: f32,
     /// Make-up gain now, dB (glides to the setting, or to 0 when off).
@@ -449,6 +454,7 @@ impl DynRt {
             gate_env: 0.0,
             gate_open: false,
             hold_left: 0,
+            comp_env: 0.0,
             comp_db: 0.0,
             makeup: 0.0,
         };
@@ -485,6 +491,7 @@ impl DynRt {
         self.gate_env = 0.0;
         self.gate_open = false;
         self.hold_left = 0;
+        self.comp_env = 0.0;
         self.comp_db = 0.0;
         self.makeup = if comp_on { COMP[C_MAKEUP].clamp(p.comp[C_MAKEUP].load()) } else { 0.0 };
         p.gate_gr.store(if gate_on { to_db(self.gate_g) } else { 0.0 });
@@ -521,6 +528,7 @@ impl DynRt {
         let (t, ratio, knee) = (cs[C_THRESHOLD], cs[C_RATIO], cs[C_KNEE]);
         let c_att = coef(cs[C_ATTACK] / 1000.0, sr);
         let c_rel = coef(cs[C_RELEASE] / 1000.0, sr);
+        let c_detect = coef(COMP_DETECT_S, sr);
         let makeup_target = if comp_on { cs[C_MAKEUP] } else { 0.0 };
         let trim = finite_or(trim, 1.0).abs();
         let knee_floor = knee_floor(t, knee);
@@ -572,7 +580,13 @@ impl DynRt {
             gate_min = gate_min.min(self.gate_g);
 
             // ---- compressor: gain change in dB, smoothed
-            let want = if comp_on && x > knee_floor { comp_curve(to_db(x), t, ratio, knee) } else { 0.0 };
+            let want = if comp_on {
+                self.comp_env = x.max(self.comp_env * c_detect);
+                if self.comp_env > knee_floor { comp_curve(to_db(self.comp_env), t, ratio, knee) } else { 0.0 }
+            } else {
+                self.comp_env = 0.0;
+                0.0
+            };
             if self.comp_db != want {
                 let a = if !comp_on {
                     fade
@@ -614,6 +628,10 @@ impl DynRt {
         // like eq.rs clean() does.
         if self.gate_env < 1e-20 {
             self.gate_env = 0.0;
+        }
+        self.comp_env = finite_or(self.comp_env, 0.0).min(f32::MAX);
+        if self.comp_env < 1e-20 {
+            self.comp_env = 0.0;
         }
         self.comp_db = finite_or(self.comp_db, 0.0).min(0.0);
         self.makeup = finite_or(self.makeup, 0.0);
@@ -832,6 +850,53 @@ mod tests {
         let out = run(&mut d, &p, db_to_gain(-30.0), SR as usize / 10);
         assert!(approx(to_db(*out.last().unwrap()), -24.0, 0.01));
         assert!(to_db(out[0]) < -29.0, "no step: {}", to_db(out[0]));
+    }
+
+    /// THD+N (dB) of a low sine through the compressor: fit and subtract the tone.
+    fn comp_thd_db(freq: f32, attack: f32, release: f32) -> f32 {
+        let p = DynParams::default();
+        p.comp_on.store(true, Relaxed);
+        p.comp[C_THRESHOLD].store(-24.0);
+        p.comp[C_RATIO].store(4.0);
+        p.comp[C_KNEE].store(0.0);
+        p.comp[C_ATTACK].store(attack);
+        p.comp[C_RELEASE].store(release);
+        let mut d = DynRt::new(SR);
+        let w = 2.0 * std::f64::consts::PI * freq as f64 / SR as f64;
+        let n = SR as usize; // 1 s, whole cycles for 60 and 100 Hz
+        let tone: Vec<f32> = (0..2 * n).map(|i| (0.5 * (w * i as f64).sin()) as f32).collect();
+        let mut l = tone.clone();
+        let mut r = tone;
+        for c in 0..2 * n / 128 {
+            let s = c * 128;
+            d.process(&p, &mut l[s..s + 128], &mut r[s..s + 128], 1.0);
+        }
+        let y = &l[n..]; // settled second
+        let (mut a, mut b) = (0.0f64, 0.0f64);
+        for (i, v) in y.iter().enumerate() {
+            let ph = w * (n + i) as f64;
+            a += *v as f64 * ph.sin();
+            b += *v as f64 * ph.cos();
+        }
+        let (a, b) = (2.0 * a / n as f64, 2.0 * b / n as f64);
+        let (mut res, mut sig) = (0.0f64, 0.0f64);
+        for (i, v) in y.iter().enumerate() {
+            let ph = w * (n + i) as f64;
+            let fit = a * ph.sin() + b * ph.cos();
+            res += (*v as f64 - fit).powi(2);
+            sig += fit * fit;
+        }
+        (10.0 * (res / sig).log10()) as f32
+    }
+
+    #[test]
+    fn a_low_note_is_not_distorted_by_the_compressor() {
+        // before the detector release: -44 dB at 10/150 ms and -22 dB at 0.1/10 ms (60 Hz)
+        for (f, att, rel, limit) in [(60.0, 10.0, 150.0, -50.0), (60.0, 1.0, 50.0, -44.0), (100.0, 0.1, 10.0, -32.0)] {
+            let thd = comp_thd_db(f, att, rel);
+            eprintln!("{f} Hz {att}/{rel} ms: {thd:.1} dB");
+            assert!(thd < limit, "{f} Hz {att}/{rel} ms: {thd:.1} dB");
+        }
     }
 
     #[test]
