@@ -449,6 +449,7 @@ impl Mixer {
             ("reconnect", "Reconnect devices"),
             ("openfolder", "Open the recordings folder"),
             ("deck", "Open the touch deck"),
+            ("soundboard", "Soundboard…"),
             ("source", "Source and credits…"),
         ] {
             if item(ui, None, label, "", "", /* warn = */ false, /* enabled = */ true).clicked() {

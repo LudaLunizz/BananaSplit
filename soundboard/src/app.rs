@@ -4,10 +4,11 @@
 use crate::board::{self, Board, MAX_DB, MAX_OUTPUTS, MIN_DB, Output, Pad, Retrigger};
 use crate::bsapi;
 use crate::decode::{self, Clip, Via};
+use crate::look;
 use crate::mix::Player;
 use crate::send::Sender;
-use crate::trigger::{self, Hotkeys, Midi, Shared, lock};
-use eframe::egui::{self, Color32, CornerRadius, Sense, Stroke, StrokeKind, Vec2};
+use crate::trigger::{self, Edit, Hotkeys, Midi, Shared, lock};
+use eframe::egui::{self, CornerRadius, Sense, Stroke, StrokeKind, Vec2};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -21,18 +22,6 @@ pub const MAX_FOLDER_FILES: usize = 500;
 pub const MEMORY_BUDGET: usize = 2 << 30;
 /// Files decoded at the same time.
 pub const DECODERS: usize = 4;
-
-mod col {
-    use eframe::egui::Color32;
-    pub const BG: Color32 = Color32::from_rgb(0x16, 0x17, 0x1b);
-    pub const PAD: Color32 = Color32::from_rgb(0x2a, 0x2c, 0x33);
-    pub const PAD_HOVER: Color32 = Color32::from_rgb(0x34, 0x37, 0x40);
-    pub const PLAY: Color32 = Color32::from_rgb(0xf2, 0xc9, 0x4c);
-    pub const PLAY_BG: Color32 = Color32::from_rgb(0x4a, 0x41, 0x1e);
-    pub const SEL: Color32 = Color32::from_rgb(0x8a, 0xc4, 0xff);
-    pub const ERR: Color32 = Color32::from_rgb(0xe0, 0x6c, 0x6c);
-    pub const DIM: Color32 = Color32::from_rgb(0x8c, 0x8f, 0x99);
-}
 
 /// How a pad's file is doing.
 #[derive(Clone, PartialEq)]
@@ -182,6 +171,9 @@ impl App {
         };
         let mut hotkeys = if live { Hotkeys::new(&shared) } else { Hotkeys::off("off in this test") };
         let hotkey_errors = hotkeys.apply(&board);
+        if live {
+            look::follow_mixer(ctx.clone());
+        }
         if live && let Err(e) = trigger::serve(shared.clone()) {
             eprintln!("bananasplit-soundboard: --play from the command line will not work: {e}");
         }
@@ -262,6 +254,37 @@ impl App {
                 self.load(i);
             }
             self.say(format!("Added {added} sound{}.", if added == 1 { "" } else { "s" }));
+        }
+    }
+
+    /// Pad `i` plays `path` from now on; a name that was the old file's name follows the new file.
+    fn set_file(&mut self, i: usize, path: PathBuf) {
+        let stem = |p: &std::path::Path| p.file_stem().map(|s| s.to_string_lossy().into_owned());
+        let pad = &mut self.board.pads[i];
+        if stem(&pad.path).as_deref() == Some(pad.name.as_str())
+            && let Some(new) = stem(&path)
+        {
+            pad.name = new;
+        }
+        pad.path = path;
+        self.changed();
+        self.load(i);
+    }
+
+    /// What the command line asked: pick or load a file for a pad, set an icon.
+    fn run_edit(&mut self, edit: Edit) {
+        let n = self.board.pads.len();
+        match edit {
+            Edit::Pick(i) if i < n => self.pick(Pick::Replace(self.ids[i])),
+            Edit::Pick(_) => self.pick(Pick::AddFiles),
+            Edit::File(i, path) if i < n => self.set_file(i, path),
+            Edit::File(_, path) => self.add_files(vec![path]),
+            Edit::Icon(i, text) => {
+                if let Some(p) = self.board.pads.get_mut(i) {
+                    p.icon = board::clean_icon(&text);
+                    self.changed();
+                }
+            }
         }
     }
 
@@ -390,9 +413,7 @@ impl App {
                         }
                         Pick::Replace(id) => {
                             if let (Some(i), Some(p)) = (self.index_of(id), paths.into_iter().next()) {
-                                self.board.pads[i].path = p;
-                                self.changed();
-                                self.load(i);
+                                self.set_file(i, p);
                             }
                         }
                     }
@@ -411,6 +432,10 @@ impl App {
                 },
             }
         }
+        let edits = std::mem::take(&mut *lock(&self.shared.edits));
+        for e in edits {
+            self.run_edit(e);
+        }
         if self.shared.board_changed.swap(false, Ordering::SeqCst) {
             // MIDI learn changed a pad on another thread.
             let midi: Vec<_> = lock(&self.shared.board).pads.iter().map(|p| p.midi).collect();
@@ -426,6 +451,7 @@ impl App {
     // -----------------------------------------------------------------------
 
     fn top_bar(&mut self, ui: &mut egui::Ui) {
+        let c = look::current(ui.ctx());
         ui.horizontal_wrapped(|ui| {
             if ui.button("Add sounds…").on_hover_text("Pick one or more sound files").clicked() {
                 self.pick(Pick::AddFiles);
@@ -434,7 +460,7 @@ impl App {
                 self.pick(Pick::AddFolder);
             }
             let stop =
-                egui::Button::new(egui::RichText::new("Stop all").strong()).fill(Color32::from_rgb(0x5a, 0x2a, 0x2a));
+                egui::Button::new(egui::RichText::new("Stop all").strong()).fill(c.raised.lerp_to_gamma(c.red, 0.3));
             if ui.add(stop).on_hover_text("Esc").clicked() {
                 self.shared.stop_all();
             }
@@ -471,6 +497,7 @@ impl App {
     }
 
     fn status_bar(&mut self, ui: &mut egui::Ui) {
+        let c = look::current(ui.ctx());
         ui.horizontal_wrapped(|ui| {
             let sent = self
                 .sender
@@ -478,25 +505,25 @@ impl App {
                 .map(|s| (s.stats.sent.load(Ordering::Relaxed), s.stats.errors.load(Ordering::Relaxed)));
             match (&self.send_error, sent) {
                 (Some(e), _) => {
-                    ui.colored_label(col::ERR, format!("Not sending: {e}"));
+                    ui.colored_label(c.red, format!("Not sending: {e}"));
                 }
                 (None, Some((_, errors))) if errors > 0 => {
-                    ui.colored_label(col::ERR, format!("VBAN: {errors} packets could not be sent"));
+                    ui.colored_label(c.red, format!("VBAN: {errors} packets could not be sent"));
                 }
                 (None, None) => {
-                    ui.colored_label(col::DIM, "Not sending");
+                    ui.colored_label(c.muted, "Not sending");
                 }
                 _ => {
                     let o = &self.board.outputs;
                     let names: Vec<String> = o.iter().map(|o| format!("{} → {}:{}", o.name, o.host, o.port)).collect();
-                    ui.colored_label(col::DIM, format!("Sending {}", names.join(", ")));
+                    ui.colored_label(c.muted, format!("Sending {}", names.join(", ")));
                 }
             }
             ui.separator();
             match (&self.midi, &self.midi_error) {
-                (Some(m), _) if !m.is_empty() => ui.colored_label(col::DIM, format!("MIDI: {}", m.ports.join(", "))),
-                (_, Some(e)) => ui.colored_label(col::ERR, format!("MIDI: {e}")),
-                _ => ui.colored_label(col::DIM, "MIDI: no controller"),
+                (Some(m), _) if !m.is_empty() => ui.colored_label(c.muted, format!("MIDI: {}", m.ports.join(", "))),
+                (_, Some(e)) => ui.colored_label(c.red, format!("MIDI: {e}")),
+                _ => ui.colored_label(c.muted, "MIDI: no controller"),
             };
             if ui.small_button("Rescan").on_hover_text("Look for MIDI controllers again").clicked() {
                 self.midi = None;
@@ -510,7 +537,7 @@ impl App {
             }
             ui.separator();
             if !self.ffmpeg {
-                ui.colored_label(col::DIM, "FFmpeg not found: Opus, WMA and video files will not load");
+                ui.colored_label(c.muted, "FFmpeg not found: Opus, WMA and video files will not load");
             }
             if let Some((text, at)) = &self.note
                 && at.elapsed() < Duration::from_secs(8)
@@ -523,6 +550,7 @@ impl App {
     }
 
     fn outputs_panel(&mut self, ui: &mut egui::Ui) {
+        let c = look::current(ui.ctx());
         ui.heading("Outputs");
         ui.label(
             egui::RichText::new(
@@ -530,7 +558,7 @@ impl App {
                  it: for example one output on a strip routed to B1 + A1 (chat and you), another on a strip routed to A1 \
                  only (just you). Pick strips without a gate or noise suppressor, or those may cut the sounds.",
             )
-            .color(col::DIM),
+            .color(c.muted),
         );
         ui.add_space(6.0);
         let mut changed = false;
@@ -598,6 +626,7 @@ impl App {
     }
 
     fn grid(&mut self, ui: &mut egui::Ui) {
+        let c = look::current(ui.ctx());
         if self.board.pads.is_empty() {
             ui.centered_and_justified(|ui| {
                 ui.label(
@@ -607,7 +636,7 @@ impl App {
                          Opus, WMA, AC-3 and the sound of video files play through FFmpeg when it is installed.",
                     )
                     .size(15.0)
-                    .color(col::DIM),
+                    .color(c.muted),
                 );
             });
             return;
@@ -644,32 +673,30 @@ impl App {
     }
 
     fn pad(&self, ui: &mut egui::Ui, i: usize, size: Vec2) -> Option<PadAction> {
+        let c = look::current(ui.ctx());
         let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
         let p = &self.board.pads[i];
         let progress = lock(&self.shared.player).progress(i);
         let painter = ui.painter_at(rect);
-        let bg = if progress.is_some() {
-            col::PLAY_BG
-        } else if resp.hovered() {
-            col::PAD_HOVER
-        } else {
-            col::PAD
-        };
-        let r = CornerRadius::same(8);
+        let bg = if progress.is_some() { look::pressed(&c) } else { c.raised };
+        let r = CornerRadius::same(c.radius);
         painter.rect_filled(rect, r, bg);
         if let Some(f) = progress {
             let mut bar = rect.shrink(2.0);
             bar.min.y = bar.max.y - 4.0;
             bar.max.x = bar.min.x + bar.width() * f.clamp(0.0, 1.0);
-            painter.rect_filled(bar, 2, col::PLAY);
+            painter.rect_filled(bar, 2, c.accent);
             ui.ctx().request_repaint_after(Duration::from_millis(30));
         }
+        // the edge (drawn inside) changes, never the pad's size: the pads stay in place
         let edge = if self.selected == Some(i) {
-            Stroke::new(2.0, col::SEL)
+            Stroke::new(2.0, c.focus)
         } else if progress.is_some() {
-            Stroke::new(2.0, col::PLAY)
+            Stroke::new(2.0, c.accent)
+        } else if resp.hovered() {
+            Stroke::new(1.0, c.accent)
         } else {
-            Stroke::new(1.0, Color32::from_gray(60))
+            Stroke::new(1.0, c.edge)
         };
         painter.rect_stroke(rect, r, edge, StrokeKind::Inside);
         // Number, name, and a line under it.
@@ -678,15 +705,26 @@ impl App {
             egui::Align2::LEFT_TOP,
             (i + 1).to_string(),
             egui::FontId::proportional(11.0),
-            col::DIM,
+            c.muted,
         );
-        let name_col = if progress.is_some() { col::PLAY } else { Color32::from_gray(230) };
+        let name_col = if progress.is_some() { c.accent } else { c.text };
         let galley = painter.layout(p.name.clone(), egui::FontId::proportional(15.0), name_col, rect.width() - 16.0);
-        let pos = rect.center() - galley.size() / 2.0;
+        let mut pos = rect.center() - galley.size() / 2.0;
+        if !p.icon.is_empty() {
+            // the icon above the name
+            painter.text(
+                rect.center() - Vec2::new(0.0, 14.0),
+                egui::Align2::CENTER_CENTER,
+                &p.icon,
+                egui::FontId::proportional(26.0),
+                name_col,
+            );
+            pos.y += 16.0;
+        }
         painter.galley(pos, galley, name_col);
         let (sub, sub_col) = match &self.status[i] {
-            Status::Loading => ("loading…".to_string(), col::DIM),
-            Status::Failed(_) => ("can't play".to_string(), col::ERR),
+            Status::Loading => ("loading…".to_string(), c.muted),
+            Status::Failed(_) => ("can't play".to_string(), c.red),
             Status::Ready { secs, .. } => {
                 let mut s = format!("{secs:.1} s");
                 if let Some(m) = p.midi {
@@ -695,7 +733,7 @@ impl App {
                 if let Some(h) = &p.hotkey {
                     s.push_str(&format!(" · {h}"));
                 }
-                (s, col::DIM)
+                (s, c.muted)
             }
         };
         painter.text(
@@ -735,6 +773,7 @@ impl App {
     }
 
     fn editor(&mut self, ui: &mut egui::Ui, i: usize) {
+        let c = look::current(ui.ctx());
         let mut changed = false;
         let mut keys_changed = false;
         ui.horizontal(|ui| {
@@ -755,8 +794,19 @@ impl App {
         ui.label("Name");
         changed |= ui.add(egui::TextEdit::singleline(&mut p.name).desired_width(f32::INFINITY)).changed();
         ui.add_space(4.0);
+        ui.label("Icon");
+        let icon = ui.add(
+            egui::TextEdit::singleline(&mut p.icon)
+                .hint_text("an emoji or a few characters")
+                .desired_width(f32::INFINITY),
+        );
+        if icon.changed() {
+            p.icon = board::clean_icon(&p.icon);
+            changed = true;
+        }
+        ui.add_space(4.0);
         ui.label("File");
-        ui.label(egui::RichText::new(p.path.display().to_string()).small().color(col::DIM));
+        ui.label(egui::RichText::new(p.path.display().to_string()).small().color(c.muted));
         let mut replace = false;
         let mut reload = false;
         ui.horizontal(|ui| {
@@ -772,10 +822,10 @@ impl App {
                     Via::Symphonia => "built-in decoder",
                     Via::Ffmpeg => "FFmpeg",
                 };
-                ui.label(egui::RichText::new(format!("{secs:.2} s, read by the {v}")).color(col::DIM));
+                ui.label(egui::RichText::new(format!("{secs:.2} s, read by the {v}")).color(c.muted));
             }
             Status::Failed(e) => {
-                ui.colored_label(col::ERR, e.as_str());
+                ui.colored_label(c.red, e.as_str());
             }
         }
         ui.separator();
@@ -811,7 +861,7 @@ impl App {
         ui.horizontal(|ui| {
             ui.label(p.midi.map(|m| m.label()).unwrap_or_else(|| "none".into()));
             if learning {
-                ui.colored_label(col::PLAY, "press a pad or key on the controller…");
+                ui.colored_label(c.accent, "press a pad or key on the controller…");
                 if ui.button("Cancel").clicked() {
                     *lock(&self.shared.learn) = None;
                 }
@@ -827,7 +877,7 @@ impl App {
         ui.add_space(4.0);
         ui.label("Global shortcut");
         if let Some(why) = &self.hotkeys.unavailable {
-            ui.label(egui::RichText::new(why.as_str()).small().color(col::DIM));
+            ui.label(egui::RichText::new(why.as_str()).small().color(c.muted));
             ui.label(egui::RichText::new(format!("bananasplit-soundboard --play {}", i + 1)).monospace().small());
         } else {
             ui.horizontal(|ui| {
@@ -859,10 +909,10 @@ impl App {
             ui.label(
                 egui::RichText::new("Modifiers ctrl, alt, shift, super; keys like A, F1, Digit1, Numpad1.")
                     .small()
-                    .color(col::DIM),
+                    .color(c.muted),
             );
             for e in &self.hotkey_errors {
-                ui.colored_label(col::ERR, e.as_str());
+                ui.colored_label(c.red, e.as_str());
             }
         }
         ui.separator();
@@ -1115,15 +1165,10 @@ impl App {
     }
 }
 
-/// Dark theme with the pads' colours.
+/// The fonts, and the mixer's default look until the running mixer says which one it shows.
 pub fn setup(ctx: &egui::Context) {
     crate::fonts::install(ctx);
-    ctx.set_theme(egui::Theme::Dark);
-    ctx.style_mut_of(egui::Theme::Dark, |s| {
-        s.visuals.panel_fill = col::BG;
-        s.visuals.selection.bg_fill = col::PLAY.gamma_multiply(0.7);
-        s.visuals.selection.stroke.color = col::BG;
-    });
+    look::apply(ctx, "classic", "dark");
 }
 
 #[cfg(test)]

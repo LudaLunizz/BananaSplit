@@ -116,6 +116,18 @@ impl Mixer {
         Ok((v["vban"].clone(), names))
     }
 
+    /// The mixer's look and theme (`app.look`, `app.theme` in `/api/state`), e.g. `("classic", "dark")`.
+    ///
+    /// # Errors
+    /// The mixer cannot be reached or answers something else.
+    pub fn look(&self) -> Result<(String, String), String> {
+        let text = self.request("GET", "/api/state", "")?;
+        // lint-allow(flattened-error): the String is the API's error type
+        let v: Value = serde_json::from_str(&text).map_err(|e| format!("BananaSplit's state: {e}"))?;
+        let app = |k: &str| v["app"][k].as_str().unwrap_or("").to_string();
+        Ok((app("look"), app("theme")))
+    }
+
     /// Turn VBAN on and set one incoming stream per output (name, sender
     /// 127.0.0.1, strip, on). Returns a line per output saying what was done.
     ///
@@ -267,6 +279,13 @@ mod tests {
             posts
         });
         (Mixer { port, token: "tok".into() }, h)
+    }
+
+    #[test]
+    fn the_look_is_read_from_the_state() {
+        let (m, h) = fake(json!({"app": {"look": "console", "theme": "light"}}), 1);
+        assert_eq!(m.look().unwrap(), ("console".to_string(), "light".to_string()));
+        h.join().unwrap();
     }
 
     #[test]

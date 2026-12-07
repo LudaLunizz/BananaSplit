@@ -12,6 +12,12 @@ Usage:
   bananasplit-soundboard --play N     press pad N (1 = first) or the pad named N
                                       in the running soundboard
   bananasplit-soundboard --stop       stop every pad
+  bananasplit-soundboard --load N     open the file picker for pad N in the running
+                                      soundboard (past the last pad: a new pad)
+  bananasplit-soundboard --set N FILE load FILE into pad N
+  bananasplit-soundboard --icon N [TEXT]
+                                      set the icon of pad N (an emoji or a few
+                                      characters; no text clears it)
   bananasplit-soundboard --version
 
 --play works from a desktop shortcut, a Stream Deck button or a script.
@@ -29,6 +35,17 @@ fn main() {
             Some(trigger::Remote::Play(what.trim().to_string()))
         }
         Some("--stop") => Some(trigger::Remote::Stop),
+        Some("--load") => Some(trigger::Remote::Load(pad_arg(&args))),
+        Some("--set") => {
+            let file = args
+                .get(2)
+                .filter(|f| !f.is_empty())
+                .unwrap_or_else(|| exit_with("--set needs a pad number and a file", 2));
+            // the running soundboard has another working folder
+            let file = std::path::absolute(file).unwrap_or_else(|e| exit_with(&format!("{file}: {e}"), 2));
+            Some(trigger::Remote::Set(pad_arg(&args), file.to_string_lossy().into_owned()))
+        }
+        Some("--icon") => Some(trigger::Remote::Icon(pad_arg(&args), args[2..].join(" "))),
         Some("--help" | "-h") => {
             println!("{HELP}");
             return;
@@ -81,6 +98,15 @@ fn main() {
     if let Err(e) = r {
         exit_with(&format!("could not open the window: {e}"), 1);
     }
+}
+
+/// The pad number after the option (1 or more).
+fn pad_arg(args: &[String]) -> usize {
+    let opt = &args[0];
+    args.get(1)
+        .and_then(|n| n.parse::<usize>().ok())
+        .filter(|&n| n >= 1)
+        .unwrap_or_else(|| exit_with(&format!("{opt} needs a pad number (1 = first)"), 2))
 }
 
 fn exit_with(msg: &str, code: i32) -> ! {
