@@ -788,18 +788,43 @@ struct WavWriter {
     sample_rate: u32,
     data_bytes: u64,
     buf: Vec<u8>,
+    /// xorshift32 state for the 16-bit dither.
+    dither: u32,
+}
+
+/// One step of xorshift32, as a uniform value in [0, 1).
+#[inline]
+fn uniform(state: &mut u32) -> f32 {
+    let mut x = *state;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    *state = x;
+    (x >> 8) as f32 * (1.0 / 16_777_216.0)
+}
+
+/// `x` plus TPDF dither of +-1 LSB of 16 bits, for the step down to Wav16: the
+/// quantising error stops depending on the signal (no distortion on quiet
+/// tails, just a flat -98 dBFS hiss). Exact digital silence stays silent.
+#[inline]
+fn dither16(x: f32, state: &mut u32) -> f32 {
+    if x == 0.0 {
+        return 0.0;
+    }
+    x + (uniform(state) - uniform(state)) * (1.0 / 32_767.0)
 }
 
 impl WavWriter {
     fn new(file: File, format: Format, sample_rate: u32) -> io::Result<WavWriter> {
         let mut out = BufWriter::with_capacity(1 << 18, file);
         out.write_all(&wav_header(format, sample_rate, 0))?;
-        Ok(WavWriter { out, format, sample_rate, data_bytes: 0, buf: Vec::with_capacity(CHUNK_FRAMES * 8) })
+        Ok(WavWriter { out, format, sample_rate, data_bytes: 0, buf: Vec::with_capacity(CHUNK_FRAMES * 8), dither: 0x9E37_79B9 })
     }
 
     fn write(&mut self, lr: &[f32]) -> io::Result<()> {
         self.buf.clear();
         for &x in lr {
+            let x = if self.format == Format::Wav16 { dither16(x, &mut self.dither) } else { x };
             encode(self.format, x, &mut self.buf);
         }
         self.out.write_all(&self.buf)?;
@@ -2272,6 +2297,25 @@ mod tests {
 
     fn spec(format: Format, rate: u32, max_data_bytes: u64, split_secs: u64) -> Spec {
         Spec { format, kbps: 320, rate, max_data_bytes, split_secs }
+    }
+
+    #[test]
+    fn dither_keeps_silence_silent_and_a_tiny_level_alive() {
+        let mut st = 0x9E37_79B9u32;
+        assert!((0..1000).all(|_| dither16(0.0, &mut st) == 0.0), "digital silence stays exact");
+        // a constant 0.3 LSB: plain rounding gives 0 forever, dithered it averages back to 0.3
+        let x = 0.3 / 32_767.0;
+        let n = 400_000;
+        let mut sum = 0.0f64;
+        for _ in 0..n {
+            let mut v = Vec::new();
+            encode(Format::Wav16, dither16(x, &mut st), &mut v);
+            let q = i16::from_le_bytes([v[0], v[1]]);
+            assert!(q.abs() <= 2, "{q}");
+            sum += q as f64;
+        }
+        let mean = sum / n as f64;
+        assert!((mean - 0.3).abs() < 0.01, "mean {mean}");
     }
 
     #[test]
