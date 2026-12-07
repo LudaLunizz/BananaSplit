@@ -179,6 +179,9 @@ fn probe(bundle: &Path, class: &str, rate: &str) -> Result<(), String> {
 /// `ok`, else what went wrong (its own error, a crash, or the time running out).
 pub fn run_helper(args: &[&std::ffi::OsStr]) -> Result<String, String> {
     let exe = crate::desktop::helper_exe()?;
+    // (a helper hung in a plug-in must not hold libjack's sockets, which are
+    // not always close-on-exec, after BananaSplit is gone)
+    crate::sys::cloexec_all();
     let mut child = Command::new(exe)
         .args(args)
         .stdin(Stdio::null())
@@ -186,27 +189,8 @@ pub fn run_helper(args: &[&std::ffi::OsStr]) -> Result<String, String> {
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| format!("cannot start the plug-in check: {e}"))?; // lint-allow(flattened-error): the error type here is a String shown to the user
-    let mut out = child.stdout.take().ok_or("no output")?;
-    let reader = std::thread::spawn(move || {
-        let mut s = Vec::new();
-        // a plug-in may print a lot; keep the first 4 MB
-        let _ = (&mut out).take(4 << 20).read_to_end(&mut s);
-        let _ = std::io::copy(&mut out, &mut std::io::sink()); // lint-allow(drop-call-result): draining the rest of the output, which ends anyway
-        String::from_utf8_lossy(&s).into_owned()
-    });
-    let t0 = Instant::now();
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(s)) => break Some(s),
-            Ok(None) if t0.elapsed() < HELPER_TIME => std::thread::sleep(Duration::from_millis(20)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                break None;
-            }
-        }
-    };
-    let text = reader.join().unwrap_or_default();
+    let out = child.stdout.take().ok_or("no output")?;
+    let (status, text) = wait_reading(child, out, HELPER_TIME);
     let said = |what: &str| text.lines().any(|l| l.strip_prefix(MARK) == Some(what));
     let error = text.lines().find_map(|l| l.strip_prefix(MARK)?.strip_prefix("error\t")).map(str::to_string);
     match status {
@@ -218,6 +202,54 @@ pub fn run_helper(args: &[&std::ffi::OsStr]) -> Result<String, String> {
             None => format!("the plug-in check failed (exit {})", s.code().unwrap_or(-1)),
         }),
     }
+}
+
+/// Wait up to `limit` for `child` (killed then), reading `out`: its exit
+/// status (None: killed) and the first 4 MB it wrote.
+fn wait_reading(
+    mut child: std::process::Child,
+    mut out: std::process::ChildStdout,
+    limit: Duration,
+) -> (Option<std::process::ExitStatus>, String) {
+    let text = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (done, ended) = std::sync::mpsc::channel::<()>();
+    let t = text.clone();
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 8192];
+        loop {
+            match out.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    let mut v = t.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                    let room = (4 << 20) - v.len();
+                    v.extend_from_slice(&buf[..n.min(room)]);
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(_) => break,
+            }
+        }
+        // (nobody waits any more when the answer came late)
+        let _ = done.send(());
+    });
+    let t0 = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(s)) => break Some(s),
+            Ok(None) if t0.elapsed() < limit => std::thread::sleep(Duration::from_millis(20)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+        }
+    };
+    // a process the plug-in started can keep the pipe open after the helper
+    // ended (waiting for its end hung the plug-in host for good): what came
+    // by now is the answer
+    // lint-allow(drop-call-result): a late end of the output is not an error
+    let _ = ended.recv_timeout(Duration::from_secs(1));
+    let v = text.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    (status, String::from_utf8_lossy(&v).into_owned())
 }
 
 /// The effects in every bundle, each bundle asked in its own helper (four at
@@ -256,6 +288,25 @@ pub fn scan(bundles: &[PathBuf]) -> (Vec<Found>, Vec<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A helper that answered and ended is heard at once, even when a
+    /// process it started still holds its output open.
+    #[test]
+    fn a_process_left_behind_does_not_hold_the_answer() {
+        let mut child = Command::new("sh")
+            .args(["-c", "echo said; sleep 5 &"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let out = child.stdout.take().unwrap();
+        let t0 = Instant::now();
+        let (status, text) = wait_reading(child, out, Duration::from_secs(20));
+        assert!(status.is_some_and(|s| s.success()));
+        assert_eq!(text, "said\n");
+        assert!(t0.elapsed() < Duration::from_secs(3), "waited {:?}", t0.elapsed());
+    }
 
     #[test]
     fn class_lines_round_trip_and_ignore_other_output() {

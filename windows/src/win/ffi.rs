@@ -621,6 +621,8 @@ unsafe extern "system" {
     -> HANDLE;
     pub fn DestroyIcon(icon: HANDLE) -> BOOL;
     pub fn GetSystemMetrics(index: i32) -> i32;
+    /// Windows 10 1607 and later; 96 for a process that is not DPI-aware.
+    pub fn GetDpiForSystem() -> u32;
     pub fn SetTimer(hwnd: HWND, id: usize, ms: u32, func: *const c_void) -> usize;
     pub fn KillTimer(hwnd: HWND, id: usize) -> BOOL;
 }

@@ -276,6 +276,11 @@ impl CleanRt {
             self.hum.s = [[[0.0; 2]; 2]; MAX_NOTCHES];
         }
         self.hum.wet = if hz != 0 { 1.0 } else { 0.0 };
+        self.reset_denoise(p);
+    }
+
+    /// The suppressor part of [`reset`](Self::reset).
+    fn reset_denoise(&mut self, p: &DynParams) {
         self.dn.clear();
         if self.want_denoise(p) {
             self.dn.path = Path::Delayed;
@@ -291,20 +296,31 @@ impl CleanRt {
     }
 
     /// The strip is silent this cycle (muted, or another strip solos): take
-    /// the settings at once like [`reset`](Self::reset), but a suppressor
-    /// that is on keeps listening to the input, so it is ready the moment
-    /// the strip is heard again. (A reset every silent cycle cut the first
+    /// the settings at once like [`reset`](Self::reset), but the hum notches
+    /// and a suppressor that is on keep listening to the input, so they are
+    /// ready the moment the strip is heard again. (A reset every silent cycle cut the first
     /// 30 ms after each unmute: push-to-talk lost the start of every word.)
     pub fn listen(&mut self, p: &DynParams, l: &[f32], r: &[f32], mono: bool) {
-        if !self.want_denoise(p) {
-            self.reset(p);
-            return;
-        }
         let hz = Self::want_hum(p);
         if hz != self.hum.hz {
             self.hum.tune(hz, self.sr);
         }
         self.hum.wet = if hz != 0 { 1.0 } else { 0.0 };
+        let fin = crate::engine::sanitize;
+        if !self.want_denoise(p) {
+            self.reset_denoise(p);
+            // the notches keep listening too: started from rest, they let the
+            // hum through for a few hundred ms after each unmute
+            if self.hum.wet > 0.0 {
+                for i in 0..l.len().min(r.len()) {
+                    let (a, b) = (fin(l[i]), fin(r[i]));
+                    let m = 0.5 * (a + b);
+                    self.hum.step(if mono { [m, m] } else { [a, b] }, 1.0);
+                }
+                self.hum.scrub();
+            }
+            return;
+        }
         if self.dn.path != Path::Delayed {
             self.dn.clear();
             self.dn.path = Path::Delayed;
@@ -312,7 +328,6 @@ impl CleanRt {
             self.dn.hold = REFILL;
         }
         self.dn.amount = DENOISE[D_AMOUNT].clamp(p.denoise[D_AMOUNT].load()) / 100.0;
-        let fin = crate::engine::sanitize;
         for i in 0..l.len().min(r.len()) {
             let (mut a, mut b) = (fin(l[i]), fin(r[i]));
             if mono {
@@ -655,6 +670,24 @@ mod tests {
         p.denoise_on.store(false, Relaxed);
         c.listen(&p, &x[..256], &x[..256], true);
         assert!(!c.active());
+    }
+
+    /// Muted with the hum remover on and the suppressor off, then unmuted:
+    /// the hum stays out from the first cycle on.
+    #[test]
+    fn hum_stays_out_when_a_muted_strip_opens() {
+        let p = params();
+        p.hum.store(50, Relaxed);
+        let mut c = CleanRt::new(48_000);
+        c.reset(&p);
+        let x = sine(50.0, 0.5, 0, 48_000);
+        for chunk in x[..24_000].chunks(256) {
+            c.listen(&p, chunk, chunk, false);
+        }
+        // the first 200 ms after the unmute
+        let y = run(&mut c, &p, &x[24_000..33_600], false);
+        let r = rms(&y) / (0.5 / 2f32.sqrt());
+        assert!(r < 0.05, "hum left at {r} after the unmute");
     }
 
     /// Mono, then stereo again with the suppressor on: the right side does

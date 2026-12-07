@@ -61,7 +61,7 @@ A target is a path of [API v1](api.md), or a scene:
 | `/vban/on`, `/vban/in/K/on`, `/vban/out/K/on` (K = 1 to 8) | On or off: VBAN as a whole, one incoming or outgoing stream |
 | `scene:<name>` | Load the saved scene of that name |
 
-Strips are numbered 1 to 6; buses go by name, `V1` to `B2` (the old names `A1` to `A3` are read too). `GET /api/v1/paths` lists every path; [`api.md`](api.md) gives each one's range.
+Strips are numbered 1 to 8; buses go by name, `V1` to `V5` and `B1` to `B3` (the old names `A1` to `A3` are read too). `GET /api/v1/paths` lists every path; [`api.md`](api.md) gives each one's range.
 
 Paths whose value is text or a choice from a list (a band's type, a stream's name or address, the player's take or state), and numbers that only jump rather than glide (VBAN ports, a stream's strip and buffer, the player's position), cannot be bound to a MIDI control: binding one is refused with "cannot be driven by a MIDI control: set it through the API". A binding drives a value exactly as the window and the API do, through the same commands, with the same click-free ramps.
 

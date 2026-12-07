@@ -411,6 +411,13 @@ impl Mixer {
                     r.request_focus();
                 }
                 let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+                let bad = !text.trim().is_empty() && !scene_name_ok(text.trim());
+                if bad {
+                    ui.label(small(
+                        "Use letters, digits, spaces and - _ . , ( ) & + ' ! (not starting with a dot).",
+                        col::AMBER,
+                    ));
+                }
                 ui.add_space(6.0);
                 ui.label(small(
                     "A scene keeps every fader, gain, pan, mute, solo, mono, routing and EQ, and the armed tracks. \
@@ -420,7 +427,8 @@ impl Mixer {
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("Save").clicked() || enter {
+                        // a name the mixer refuses keeps the dialog, and what was typed, open
+                        if (ui.button("Save").clicked() || enter) && !bad {
                             save = Some(text.trim().to_string());
                         }
                         if ui.button("Cancel").clicked() {
@@ -611,6 +619,15 @@ fn sep(ui: &mut Ui) {
 /// The main menu's update line. As on the page: an update found, downloaded
 /// ("prepared") or one the server can install offers itself; a downloaded
 /// one read "Check for updates…".
+/// A name the mixer takes for a scene: `core::scenes::validate_name`'s
+/// rule (this crate does not use core), 1-40 letters, digits, spaces and
+/// `-_.,()&+'!`, not starting with a dot. (A name Windows keeps for a
+/// device, CON or NUL, is refused by the mixer only.)
+fn scene_name_ok(n: &str) -> bool {
+    let ok = |c: char| c.is_alphanumeric() || " -_.,()&+'!".contains(c);
+    !n.is_empty() && n.chars().count() <= 40 && !n.starts_with('.') && n.chars().all(ok)
+}
+
 fn update_label(u: &crate::state::Update) -> String {
     match u.phase.as_str() {
         "ready" => "Restart to finish the update…".into(),
@@ -698,6 +715,16 @@ pub(crate) fn edit_field(ui: &mut Ui, r: Rect, text: &mut String, limit: usize, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scene_names_follow_the_mixers_rule() {
+        for n in ["Live", "Q&A (late)", "Intro, loud!", "Ça va", "a-b_c.d+e'f"] {
+            assert!(scene_name_ok(n), "{n}");
+        }
+        for n in ["", ".hidden", "Live/Show", "Intro: loud", "Q?", &"x".repeat(41)] {
+            assert!(!scene_name_ok(n), "{n}");
+        }
+    }
 
     #[test]
     fn a_downloaded_update_offers_itself() {

@@ -8,7 +8,6 @@
 
 use bananasplit_core::vban::resample::Resampler;
 use std::fs::File;
-use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use symphonia::core::codecs::audio::AudioDecoderOptions;
@@ -242,7 +241,7 @@ enum FfFail {
 }
 
 fn ffmpeg_load(path: &Path) -> Result<Vec<f32>, FfFail> {
-    let mut child = Command::new(ffmpeg_program())
+    let child = Command::new(ffmpeg_program())
         .args(["-nostdin", "-hide_banner", "-loglevel", "error", "-i"])
         .arg(path)
         .args(["-vn", "-f", "f32le", "-ac", "2", "-ar", &RATE.to_string(), "-t", &MAX_SECONDS.to_string(), "pipe:1"])
@@ -254,22 +253,15 @@ fn ffmpeg_load(path: &Path) -> Result<Vec<f32>, FfFail> {
         .map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound { FfFail::NotInstalled } else { FfFail::Failed(e.to_string()) }
         })?;
-    let mut bytes = Vec::new();
-    let read = child.stdout.take().map(|mut o| o.read_to_end(&mut bytes));
-    let mut err = String::new();
-    if let Some(mut e) = child.stderr.take() {
-        let _ = e.read_to_string(&mut err);
-    }
+    // both pipes at once: ffmpeg stops when its error pipe is full and nobody reads it
     // lint-allow(flattened-error): the text becomes the clip's error String and shown to the user
-    let status = child.wait().map_err(|e| FfFail::Failed(e.to_string()))?;
-    if let Some(Err(e)) = read {
-        return Err(FfFail::Failed(e.to_string()));
-    }
-    if !status.success() {
+    let out = child.wait_with_output().map_err(|e| FfFail::Failed(e.to_string()))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
         let msg = err.lines().last().unwrap_or("it could not read the file").trim().to_string();
         return Err(FfFail::Failed(msg));
     }
-    let frames: Vec<f32> = bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+    let frames: Vec<f32> = out.stdout.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
     if frames.len() / 2 >= (MAX_SECONDS * RATE) as usize {
         return Err(FfFail::TooLong);
     }

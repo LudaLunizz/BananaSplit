@@ -644,6 +644,10 @@ pub struct Graph {
     /// Each IOProc's cycle count at the last stall check, and for how many
     /// checks in a row it stood still.
     last: Vec<(u64, u32)>,
+    /// A device's rate changed (Audio MIDI Setup, a DAW): the system's
+    /// listeners do not see it, and the audio ran at the old rate until
+    /// the next full look at the devices, up to 10 s later.
+    _rates: Vec<ffi::Listener>,
 }
 
 impl Drop for Graph {
@@ -904,7 +908,24 @@ impl Graph {
         }
         stats.lat_in.store(max_in_lat, Relaxed);
 
-        Ok(Graph { procs, first_input, master_at, timer, desc, errs, cables: cables.len(), inputs, last: Vec::new() })
+        let rate = super::catypes::kAudioDevicePropertyNominalSampleRate;
+        let _rates = all
+            .iter()
+            // lint-allow(swallowed-error): a device that cannot be watched is still seen by the slower rescan
+            .filter_map(|d| ffi::Listener::new(d.id, rate, &super::DEVICES_CHANGED).ok())
+            .collect();
+        Ok(Graph {
+            procs,
+            first_input,
+            master_at,
+            timer,
+            desc,
+            errs,
+            cables: cables.len(),
+            inputs,
+            last: Vec::new(),
+            _rates,
+        })
     }
 
     /// A device whose IOProc the HAL stopped calling (it stopped, or went

@@ -261,7 +261,7 @@ Every input strip has a ducker and a clip guard, in that order, after its fader 
 
 | Setting | Key | Range | Default | What it does |
 |---|---|---|---|---|
-| Ducked by | `duck_key` | strip 1 to 6 | 1 | the key strip (usually the microphone) |
+| Ducked by | `duck_key` | strip 1 to 8 | 1 | the key strip (usually the microphone) |
 | Threshold | `duck_threshold` | −80 to 0 dB | −40 | the key's level that starts the ducking |
 | Depth | `duck_depth` | −60 to 0 dB | −15 | how far the strip goes down |
 | Attack | `duck_attack` | 1 to 1000 ms | 30 | how fast it goes down |

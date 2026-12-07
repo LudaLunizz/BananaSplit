@@ -690,7 +690,8 @@ unsafe extern "C" fn set_flag(
 /// Never drop a Listener from inside its own callback (or from code the
 /// callback waits for): removing a listener waits for its callback to
 /// return, so it would wait for itself. The callback here only stores a
-/// flag, and the handles live as long as the app.
+/// flag; the system's handles live as long as the app, a graph's (each
+/// device's rate) as long as the graph.
 pub struct Listener {
     object: AudioObjectID,
     address: AudioObjectPropertyAddress,

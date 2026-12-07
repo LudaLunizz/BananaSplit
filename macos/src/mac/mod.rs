@@ -42,7 +42,8 @@ pub const SERVER_GONE: &str = "the macOS audio system stopped";
 const CHECK_TICK: Duration = Duration::from_secs(2);
 
 /// Set by Core Audio's listeners (devices added or removed, a default
-/// device changed, coreaudiod restarted); cleared by `take_changed`.
+/// device changed, coreaudiod restarted, a device's rate changed); cleared
+/// by `take_changed`.
 static DEVICES_CHANGED: AtomicBool = AtomicBool::new(false);
 
 /// The system object properties whose changes trigger a device rescan.

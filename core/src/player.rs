@@ -1245,6 +1245,18 @@ impl Player {
         self.tap.routes.store(mask & ((1 << NUM_BUSES) - 1) as u8, Relaxed);
     }
 
+    /// Playback to bus `b` on or off; the other buses stay as they are (also
+    /// when another thread changes one at the same time).
+    pub fn set_route(&self, b: usize, on: bool) {
+        if b < NUM_BUSES {
+            if on {
+                self.tap.routes.fetch_or(1 << b, Relaxed);
+            } else {
+                self.tap.routes.fetch_and(!(1 << b), Relaxed);
+            }
+        }
+    }
+
     /// The buses playback goes to (bit b = bus b, V1 = bit 0).
     pub fn routes(&self) -> u8 {
         self.tap.routes.load(Relaxed)
