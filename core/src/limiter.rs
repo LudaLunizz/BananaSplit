@@ -1,16 +1,26 @@
-//! Brickwall limiter on every bus (like Voicemeeter's LIMIT, but on the buses),
-//! and the same limiter as the clip guard at the end of every input strip
-//! (after its fader and ducker, before its routes: [`LimitRt::process_to`]).
+//! Brickwall limiters: a true-peak look-ahead limiter on every bus
+//! ([`TruePeakRt`], like Voicemeeter's LIMIT, but on the buses), and a
+//! zero-latency sample-peak limiter as the clip guard at the end of every
+//! input strip (after its fader and ducker, before its routes:
+//! [`LimitRt::process_to`]).
 //!
-//! It is the last stage of a bus: after its EQ, input gain, fader and
+//! The bus limiter is the last stage of a bus: after its EQ, input gain, fader and
 //! balance, before its meter, its sends to other buses, its device or cable,
 //! the recorder and VBAN. Whatever the fader says, nothing leaves the bus
 //! louder than the limit.
 //!
-//! * **A hard ceiling.** One gain for left and right (stereo linked), from a
-//!   peak detector that jumps up at once (no attack time, no look-ahead), so
-//!   every sample is held at or under the ceiling; a final clamp catches the
-//!   last bit of float rounding. The ceiling is never exceeded, for any input.
+//! * **True peak on the buses.** The bus limiter also reads the peaks
+//!   between the samples (8x oversampled; ITU-R BS.1770 meters use 4x), which
+//!   a DAC, an MP3 or an Opus stream rebuild and which can be 3 dB over the
+//!   largest sample. It sees them [`LOOKAHEAD_MS`] early and turns the gain
+//!   down smoothly before they come, so a limit of -1 dB means -1 dBTP. The
+//!   price is that delay on the bus while its limiter is on (about 1.2 ms;
+//!   switching it on or off crossfades, so the jump in time never clicks).
+//! * **A hard ceiling.** One gain for left and right (stereo linked); the
+//!   clip guard's peak detector jumps up at once (no attack time, no
+//!   look-ahead), so every sample is held at or under the ceiling. On both,
+//!   a final clamp catches the last bit of float rounding: no sample ever
+//!   exceeds the ceiling, for any input.
 //! * **Gentle release.** The detector holds a peak for [`HOLD_MS`], then
 //!   lets go over [`RELEASE_MS`], so bass and steady tones are not chopped
 //!   up wave by wave.
@@ -19,8 +29,8 @@
 //!   clicks and never lets anything over the new setting either.
 //! * **Off** at the top of the range ([`LIMIT_OFF_DB`], +12 dB, the top of
 //!   the fader): the signal passes bit for bit and nothing is computed.
-//! * **No added latency**, **real-time safe**: no allocation, locks or
-//!   syscalls; the setting is an atomic read once per cycle.
+//! * **Real-time safe**: no allocation, locks or syscalls; the setting is an
+//!   atomic read once per cycle. The clip guard adds no latency.
 
 use crate::engine::{AtomicF32, db_to_gain};
 
@@ -209,6 +219,310 @@ impl LimitRt {
     }
 }
 
+// ---------------------------------------------------------------------------
+// The bus limiter: true peak, look-ahead
+// ---------------------------------------------------------------------------
+
+/// Taps of the true-peak interpolator on each side of the gap it fills.
+const TP_HALF: usize = 12;
+/// The detector rates the sample this many samples behind the newest (it
+/// needs the samples after it to rebuild the waveform).
+const TP_DELAY: usize = TP_HALF - 1;
+/// Kaiser β of the interpolator's window.
+const TP_BETA: f64 = 6.0;
+/// Oversampling of the true-peak detector: points rebuilt per gap, plus one.
+/// (4x, as BS.1770 meters use, can miss the top of a 20 kHz peak by 0.5 dB.)
+const TP_OS: usize = 8;
+/// How early the bus limiter turns the gain down for a peak (the attack).
+pub const LOOKAHEAD_MS: f32 = 1.0;
+/// Most look-ahead samples (1 ms up to 192 kHz, shorter above).
+const MAX_AHEAD: usize = 192;
+/// Frames of history kept (a power of two): the delay, and what the detector
+/// reads back to catch up when the limiter is switched on.
+const HIST: usize = 512;
+const MASK: usize = HIST - 1;
+const _: () = assert!(2 * MAX_AHEAD + 2 * TP_HALF + 1 < HIST);
+
+/// The fixed-size history of a [`TruePeakRt`] (boxed: about 9 KB).
+#[derive(Debug)]
+struct Hist {
+    /// Input frames, by sample number.
+    x: [[f32; 2]; HIST],
+    /// Their peak (the larger side), by sample number.
+    pk: [f32; HIST],
+    /// Gain each sample needs to stay under the ceiling, by sample number.
+    need: [f32; HIST],
+    /// Sliding minimum of `need` over `ahead + 1` samples, by sample number.
+    mins: [f32; HIST],
+    /// Sample numbers whose `need` can still be the sliding minimum.
+    dq: [u32; HIST],
+}
+
+/// The audio thread's half of one bus limiter: true-peak, with look-ahead.
+///
+/// The gain for each sample is worked out [`LOOKAHEAD_MS`] before the sample
+/// leaves: every sample's need (ceiling over its true peak), then the lowest
+/// need of the next `ahead + 1` samples, then the average of that over
+/// `ahead + 1` samples, which is a smooth slope down that reaches each
+/// sample's need by the time the sample leaves. Hold and release come after,
+/// on the gain itself (they only ever lower it, so the ceiling still holds).
+#[derive(Debug)]
+pub struct TruePeakRt {
+    sr: f32,
+    /// Look-ahead samples beyond the detector's own delay.
+    ahead: usize,
+    hold_n: u32,
+    /// Release factor per sample.
+    rel: f32,
+    /// The interpolator: weights for the points 1/8 .. 7/8 of the way from
+    /// the sample before to the rated one.
+    h: [[f32; 2 * TP_HALF]; TP_OS - 1],
+    /// The most any rebuilt point can be over the largest tap (sum of |weights|).
+    h_bound: f32,
+    hist: Box<Hist>,
+    /// Samples written so far (wrapping): the next sample's number.
+    w: u32,
+    dq_head: u32,
+    dq_tail: u32,
+    /// Sum of `mins` over the last `ahead + 1` samples.
+    sum: f64,
+    /// The gain applied, after hold and release.
+    gain: f32,
+    /// How far under 1 the release is (kept apart from `gain`: near 1.0 an
+    /// f32 gain moves in steps bigger than a release step, and would stall).
+    cut: f32,
+    hold_left: u32,
+    /// The ceiling at the end of the last cycle, `None` = off.
+    ceil: Option<f32>,
+    /// Shown gain reduction, dB.
+    show: f32,
+}
+
+impl TruePeakRt {
+    /// A bus limiter for the given sample rate (Hz), off, with silence behind it.
+    pub fn new(sample_rate: u32) -> Self {
+        let mut h = [[0.0f32; 2 * TP_HALF]; TP_OS - 1];
+        for (k, row) in h.iter_mut().enumerate() {
+            let u = (k + 1) as f64 / TP_OS as f64;
+            let mut w = [0.0f64; 2 * TP_HALF];
+            for (j, v) in w.iter_mut().enumerate() {
+                // distance from the point to tap j (taps: rated sample - TP_HALF ..)
+                let t = (TP_HALF - 1) as f64 + u - j as f64;
+                let sinc = if t == 0.0 { 1.0 } else { (std::f64::consts::PI * t).sin() / (std::f64::consts::PI * t) };
+                let r = t / TP_HALF as f64;
+                let win =
+                    crate::ring::bessel_i0(TP_BETA * (1.0 - r * r).max(0.0).sqrt()) / crate::ring::bessel_i0(TP_BETA);
+                *v = sinc * win;
+            }
+            let sum: f64 = w.iter().sum();
+            for (o, v) in row.iter_mut().zip(w) {
+                *o = (v / sum) as f32;
+            }
+        }
+        let h_bound = h.iter().map(|row| row.iter().map(|c| c.abs()).sum::<f32>()).fold(1.0f32, f32::max);
+        let hist = Box::new(Hist {
+            x: [[0.0; 2]; HIST],
+            pk: [0.0; HIST],
+            need: [1.0; HIST],
+            mins: [1.0; HIST],
+            dq: [0; HIST],
+        });
+        let mut l = Self {
+            sr: 48_000.0,
+            ahead: 48,
+            hold_n: 0,
+            rel: 0.0,
+            h,
+            h_bound,
+            hist,
+            w: 0,
+            dq_head: 0,
+            dq_tail: 0,
+            sum: 0.0,
+            gain: 1.0,
+            cut: 0.0,
+            hold_left: 0,
+            ceil: None,
+            show: 0.0,
+        };
+        l.set_sample_rate(sample_rate);
+        l
+    }
+
+    /// Change the sample rate (Hz); rates under 8000 Hz count as 8000. The
+    /// history is cleared (silence), and the limiter counts as off until its
+    /// next cycle. No allocation.
+    pub fn set_sample_rate(&mut self, sample_rate: u32) {
+        self.sr = sample_rate.max(8000) as f32;
+        self.ahead = ((LOOKAHEAD_MS * 0.001 * self.sr).round() as usize).clamp(1, MAX_AHEAD);
+        self.hold_n = ((HOLD_MS * 0.001 * self.sr) as u32).max(self.ahead as u32);
+        self.rel = (-1000.0 / (RELEASE_MS * self.sr)).exp();
+        self.hist.x = [[0.0; 2]; HIST];
+        self.hist.pk = [0.0; HIST];
+        self.ceil = None;
+        self.show = 0.0;
+        self.restart();
+    }
+
+    /// The delay the limiter adds while it is on, in samples.
+    pub fn latency(&self) -> usize {
+        self.ahead + TP_DELAY
+    }
+
+    /// Detector, average and gain back to "nothing seen" (the history stays).
+    fn restart(&mut self) {
+        self.hist.need = [1.0; HIST];
+        self.hist.mins = [1.0; HIST];
+        self.dq_head = 0;
+        self.dq_tail = 0;
+        self.sum = (self.ahead + 1) as f64;
+        self.gain = 1.0;
+        self.cut = 0.0;
+        self.hold_left = 0;
+    }
+
+    /// The true peak around sample `m` (stereo linked): the larger of the
+    /// sample and the seven points rebuilt between it and the one before.
+    /// Reads the history up to `m + TP_DELAY`. When no tap comes near the
+    /// ceiling `c`, no rebuilt point can pass it either: the result is then
+    /// only the largest tap (cheap, and enough to say "under").
+    #[inline]
+    fn true_peak(&self, m: u32, c: f32) -> f32 {
+        let x = &self.hist.x;
+        let base = m.wrapping_sub(TP_HALF as u32);
+        let near =
+            (0..2 * TP_HALF as u32).map(|j| self.hist.pk[base.wrapping_add(j) as usize & MASK]).fold(0.0f32, f32::max);
+        if near * self.h_bound <= c {
+            return near;
+        }
+        let mut pk = self.hist.pk[m as usize & MASK];
+        for h in &self.h {
+            let (mut a, mut b) = (0.0f32, 0.0f32);
+            for (j, c) in h.iter().enumerate() {
+                let f = x[base.wrapping_add(j as u32) as usize & MASK];
+                a += c * f[0];
+                b += c * f[1];
+            }
+            pk = pk.max(a.abs()).max(b.abs());
+        }
+        pk
+    }
+
+    /// Rate the sample `TP_DELAY` behind the newest (number `t`) against
+    /// ceiling `c`, and return the averaged gain for the sample that leaves
+    /// now (`ahead` before the rated one).
+    #[inline]
+    fn rate(&mut self, t: u32, c: f32) -> f32 {
+        let m = t.wrapping_sub(TP_DELAY as u32);
+        let pk = self.true_peak(m, c);
+        let need = if pk > c { c / pk } else { 1.0 };
+        let ahead = self.ahead as u32;
+        let hist = &mut *self.hist;
+        hist.need[m as usize & MASK] = need;
+        // sliding minimum over m - ahead ..= m
+        while self.dq_tail != self.dq_head
+            && hist.need[hist.dq[self.dq_tail.wrapping_sub(1) as usize & MASK] as usize & MASK] >= need
+        {
+            self.dq_tail = self.dq_tail.wrapping_sub(1);
+        }
+        hist.dq[self.dq_tail as usize & MASK] = m;
+        self.dq_tail = self.dq_tail.wrapping_add(1);
+        while m.wrapping_sub(hist.dq[self.dq_head as usize & MASK]) > ahead {
+            self.dq_head = self.dq_head.wrapping_add(1);
+        }
+        let low = hist.need[hist.dq[self.dq_head as usize & MASK] as usize & MASK];
+        // average of the minimum over the same length
+        let gone = hist.mins[m.wrapping_sub(ahead + 1) as usize & MASK];
+        hist.mins[m as usize & MASK] = low;
+        if m as usize & MASK == 0 {
+            // now and then from scratch, so rounding never adds up
+            self.sum = (0..=ahead).map(|k| hist.mins[m.wrapping_sub(k) as usize & MASK] as f64).sum();
+        } else {
+            self.sum += low as f64 - gone as f64;
+        }
+        (self.sum / (ahead + 1) as f64) as f32
+    }
+
+    /// Limit one cycle of a stereo bus in place: the output is the input
+    /// [`latency`](Self::latency) samples late, under the ceiling in true
+    /// peak. Off and settled it passes bit for bit, with no delay. The
+    /// samples must be finite (the engine sanitizes them first).
+    pub fn process(&mut self, p: &LimitParams, l: &mut [f32], r: &mut [f32]) {
+        let n = l.len().min(r.len());
+        let target = p.ceiling();
+        let fall = SHOW_FALL_DB_PER_S * n as f32 / self.sr;
+        let lat = self.latency() as u32;
+        if self.ceil.is_none() && target.is_none() {
+            // off and settled: untouched, only remembered for switching on
+            for i in 0..n {
+                self.hist.x[self.w as usize & MASK] = [l[i], r[i]];
+                self.hist.pk[self.w as usize & MASK] = l[i].abs().max(r[i].abs());
+                self.w = self.w.wrapping_add(1);
+            }
+            self.show = (self.show - fall).max(0.0);
+            p.gr.store(self.show);
+            return;
+        }
+        let top = db_to_gain(LIMIT_OFF_DB);
+        let to = target.unwrap_or(top);
+        // Lower at once, raise over the cycle.
+        let from = self.ceil.unwrap_or(top).min(to);
+        let switching_on = self.ceil.is_none();
+        let switching_off = target.is_none();
+        if switching_on {
+            // catch the detector up on what is already in the history, so the
+            // first samples that leave are rated too
+            self.restart();
+            let back = 2 * self.ahead as u32 + 2;
+            for k in (1..=back).rev() {
+                self.rate(self.w.wrapping_sub(k), to);
+            }
+        }
+        let mut g_min = 1.0f32;
+        for i in 0..n {
+            let c = if from == to || i + 1 >= n { to } else { from + (to - from) * ((i + 1) as f32 / n as f32) };
+            let t = self.w;
+            let dry = [l[i], r[i]];
+            self.hist.x[t as usize & MASK] = dry;
+            self.hist.pk[t as usize & MASK] = dry[0].abs().max(dry[1].abs());
+            self.w = t.wrapping_add(1);
+            let s = self.rate(t, c);
+            // hold and release, on the gain: they only ever lower it
+            if s <= self.gain {
+                self.gain = s;
+                self.cut = 1.0 - s;
+                self.hold_left = self.hold_n;
+            } else if self.hold_left > 0 {
+                self.hold_left -= 1;
+            } else {
+                self.cut *= self.rel;
+                self.gain = s.min(1.0 - self.cut);
+                // (1e-5 is -0.0001 dB: land exactly)
+                if s - self.gain < 1e-5 {
+                    self.gain = s;
+                    self.cut = 1.0 - s;
+                }
+            }
+            g_min = g_min.min(self.gain);
+            let late = self.hist.x[t.wrapping_sub(lat) as usize & MASK];
+            let (mut a, mut b) = (late[0] * self.gain, late[1] * self.gain);
+            if switching_on || switching_off {
+                // crossfade between the undelayed and the delayed signal
+                let k = (i + 1) as f32 / n as f32;
+                let k = if switching_on { k } else { 1.0 - k };
+                a = dry[0] + (a - dry[0]) * k;
+                b = dry[1] + (b - dry[1]) * k;
+            }
+            l[i] = a.clamp(-c, c);
+            r[i] = b.clamp(-c, c);
+        }
+        self.ceil = target;
+        let gr = if g_min < 1.0 { -20.0 * g_min.log10() } else { 0.0 };
+        self.show = gr.max(self.show - fall).max(0.0);
+        p.gr.store(self.show);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -365,5 +679,164 @@ mod tests {
         assert!(parse_limit("nan").is_err());
         assert!(parse_limit("x").is_err());
         assert!(is_off(f32::NAN) && is_off(12.0) && !is_off(11.9));
+    }
+
+    // ---- the bus limiter (true peak) -------------------------------------
+
+    /// Reference true-peak meter for the tests: 32x oversampled, a 64-tap-per-side
+    /// Kaiser-windowed sinc in f64 (far finer than the limiter's own detector).
+    fn true_peak_ref(x: &[f32]) -> f64 {
+        const HALF: i64 = 64;
+        let i0 = |v: f64| crate::ring::bessel_i0(v);
+        let mut pk = 0.0f64;
+        for m in HALF as usize..x.len() - HALF as usize {
+            for k in 0..32 {
+                let p = m as f64 + k as f64 / 32.0;
+                let mut v = 0.0f64;
+                for j in (m as i64 - HALF + 1)..=(m as i64 + HALF) {
+                    let t = p - j as f64;
+                    let s = if t == 0.0 { 1.0 } else { (std::f64::consts::PI * t).sin() / (std::f64::consts::PI * t) };
+                    let r = t / HALF as f64;
+                    v += x[j as usize] as f64 * s * i0(10.0 * (1.0 - r * r).max(0.0).sqrt()) / i0(10.0);
+                }
+                pk = pk.max(v.abs());
+            }
+        }
+        pk
+    }
+
+    /// `secs` of a sine at `freq` Hz (48 kHz), amplitude `amp`, starting at phase `ph`.
+    fn sine(freq: f64, amp: f64, ph: f64, frames: usize) -> Vec<f32> {
+        let w = 2.0 * std::f64::consts::PI * freq / 48_000.0;
+        (0..frames).map(|i| (amp * (w * i as f64 + ph).sin()) as f32).collect()
+    }
+
+    /// Run `x` (both sides) through a bus limiter at `limit` dB in cycles of `cycle`.
+    fn bus(limit: f32, x: &[f32], cycle: usize) -> (Vec<f32>, TruePeakRt) {
+        let p = LimitParams::default();
+        p.store(limit);
+        let mut rt = TruePeakRt::new(48_000);
+        let mut out = x.to_vec();
+        let mut r = x.to_vec();
+        for (a, b) in out.chunks_mut(cycle).zip(r.chunks_mut(cycle)) {
+            rt.process(&p, a, b);
+        }
+        assert_eq!(out, r, "left and right get the same gain");
+        (out, rt)
+    }
+
+    #[test]
+    fn bus_limiter_holds_the_ceiling_in_true_peak() {
+        // the EBU Tech 3341 trap: fs/4 at 45 degrees, every sample at +-1, true peak +3 dBTP
+        let x = sine(12_000.0, std::f64::consts::SQRT_2, std::f64::consts::FRAC_PI_4, 9600);
+        assert!(x.iter().all(|v| (v.abs() - 1.0).abs() < 1e-6));
+        let input_tp = 20.0 * true_peak_ref(&x).log10();
+        assert!((input_tp - 3.01).abs() < 0.05, "{input_tp}");
+        let (y, _) = bus(-1.0, &x, 128);
+        let tp = 20.0 * true_peak_ref(&y[4800..]).log10();
+        assert!(tp <= -1.0 + 0.1, "bus limiter at -1 dB: {tp:.2} dBTP");
+        // the clip guard (sample peak) lets the same signal through at about +2 dBTP
+        let (p, mut g) = rig(-1.0);
+        let (mut a, mut b) = (x.clone(), x.clone());
+        g.process(&p, &mut a, &mut b);
+        assert!(20.0 * true_peak_ref(&a[4800..]).log10() > 1.5);
+    }
+
+    #[test]
+    fn bus_limiter_true_peak_across_the_band() {
+        // loud sines (+6 dBFS) over the band, at several phases: the reference meter
+        // reads the ceiling within 0.05 dB (EBU allows a meter +0.2 dB)
+        let mut worst = f64::MIN;
+        for f in [100.0, 1_000.0, 5_000.0, 9_999.0, 15_000.0, 18_000.0, 20_000.0] {
+            for ph in [0.0, 0.4, 0.8, 1.2] {
+                let x = sine(f, 2.0, ph, 7200);
+                let (y, _) = bus(-1.0, &x, 256);
+                let tp = 20.0 * true_peak_ref(&y[4800..]).log10();
+                worst = worst.max(tp);
+                assert!(y.iter().all(|v| v.abs() <= db_to_gain(-1.0)), "{f} Hz: sample over");
+            }
+        }
+        assert!(worst <= -1.0 + 0.05, "{worst:.3} dBTP");
+    }
+
+    #[test]
+    fn bus_limiter_off_is_bit_exact_and_on_but_quiet_is_a_clean_delay() {
+        let x = sine(997.0, 0.25, 0.3, 4096);
+        let (y, _) = bus(LIMIT_OFF_DB, &x, 128);
+        assert_eq!(y, x, "off: untouched, no delay");
+        // on, but under the ceiling: the same samples, `latency` late
+        let p = LimitParams::default();
+        let mut rt = TruePeakRt::new(48_000);
+        let lat = rt.latency();
+        assert_eq!(lat, 48 + TP_DELAY);
+        p.store(-6.0);
+        let (mut a, mut b) = (x.clone(), x.clone());
+        // switched on while off settled: crossfades in over the first cycle, then exact
+        for (ca, cb) in a.chunks_mut(128).zip(b.chunks_mut(128)) {
+            rt.process(&p, ca, cb);
+        }
+        assert_eq!(&a[128..], &x[128 - lat..x.len() - lat]);
+        assert_eq!(p.gr.load(), 0.0);
+    }
+
+    #[test]
+    fn bus_limiter_never_over_the_ceiling_on_noise() {
+        for limit in [-40.0, -12.5, -1.0, 0.0, 6.0, 11.9] {
+            let p = LimitParams::default();
+            p.store(limit);
+            let c = db_to_gain(limit);
+            let mut rt = TruePeakRt::new(48_000);
+            let mut noise = Noise(0x9E37_79B9);
+            for (k, n) in [1usize, 7, 64, 128, 333, 1024, 4096].iter().cycle().take(60).enumerate() {
+                let amp = 16.0 * (k % 5) as f32 / 4.0;
+                let mut l: Vec<f32> = (0..*n).map(|_| noise.next() * amp).collect();
+                let mut r: Vec<f32> = (0..*n).map(|_| noise.next() * amp * 0.7).collect();
+                rt.process(&p, &mut l, &mut r);
+                assert!(l.iter().chain(&r).all(|v| v.is_finite() && v.abs() <= c), "limit {limit}");
+            }
+        }
+    }
+
+    #[test]
+    fn bus_limiter_switching_never_clicks() {
+        // a quiet tone (under the ceiling): switching on and off moves the signal
+        // 1.2 ms in time, crossfaded, so no step is bigger than the tone's own
+        let x = sine(440.0, 0.5, 0.0, 48_000);
+        let max_step = 0.5 * 2.0 * std::f32::consts::PI * 440.0 / 48_000.0 * 1.05;
+        let p = LimitParams::default();
+        let mut rt = TruePeakRt::new(48_000);
+        let mut y = Vec::new();
+        for (k, c) in x.chunks(256).enumerate() {
+            p.store(if (k / 20) % 2 == 1 { -3.0 } else { LIMIT_OFF_DB });
+            let (mut a, mut b) = (c.to_vec(), c.to_vec());
+            rt.process(&p, &mut a, &mut b);
+            y.extend_from_slice(&a);
+        }
+        // a crossfade between the tone and itself 55 samples late is a smooth sum
+        let worst = y.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0f32, f32::max);
+        assert!(worst <= max_step * 1.6, "step {worst} vs {max_step}");
+        // in the off stretch after a switch-off (cycles 160..180) it is bit exact again
+        assert_eq!(&y[170 * 256..171 * 256], &x[170 * 256..171 * 256]);
+    }
+
+    #[test]
+    fn bus_limiter_gain_falls_ahead_of_a_peak_and_comes_back() {
+        // quiet, then a loud burst: the gain is already down when the burst leaves,
+        // goes down smoothly before it (no step), and is back after hold + release
+        let n = 96_000;
+        let mut x = vec![0.0f32; n];
+        for (i, v) in x.iter_mut().enumerate() {
+            let a = if (10_000..10_480).contains(&i) { 2.0 } else { 0.1 };
+            *v = a * ((i as f32) * 0.05).sin();
+        }
+        let (y, rt) = bus(-6.0, &x, 128);
+        let lat = rt.latency();
+        let c = db_to_gain(-6.0);
+        assert!(y.iter().all(|v| v.abs() <= c));
+        // the quiet part right before the burst leaves already turned down
+        let before = 10_000 + lat - 5;
+        assert!(y[before].abs() < x[before - lat].abs() * 0.9 || x[before - lat].abs() < 1e-3);
+        // long after: back to unity, exactly
+        assert_eq!(y[n - 1], x[n - 1 - lat]);
     }
 }

@@ -207,7 +207,7 @@ number.
 | `gain` | `ch`, `v` dB | The channel's fader, -60 to +12 dB (clamped), to 0.1. | `-3.5 dB` |
 | `trim` | `ch`, `v` dB | Input gain, -24 to +24 dB (clamped), to 0.1. | `gain +6.0 dB` |
 | `pan` | `ch`, `v` | Pan (balance on a bus), -1 to 1 (clamped), to 0.01. | `L25`, `C`, `R100` |
-| `limit` | `ch` (a bus), `v` dB or `off` | The bus's brickwall limiter (from 2.8.27): nothing leaves the bus louder than this, -40 to +12 dBFS (clamped), to 0.1; +12 or `off` = off. Strips have none. Not part of a scene. | `limit -6.0 dB`, `limit off` |
+| `limit` | `ch` (a bus), `v` dB or `off` | The bus's brickwall limiter (from 2.8.27; true peak with 1 ms look-ahead since the next release, about 1.2 ms of delay while on): nothing leaves the bus louder than this, -40 to +12 dBFS (clamped; in true peak, dBTP), to 0.1; +12 or `off` = off. Strips have none. Not part of a scene. | `limit -6.0 dB`, `limit off` |
 | `mute`, `mono` | `ch`, `v` flag | | `ok` |
 | `solo` | `ch` (a strip), `v` flag | Buses have no solo. | `ok` |
 | `route` | `ch`, `bus`, `v` flag | A strip or bus feeds a bus. A bus cannot feed itself or make a loop of sends. | `ok` |
