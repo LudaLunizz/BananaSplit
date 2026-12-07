@@ -11,6 +11,9 @@ the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
 ## [Unreleased]
 
+* **Cleaner low notes through the compressor.** The compressor's level detector now holds a peak for 20 ms, so the gain no longer follows the waveform of a low voice or bass note (60 Hz distortion at the default 10/150 ms fell from -44 dB to -57 dB).
+* **16-bit WAV recordings are dithered.** The step down to 16 bits adds TPDF dither, so quiet tails and fades stay smooth instead of turning into harsh steps. Digital silence stays exactly silent; 24-bit, float and MP3 are unchanged.
+* **macOS: a steadier top octave when two devices drift apart.** Same-rate device rings use the sinc resampler instead of linear interpolation (about 1 ms more latency).
 * **A fourth theme, STINKY.WAY** (#356, PR #355 by [StinkWind](https://github.com/StinkWind)): MENU ▸ Theme ▸ **STINKY.WAY**, a black and green terminal look over Console with a pixel skull and title. Milky Way stays. While the EQ window is open in this theme, the mixer behind it is not drawn, which saves repainting.
 * **Themes are files now, and anyone can make one** (#357). A theme is one CSS file in `gui/themes/` with its name, maker and base look in a header ([how](gui/themes/README.md)). The menu and the config file pick it up by themselves. Every build, and a new CI job, check each file: CSS only, nothing loaded from outside, images only written into the file. New: a "Share a theme" issue form, and a Themes section in the README. For scripts: `op=look` and the config's `look` also take a theme file's name.
 
