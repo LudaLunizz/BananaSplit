@@ -23,7 +23,7 @@ so there is one copy to fix and review instead of three.
 | `peer.rs`, `portdir.rs` | the per-system readers and choices that need no system call (see below). All three apps. |
 | `winmsg.rs` | what the mixer and its window say to each other: `ToWindow` and `FromWindow`, with the line each is on the wire. All three apps: the window processes read and write the lines, macOS passes the same messages through its event loop. |
 | `window.rs` | the window process (`bananasplit --window`) as seen from the mixer. Linux and Windows; macOS has its window in its own process. |
-| `soundboard.rs` | `POST /api/soundboard`: starts the headless soundboard engine, keeps it for this mixer, and talks to it over its private loopback token. |
+| `soundboard.rs` | `POST /api/soundboard`: enables the integrated panel, starts the headless soundboard engine lazily on its first request, keeps it through panel switches, and stops it with the mixer. [Details](../docs/soundboard.md). |
 
 ## The platform contract
 

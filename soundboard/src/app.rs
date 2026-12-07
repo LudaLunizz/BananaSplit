@@ -100,6 +100,10 @@ pub struct App {
     picking: bool,
     hotkey_edit: String,
     loader: Loader,
+    /// The private remote server is ours (false: another engine is running).
+    served: bool,
+    /// Why the remote server could not start, when it did not.
+    serve_error: Option<String>,
 }
 
 type Job = (u64, PathBuf);
@@ -171,16 +175,30 @@ impl App {
     /// The app for `board` (saved at `path`), with its threads started.
     /// Call on the window's thread (the shortcuts need it).
     pub fn new(ctx: &egui::Context, board: Board, path: PathBuf, load_error: Option<String>) -> App {
-        App::build(ctx, board, path, load_error, /* live = */ true)
+        App::build(ctx, board, path, load_error, /* live = */ true, /* headless = */ false)
+    }
+
+    /// The app without a window: the same engine, MIDI and remote server,
+    /// driven by [`App::tick`]. Global shortcuts are reported unavailable
+    /// where the system needs a window event loop.
+    pub fn new_headless(ctx: &egui::Context, board: Board, path: PathBuf, load_error: Option<String>) -> App {
+        App::build(ctx, board, path, load_error, /* live = */ true, /* headless = */ true)
     }
 
     /// The app without its outside connections: no VBAN, MIDI, shortcuts
     /// or command line (the window drawn in a test). Files still load.
     pub fn offline(ctx: &egui::Context, board: Board, path: PathBuf) -> App {
-        App::build(ctx, board, path, None, /* live = */ false)
+        App::build(ctx, board, path, None, /* live = */ false, /* headless = */ false)
     }
 
-    fn build(ctx: &egui::Context, board: Board, path: PathBuf, load_error: Option<String>, live: bool) -> App {
+    fn build(
+        ctx: &egui::Context,
+        board: Board,
+        path: PathBuf,
+        load_error: Option<String>,
+        live: bool,
+        headless: bool,
+    ) -> App {
         let player = Arc::new(std::sync::Mutex::new(Player::new(&board)));
         let shared = Shared::new(board.clone(), player.clone());
         {
@@ -197,11 +215,25 @@ impl App {
             Some(Err(e)) => (None, Some(e)),
             None => (None, None),
         };
-        let mut hotkeys = if live { Hotkeys::new(&shared) } else { Hotkeys::off("off in this test") };
+        let mut hotkeys = if live && headless {
+            Hotkeys::new_headless(&shared)
+        } else if live {
+            Hotkeys::new(&shared)
+        } else {
+            Hotkeys::off("off in this test")
+        };
         let hotkey_errors = hotkeys.apply(&board);
-        if live && let Err(e) = trigger::serve(shared.clone()) {
-            eprintln!("bananasplit-soundboard: --play from the command line will not work: {e}");
-        }
+        let (served, serve_error) = if live {
+            match trigger::serve(shared.clone()) {
+                Ok(()) => (true, None),
+                Err(e) => {
+                    eprintln!("bananasplit-soundboard: --play from the command line will not work: {e}");
+                    (false, Some(e))
+                }
+            }
+        } else {
+            (false, None)
+        };
         let (tx, rx) = channel();
         let loader = Loader::start(&tx);
         let mut app = App {
@@ -217,6 +249,8 @@ impl App {
             midi_error,
             hotkeys,
             hotkey_errors,
+            served,
+            serve_error,
             tx,
             rx,
             selected: None,
@@ -1481,6 +1515,15 @@ impl App {
         self.shared.quit.load(Ordering::SeqCst)
     }
 
+    /// Whether this process owns the private remote note, or why it does not.
+    pub fn served(&self) -> Result<(), &str> {
+        if self.served {
+            Ok(())
+        } else {
+            Err(self.serve_error.as_deref().unwrap_or("another soundboard is already open"))
+        }
+    }
+
     /// Draw the whole window into `ui` and handle what happened.
     pub fn show(&mut self, ui: &mut egui::Ui) {
         self.handle_messages();
@@ -1653,6 +1696,74 @@ mod tests {
         app.handle_request(trigger::BoardOp::Delete { number: 1, revision }).unwrap();
         assert!(board::load(&board_path).unwrap().pads.is_empty());
         assert!(a.is_file(), "removing a pad never removes the sound file");
+    }
+
+    #[test]
+    fn a_stale_pad_editor_cannot_overwrite_newer_board_changes() {
+        let scratch = Scratch::new("sb-stale-revision");
+        let d = scratch.path();
+        let a = d.join("a.wav");
+        std::fs::write(&a, b"test").unwrap();
+        let board_path = d.join("board.json");
+        let mut board = Board::default();
+        board.outputs.push(Output::local("Me", 5));
+        board.pads.push(Pad::for_file(&a));
+        let mut app = App::offline(&egui::Context::default(), board, board_path);
+        let mut revision = trigger::panel_revision(&app.board);
+        let stale = |app: &mut App, revision: &str| {
+            app.handle_request(trigger::BoardOp::Save {
+                number: 1,
+                revision: revision.into(),
+                json: serde_json::json!({"name": "Stale name"}).to_string(),
+            })
+            .is_err()
+        };
+        let save = |app: &mut App, revision: &str, value: serde_json::Value| {
+            let reply = app
+                .handle_request(trigger::BoardOp::Save {
+                    number: 1,
+                    revision: revision.into(),
+                    json: value.to_string(),
+                })
+                .unwrap();
+            let j: serde_json::Value = serde_json::from_str(&reply).unwrap();
+            j["revision"].as_str().unwrap().to_string()
+        };
+        // The stale-volume case named by the audit.
+        let next = save(&mut app, &revision, serde_json::json!({"volume_db": -9.0}));
+        assert!(stale(&mut app, &revision));
+        revision = next;
+        for value in [
+            serde_json::json!({"retrigger": "Overlap"}),
+            serde_json::json!({"looped": true}),
+            serde_json::json!({"outputs": [1]}),
+            serde_json::json!({"midi": {"Note": {"channel": 0, "note": 36}}}),
+            serde_json::json!({"hotkey": "ctrl+alt+F6"}),
+        ] {
+            let old = revision.clone();
+            revision = save(&mut app, &revision, value);
+            assert!(stale(&mut app, &old), "a stale name would overwrite {old}");
+        }
+        for op in [
+            trigger::BoardOp::Master(-4.0),
+            trigger::BoardOp::Columns(3),
+            trigger::BoardOp::Outputs(
+                serde_json::json!([
+                    {"name": "Soundboard", "host": "127.0.0.1", "port": 6980, "strip": 6},
+                    {"name": "Chat", "host": "127.0.0.1", "port": 6980, "strip": 5},
+                ])
+                .to_string(),
+            ),
+        ] {
+            let old = trigger::panel_revision(&app.board);
+            app.handle_request(op).unwrap();
+            assert!(stale(&mut app, &old), "a stale name would overwrite a board setting");
+            revision = trigger::panel_revision(&app.board);
+        }
+        assert_eq!(revision.len(), 16);
+        assert_eq!(app.board.pads[0].name, "a", "no stale edit was applied");
+        assert_eq!(app.board.master_db, -4.0);
+        assert_eq!(app.board.columns, 3);
     }
 
     #[test]

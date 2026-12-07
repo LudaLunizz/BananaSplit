@@ -109,6 +109,7 @@ page). Everything else works without it.
 |---|---|
 | `POST /api/cmd` | `quit`, `update` (every `a`), `install`, `autoupdate`, `autostart`, `openfolder`, `deck`, `source`, `rec`, `recset` with a `folder`, `vban`, `vbanport`, `vbanin`, `vbanout`, `midibind` with a protected API v1 path as its `target` (from 2.9.22: a MIDI control would do it later without asking); on Windows and macOS `cables` with `a` = `page`, `splitter`, `sound` or `midi`; on Linux `vst3` (every `a`: it loads and runs plug-in code) |
 | API v1 paths | `/recorder/recording` and everything under `/vban/`: `on`, `port`, `in/<n>/...` and `out/<n>/...` (every setting of an incoming or outgoing stream) |
+| `POST /api/soundboard` | Every operation (the integrated panel; see [soundboard](soundboard.md)) |
 | API v1 shortcuts | `POST /api/v1/recorder/start`, `POST /api/v1/recorder/stop` |
 
 The VBAN port and the incoming VBAN streams (`vbanport`, `vbanin`, `/vban/port`, `/vban/in/...`) need the token from 2.9.14; up to 2.9.13 only `vban` and `vbanout` did.
@@ -162,6 +163,7 @@ header after each BananaSplit start, or run a small script that reads the file.
 | `GET /api/vst3` | Linux only: the VST 3 effects found and what each input strip runs (JSON, [below](#other-answers)). |
 | `GET /api/vst3/<ch>` | Linux only: strip `ch`'s (0 to 7) plug-in with its parameters (JSON). |
 | `POST /api/cmd` | One change, form-encoded: [the commands](#post-apicmd-the-commands). |
+| `POST /api/soundboard` | Linux-first integrated soundboard panel: [soundboard](soundboard.md). Needs `X-BananaSplit`, the token and a same-origin browser request. |
 | `GET /api/v1/state` | The state with the API's version and `rev`: [API v1](#api-v1). |
 | `GET /api/v1/paths` | Every value API v1 can change, with its range and value now. |
 | `POST /api/v1/command` | One command or a batch, as JSON. |
@@ -288,7 +290,7 @@ number.
 | `autoupdate` | `v` flag | Automatic updates on or off. | `ok` |
 | `update` | `a` (`check`, `install`, `restart`, `page`) | The updater. | what it did |
 | `show` | `token` (optional: the launch's activation token, printable ASCII, 256 characters at most) | Bring the window up (what a second `bananasplit --gui` does). | `ok` |
-| `save` | | Save the settings now. | `saving` |
+| `save` | optional `buffer` (Linux; frames: `0` = automatic, or a power of two from 16 to 8192) | Save the settings now. With `buffer`, also set the requested audio period; it is used at the next audio start (the Audio Performance window explains this). | `saving` |
 | `reconnect` | | Connect to the audio server again. | `reconnecting` |
 | `quit` | | Save and quit. | `quitting` |
 
@@ -327,8 +329,9 @@ times a second while there is something to show). It is one JSON object:
 | Field | |
 |---|---|
 | `client` | The JACK client name (Linux: the mixer's name in the audio graph). |
-| `sr`, `bs` | Sample rate (Hz) and buffer size (frames). |
-| `period`, `rtt` | One buffer's length and the round-trip latency, in ms. `measured`: `rtt` was measured, not estimated from the buffer. |
+| `sr`, `bs` | Sample rate (Hz) and the effective buffer size (frames) the audio server negotiated. |
+| `req`, `reqStart`, `force` | Linux: the audio period saved in the config (frames; `0` = automatic), the config value when this audio session started, and `force_buffer_size` (normally `false`). `req != reqStart` means a restart is needed to apply the saved request. `req` is a request only: `bs` is what the server actually runs. On Windows and macOS these keys are still present but the Audio Performance control is not offered. |
+| `period`, `rtt` | One buffer's length (from `bs` and `sr`) and the round-trip latency, in ms. `measured`: `rtt` was measured, not estimated from the buffer. |
 | `cpu` | Audio load, percent. `xruns`: dropouts since start. `oversize`: cycles of more than 16384 frames, which are silenced instead of processed. `panics`: audio cycles in which the mixer hit a bug (a Rust panic) and played silence instead of stopping. Anything above 0 is a bug worth a report, with what you were doing and the message BananaSplit printed (in the terminal, or in the log of the service). After 100 panicking cycles in a row the mixer plays silence and tries one cycle in 1000 again until one goes through; the skipped cycles are not counted. |
 | `cables` | How many virtual cables are in use. `devRev` goes up when what a channel menu lists changes. |
 | `status` | The status line (text). `anySolo`: a strip in use is soloed. |

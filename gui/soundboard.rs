@@ -14,7 +14,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 const MAX_REPLY: u64 = 64 * 1024;
-/// A board change or status reply the UI thread answers within a moment.
+/// How long a spawned companion has to leave its runtime note.
 const START_TIMEOUT: Duration = Duration::from_millis(3000);
 
 struct Managed {
@@ -244,33 +244,34 @@ fn program_in(
     path.and_then(|paths| std::env::split_paths(&paths).map(|d| d.join(&name)).find(|p| p.is_file()))
 }
 
-/// Start the headless engine once BananaSplit is running its GUI. A running
-/// standalone companion is left alone: the panel connects to it instead.
+/// Enable integrated mode for this mixer. The engine itself starts on the
+/// first `/api/soundboard` request, so a mixer where the panel is never used
+/// pays no soundboard process cost. A running standalone companion is used.
+///
+/// Trade-off: MIDI bindings and global shortcuts in the board are listened
+/// for after the panel has been opened once in this session (or when a
+/// standalone companion is already running). Those threads live in the
+/// engine, not the mixer.
 pub(crate) fn start_managed(client: &str) {
     AUTO.store(true, Ordering::SeqCst);
     *lock(&MIXER_CLIENT) = Some(client.to_string());
-    if std::thread::Builder::new()
-        .name("sb-start".into())
-        .spawn(|| {
-            let _ = ensure_running();
-        })
-        .is_err()
-    {
-        lock(&LAST_ERROR).replace("Could not start the soundboard engine thread.".into());
-    }
 }
 
 fn ensure_running() -> bool {
     let Some(note) = note_path() else { return false };
-    if alive(&note) {
+    ensure_running_at(&note, program(), AUTO.load(Ordering::SeqCst))
+}
+
+fn ensure_running_at(note: &Path, program: Option<PathBuf>, auto: bool) -> bool {
+    if alive(note) {
         lock(&LAST_ERROR).take();
         return true;
     }
-    if !AUTO.load(Ordering::SeqCst) {
+    if !auto {
         return false;
     }
     let _one = lock(&SPAWNING);
-    if alive(&note) {
+    if alive(note) {
         return true;
     }
     {
@@ -287,7 +288,7 @@ fn ensure_running() -> bool {
             }
         }
         if managed.is_none() {
-            let Some(program) = program() else {
+            let Some(program) = program else {
                 lock(&LAST_ERROR).replace(
                     "BananaSplit Soundboard was not found. Install it, or set BANANASPLIT_SOUNDBOARD to the program."
                         .into(),
@@ -315,7 +316,7 @@ fn ensure_running() -> bool {
     }
     let deadline = std::time::Instant::now() + START_TIMEOUT;
     while std::time::Instant::now() < deadline {
-        if alive(&note) {
+        if alive(note) {
             return true;
         }
         std::thread::sleep(Duration::from_millis(50));
@@ -327,12 +328,16 @@ fn ensure_running() -> bool {
 /// Stop the engine this mixer started. A standalone companion is never
 /// touched: only the child whose pipe we hold is ours.
 pub(crate) fn shutdown() {
+    if let Some(note) = note_path() {
+        shutdown_at(&note);
+    }
+}
+
+fn shutdown_at(note: &Path) {
     let mut managed = lock(&MANAGED);
     let Some(m) = managed.as_mut() else { return };
-    if m.child.try_wait().ok().flatten().is_none()
-        && let Some(note) = note_path()
-    {
-        let _ = exchange(&note, "quit");
+    if m.child.try_wait().ok().flatten().is_none() {
+        let _ = exchange(note, "quit");
     }
     m._stdin.take();
     let deadline = std::time::Instant::now() + Duration::from_millis(600);
@@ -416,11 +421,98 @@ mod tests {
     fn the_program_is_found_outside_the_current_folder() {
         // An explicit setting is the packaging and development route.
         let dir = bananasplit_core::scratch::Scratch::new("gui-sb-program");
-        let p = dir.join("bananasplit-soundboard");
+        let p = dir.join(format!("bananasplit-soundboard{}", std::env::consts::EXE_SUFFIX));
         std::fs::write(&p, b"#!/bin/sh\n").unwrap();
         assert_eq!(program_in(Some(p.clone()), None, None).as_deref(), Some(p.as_path()));
         let other = dir.join("not-a-program");
         assert_eq!(program_in(Some(other), Some(dir.path().to_path_buf()), None).as_deref(), Some(p.as_path()));
         assert_eq!(program_in(None, None, Some(dir.path().as_os_str().to_owned())).as_deref(), Some(p.as_path()));
+    }
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_managed_companion_starts_reuses_and_stops() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::time::Instant;
+
+        static LIFECYCLE: Mutex<()> = Mutex::new(());
+        let _guard = lock(&LIFECYCLE);
+        let dir = bananasplit_core::scratch::Scratch::new("gui-sb-lifecycle");
+        let note = dir.join("soundboard.remote");
+        let spawned = dir.join("spawned");
+        let script = dir.join("stub.py");
+        let token = "ab".repeat(32);
+        std::fs::write(
+            &script,
+            format!(
+                r#"import os, socket, sys, threading
+note = {note:?}
+spawned = {spawned:?}
+token = {token:?}
+s = socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.1", 0))
+s.listen(8)
+with open(note, "w") as f:
+    f.write("%d %s\n" % (s.getsockname()[1], token))
+os.chmod(note, 0o600)
+with open(spawned, "a") as f:
+    f.write("%d\n" % os.getpid())
+def watch():
+    sys.stdin.buffer.read()
+    try: os.remove(note)
+    except OSError: pass
+    os._exit(0)
+threading.Thread(target=watch, daemon=True).start()
+while True:
+    c, _ = s.accept()
+    line = c.makefile("rb").readline().decode("utf-8", "replace").strip()
+    cmd = line.split(" ", 1)[1] if " " in line else ""
+    c.sendall(b"ok\n")
+    c.close()
+    if cmd == "quit":
+        break
+try: os.remove(note)
+except OSError: pass
+"#
+            ),
+        )
+        .unwrap();
+        let launcher = dir.join("stub");
+        std::fs::write(&launcher, format!("#!/bin/sh\nexec python3 '{}' \"$@\"\n", script.display())).unwrap();
+        std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let wait = |path: &Path| {
+            let start = Instant::now();
+            while start.elapsed() < Duration::from_secs(5) {
+                if path.is_file() {
+                    return true;
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            false
+        };
+        start_managed("lifecycle-test");
+        assert!(lock(&MANAGED).is_none(), "enabling integrated mode alone does not spawn");
+        assert!(ensure_running_at(&note, Some(launcher.clone()), true), "the stub started");
+        assert_eq!(std::fs::read_to_string(&spawned).unwrap().lines().count(), 1);
+        assert!(ensure_running_at(&note, Some(launcher.clone()), true), "the running engine is reused");
+        assert_eq!(std::fs::read_to_string(&spawned).unwrap().lines().count(), 1, "no duplicate process");
+        shutdown_at(&note);
+        assert!(!note.exists(), "shutdown removed the note");
+        assert!(!alive(&note));
+        assert!(!ensure_running_at(&note, Some(dir.join("does-not-exist")), true), "a missing program is reported");
+        let mut manual = Command::new(&launcher)
+            .arg("--headless")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        assert!(wait(&note), "the standalone stub started");
+        assert!(ensure_running_at(&note, Some(dir.join("does-not-exist")), true), "a standalone engine is reused");
+        assert_eq!(std::fs::read_to_string(&spawned).unwrap().lines().count(), 2, "no managed duplicate");
+        assert_eq!(exchange(&note, "quit").unwrap(), r#"{"ok":true}"#);
+        drop(manual.stdin.take());
+        let _ = manual.wait();
+        assert!(!note.exists(), "the standalone stub removed its note");
     }
 }

@@ -499,8 +499,12 @@ pub fn apply(hub: &Hub, cmd: Cmd) -> Result<String, ApiError> {
             hub.request(Request::Show(token));
             ok()
         }
-        Cmd::Save => {
-            hub.request(Request::Save);
+        Cmd::Save { buffer } => {
+            if let Some(n) = buffer {
+                hub.request(Request::BufferSize(n));
+            } else {
+                hub.request(Request::Save);
+            }
             Ok("saving".into())
         }
         Cmd::Reconnect => {

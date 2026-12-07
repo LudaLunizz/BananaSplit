@@ -1409,6 +1409,15 @@ useLook(document.documentElement.dataset.look || "classic");
 .sb-pad.playing { box-shadow:inset 0 0 0 2px var(--green); }
 .sb-pad.art-edit { border-style:dashed; }
 #sb-art-mode[aria-pressed="true"] { color:var(--bg); background:var(--green); }
+#audiodlg { width:min(480px,95vw); }
+#audiodlg .dlg-body { display:grid; grid-template-columns:150px minmax(0,1fr); gap:8px 14px; align-items:center; padding:14px; }
+#audiodlg .audionote, #audiodlg .audio-facts, #audiodlg #audio-status { grid-column:1 / -1; }
+#audiodlg .audionote { color:var(--muted); margin:0; }
+#audiodlg select { width:100%; }
+#audiodlg .audio-facts { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 16px; margin:0; border-top:1px solid var(--panel-edge); padding-top:8px; }
+#audiodlg .audio-facts dt { color:var(--muted); }
+#audiodlg .audio-facts dd { margin:0; text-align:right; }
+#audio-status { min-height:1.4em; color:var(--muted); margin:0; overflow-wrap:anywhere; }
 #sb-art-dialog { width:min(440px,95vw); max-height:95vh; overflow:auto; }
 #sb-art-dialog .dlg-body { display:grid; gap:10px; padding:14px; }
 #sb-crop { position:relative; width:min(100%,260px); aspect-ratio:1; margin:auto; background:var(--sunk); border:1px solid var(--raised-edge); overflow:hidden; touch-action:none; cursor:grab; }
@@ -1465,6 +1474,7 @@ useLook(document.documentElement.dataset.look || "classic");
       <button class="hbtn" id="menubtn" aria-haspopup="menu" aria-expanded="false">Menu <i class="udot" id="menudot" title="A new version of BananaSplit" hidden></i><span class="caret">▼</span></button>
       <div class="menu" id="mainmenu" role="menu" hidden>
         <button class="mi" role="menuitem" data-op="save"><span class="chk"></span>Save settings</button>
+        <button class="mi" role="menuitem" id="m-audio" data-only="linux"><span class="chk"></span>Audio Performance…</button>
         <button class="mi" role="menuitem" data-op="reconnect"><span class="chk"></span>Reconnect devices</button>
         <button class="mi" role="menuitem" data-op="openfolder"><span class="chk"></span>Open the recordings folder</button>
         <button class="mi" role="menuitem" data-op="deck"><span class="chk"></span>Open the touch deck</button>
@@ -1566,6 +1576,27 @@ useLook(document.documentElement.dataset.look || "classic");
   <div class="card session"><h3>Session &nbsp;/&nbsp; <span id="sessname">No scene</span></h3><p id="status" role="status">Connecting to BananaSplit…</p><p class="stats" id="stats"></p></div>
 </footer>
 </div>
+
+<dialog id="audiodlg" data-only="linux" aria-labelledby="audio-h">
+  <div class="dlg-head"><h3 id="audio-h">Audio Performance</h3><button class="tool" id="audio-close">Close</button></div>
+  <div class="dlg-body audio-body">
+    <p class="audionote">BananaSplit asks the sound server for this period. The server decides the effective buffer; BananaSplit does not force the server or other applications. A saved change takes effect at the next start.</p>
+    <label for="audio-buffer">Requested buffer</label>
+    <select id="audio-buffer"></select>
+    <span></span>
+    <button class="tool primary" id="audio-apply">Save requested size</button>
+    <dl class="audio-facts">
+      <dt>Configured (saved)</dt><dd id="audio-req">—</dd>
+      <dt>Session-start config</dt><dd id="audio-start">—</dd>
+      <dt>Effective (negotiated)</dt><dd id="audio-eff">—</dd>
+      <dt>Sample rate</dt><dd id="audio-sr">—</dd>
+      <dt>Processing period</dt><dd id="audio-period">—</dd>
+      <dt>Xruns since start</dt><dd id="audio-xruns">—</dd>
+      <dt>Restart</dt><dd id="audio-restart">—</dd>
+    </dl>
+    <p id="audio-status" role="status"></p>
+  </div>
+</dialog>
 
 <dialog id="sb-art-dialog" aria-labelledby="sb-art-title">
   <div class="dlg-head"><h3 id="sb-art-title">Edit pad</h3><button class="tool" id="sb-art-cancel">Cancel</button></div>
@@ -2972,6 +3003,7 @@ $("menubtn").addEventListener("click", (e) => { e.stopPropagation(); toggleMenu(
 document.addEventListener("click", (e) => { if (!e.target.closest(".menuwrap")) closeMenus(); if (!e.target.closest(".cmenu, .devb")) closeChanMenu(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeMenus(); closeChanMenu(); } });
 document.querySelectorAll("#mainmenu [data-op]").forEach((b) => b.addEventListener("click", () => { closeMenus(); send({ op: b.dataset.op }, false); }));
+$("m-audio")?.addEventListener("click", () => { closeMenus(); openAudio(); });
 
 // the first click on Delete arms it for 3 s, for that scene in this opening
 // of the menu only (a menu opened again, or another scene, asks again)
@@ -3890,6 +3922,62 @@ function setLayout(l) {
 // and the panels 10 times a second, which costs WebKit far less CPU.
 const SLOW_MS = 100;
 let slowAt = -Infinity;
+// ---- Audio Performance (Linux) --------------------------------------------
+const AUDIO_STANDARD = [0, 128, 256, 512, 1024];
+let audioReqShown = null;
+function audioText(n) { return n === 0 ? "Automatic (sound server default)" : n + " samples"; }
+function audioOptions(current, sr) {
+  const values = AUDIO_STANDARD.slice();
+  if (!values.includes(current)) values.push(current);
+  values.sort((a, b) => a - b);
+  const sel = $("audio-buffer");
+  sel.textContent = "";
+  for (const n of values) {
+    const o = document.createElement("option");
+    o.value = String(n);
+    const ms = n && sr ? " · " + (n * 1000 / sr).toFixed(2) + " ms" : "";
+    o.textContent = audioText(n) + ms + (n === current ? " · current" : "");
+    o.selected = n === current;
+    sel.append(o);
+  }
+}
+function renderAudio(S) {
+  const req = S.req ?? 0, start = S.reqStart ?? 0;
+  // Build the list when the saved value changes, not on every frame: a state
+  // frame must not overwrite a selection the user is about to save.
+  if (audioReqShown !== req && document.activeElement !== $("audio-buffer")) {
+    audioOptions(req, S.sr);
+    audioReqShown = req;
+  }
+  $("audio-req").textContent = audioText(req);
+  $("audio-start").textContent = audioText(start);
+  $("audio-eff").textContent = S.bs + " samples";
+  $("audio-sr").textContent = S.sr + " Hz";
+  $("audio-period").textContent = Number(S.period).toFixed(2) + " ms";
+  $("audio-xruns").textContent = String(S.xruns);
+  $("audio-restart").textContent = req !== start ? "Required — the saved size is used at the next start" : "Not required";
+  $("audio-apply").disabled = Number($("audio-buffer").value) === req;
+  if (S.status && S.status.startsWith("audio:")) $("audio-status").textContent = S.status.slice(6).trim();
+}
+function openAudio() {
+  $("audio-buffer").textContent = "";
+  audioReqShown = null;
+  if (last) renderAudio(last);
+  $("audio-status").textContent = "The configured value is a request; the effective value is what the server negotiated.";
+  $("audiodlg").showModal();
+  $("audio-buffer").focus();
+}
+$("audio-close")?.addEventListener("click", () => $("audiodlg").close());
+$("audio-buffer")?.addEventListener("change", () => { if (last) renderAudio(last); });
+$("audio-apply")?.addEventListener("click", async () => {
+  if (!last) return;
+  const n = Number($("audio-buffer").value);
+  $("audio-status").textContent = "Saving…";
+  const ok = await send({ op: "save", buffer: n }, true);
+  $("audio-status").textContent = ok === false ? "Not saved; see the message." : "Saving… the saved value and restart status appear here.";
+});
+$("audiodlg")?.addEventListener("close", () => { audioReqShown = null; if (last) renderAudio(last); });
+
 function render(S) {
   last = S;
   const now = performance.now();
@@ -4028,6 +4116,7 @@ function render(S) {
   });
 
   renderRecorder(S, now, full);
+  if (full && $("audiodlg").open) renderAudio(S);
   if (!full) return;
 
   // session
@@ -5328,7 +5417,8 @@ const EGG = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/4gIoSUNDX1BST0ZJ
 (() => {
   let active = false, bank = 0, banks = 1, generation = 0, pending = false, acting = 0, revision = "", panelState = null;
   let panelTimer, settingsTimer, masterBusy = false, importing = false, editArt = false;
-  let artTarget = null, nameTarget = null, draft = null, artDirty = false, editGeneration = 0, loadingArt = false, savingArt = false;
+  let artTarget = null, nameTarget = null, draft = null, editGeneration = 0, loadingArt = false, savingArt = false;
+  let originalArt = null, originalFields = null, originalName = "";
   let pickingSound = false, pickedSound = null, learning = false, fields = null, hotkeyNote = "";
   const artCache = new Map();
   const dialog = $("sb-art-dialog"), preview = $("sb-crop-image");
@@ -5389,6 +5479,7 @@ const EGG = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/4gIoSUNDX1BST0ZJ
         if (check.checked) fields.outputs.push(i);
         else fields.outputs = fields.outputs.filter((x) => x !== i);
         fields.outputs = [...new Set(fields.outputs)].sort((a, b) => a - b);
+        redrawPreview();
       });
       label.append(check, document.createTextNode(o.name));
       box.append(label);
@@ -5405,11 +5496,29 @@ const EGG = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/4gIoSUNDX1BST0ZJ
     $("sb-pad-midi").textContent = fields.midi ? (fields.midi_label || "assigned") : "none";
     renderPadOutputs();
   }
+  function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  function boardChanged() {
+    if (!nameTarget || !fields) return false;
+    if (pickedSound) return true;
+    if ($("sb-pad-name").value.trim() !== originalName) return true;
+    if (Number($("sb-pad-volume").value) !== Number(originalFields.volume_db)) return true;
+    if ($("sb-pad-retrigger").value !== originalFields.retrigger) return true;
+    if ($("sb-pad-loop").checked !== !!originalFields.looped) return true;
+    if (!same(fields.outputs, originalFields.outputs)) return true;
+    if (!same(fields.midi, originalFields.midi)) return true;
+    return ($("sb-pad-hotkey").value.trim() || null) !== originalFields.hotkey;
+  }
+  function artChanged() {
+    if (!draft && !originalArt) return false;
+    if (!draft || !originalArt) return true;
+    return draft.src !== originalArt.src || draft.zoom !== originalArt.zoom || draft.x !== originalArt.x || draft.y !== originalArt.y;
+  }
+  function isDirty() { return boardChanged() || artChanged(); }
   function redrawPreview() {
     preview.hidden = !draft;
     const name = $("sb-pad-name").value.trim();
     const adding = nameTarget && !nameTarget.number;
-    $("sb-art-save").disabled = !nameTarget || !name || loadingArt || savingArt || pickingSound || learning || (adding && !pickedSound);
+    $("sb-art-save").disabled = !nameTarget || !name || loadingArt || savingArt || pickingSound || learning || !isDirty() || (adding && !pickedSound);
     $("sb-pad-name").disabled = savingArt;
     $("sb-audio-choose").disabled = !nameTarget || savingArt || pickingSound;
     $("sb-art-cancel").disabled = pickingSound || savingArt;
@@ -5428,13 +5537,16 @@ const EGG = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/4gIoSUNDX1BST0ZJ
     const g = ++editGeneration;
     const slot = Number(pad.b.dataset.slot);
     const p = panelState.pads.find((x) => (x.slot || x.number) === slot) || null;
-    artTarget = p ? p.art_key : null; draft = null; artDirty = false; loadingArt = !!artTarget;
+    artTarget = p ? p.art_key : null; draft = null; loadingArt = !!artTarget;
     pickedSound = null; pickingSound = false; learning = false;
     fields = p ? {
       volume_db: p.volume_db ?? 0, retrigger: p.retrigger || "Stop", looped: !!p.looped,
       outputs: [...(p.outputs || [])], midi: p.midi ?? null, midi_label: p.midi_label ?? null, hotkey: p.hotkey ?? null,
     } : defaultFields();
+    originalFields = { ...fields, outputs: [...fields.outputs] };
     nameTarget = { number: p ? p.number : 0, slot, revision, name: p ? p.name : "" };
+    originalName = nameTarget.name;
+    originalArt = null;
     $("sb-art-title").textContent = p ? "Edit pad" : "Add sound pad";
     $("sb-pad-name").value = nameTarget.name;
     $("sb-audio-file").textContent = p && p.file ? p.file : "No sound assigned";
@@ -5451,6 +5563,7 @@ const EGG = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/4gIoSUNDX1BST0ZJ
       const a = await (artCache.get(artTarget) || storage("readonly", artTarget));
       if (g !== editGeneration) return;
       draft = a ? { ...a } : null;
+      originalArt = draft ? { ...draft } : null;
       $("sb-art-status").textContent = "Choose an image, then drag or zoom to frame it.";
     } catch (e) {
       if (g === editGeneration) $("sb-art-status").textContent = "Image storage unavailable: " + e.message;
@@ -5509,20 +5622,24 @@ const EGG = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/4gIoSUNDX1BST0ZJ
   $("sb-pad-volume").addEventListener("input", () => {
     if (fields) fields.volume_db = Number($("sb-pad-volume").value);
     $("sb-pad-volume-val").textContent = Number($("sb-pad-volume").value).toFixed(1) + " dB";
+    redrawPreview();
   });
   $("sb-pad-retrigger").addEventListener("change", () => {
     if (fields) fields.retrigger = $("sb-pad-retrigger").value;
+    redrawPreview();
   });
   $("sb-pad-loop").addEventListener("change", () => {
     if (fields) fields.looped = $("sb-pad-loop").checked;
+    redrawPreview();
   });
   $("sb-pad-hotkey").addEventListener("input", () => {
     if (fields) fields.hotkey = $("sb-pad-hotkey").value.trim() || null;
+    redrawPreview();
   });
   $("sb-pad-midi-clear").addEventListener("click", () => {
     if (!fields) return;
     fields.midi = null; fields.midi_label = null;
-    drawFields();
+    drawFields(); redrawPreview();
   });
   $("sb-pad-learn").addEventListener("click", async () => {
     if (!nameTarget || !nameTarget.number || savingArt) return;
@@ -5572,7 +5689,7 @@ const EGG = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/4gIoSUNDX1BST0ZJ
       const im = new Image(); im.src = src; await im.decode();
       if (!im.naturalWidth || !im.naturalHeight || im.naturalWidth * im.naturalHeight > 32000000 || Math.max(im.naturalWidth, im.naturalHeight) > 8192) throw new Error("Image dimensions exceed the 8192 px / 32 MP limit.");
       if (g !== editGeneration) return;
-      draft = { src, width: im.naturalWidth, height: im.naturalHeight, zoom: 1, x: .5, y: .5 }; artDirty = true;
+      draft = { src, width: im.naturalWidth, height: im.naturalHeight, zoom: 1, x: .5, y: .5 };
       $("sb-art-status").textContent = "Drag to reposition, zoom to crop. Animation is preserved.";
     } catch (e) {
       if (g === editGeneration) $("sb-art-status").textContent = "Cannot load image: " + e.message;
@@ -5581,10 +5698,10 @@ const EGG = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/4gIoSUNDX1BST0ZJ
     }
   });
   for (const k of ["zoom", "x", "y"]) $("sb-art-" + k).addEventListener("input", (e) => {
-    if (draft) { draft[k] = Number(e.target.value); artDirty = true; redrawPreview(); }
+    if (draft) { draft[k] = Number(e.target.value); redrawPreview(); }
   });
   $("sb-art-reset").addEventListener("click", () => {
-    if (draft) { Object.assign(draft, { zoom: 1, x: .5, y: .5 }); artDirty = true; redrawPreview(); }
+    if (draft) { Object.assign(draft, { zoom: 1, x: .5, y: .5 }); redrawPreview(); }
   });
   let drag = null;
   $("sb-crop").addEventListener("pointerdown", (e) => {
@@ -5598,37 +5715,38 @@ const EGG = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/4gIoSUNDX1BST0ZJ
     const w = Math.max(1, draft.width / draft.height) * draft.zoom - 1, h = Math.max(1, draft.height / draft.width) * draft.zoom - 1;
     if (w > 0) draft.x = clamp(drag.cx - (e.clientX - drag.x) / (size * w), 0, 1);
     if (h > 0) draft.y = clamp(drag.cy - (e.clientY - drag.y) / (size * h), 0, 1);
-    artDirty = true; redrawPreview();
+    redrawPreview();
   });
   for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) $("sb-crop").addEventListener(ev, () => { drag = null; });
   async function saveArt() {
     const name = $("sb-pad-name").value.trim();
-    if (!nameTarget || !name || savingArt || loadingArt || pickingSound || learning || (!nameTarget.number && !pickedSound)) return;
+    if (!nameTarget || !name || savingArt || loadingArt || pickingSound || learning || !isDirty() || (!nameTarget.number && !pickedSound)) return;
     savingArt = true; redrawPreview();
     const value = draft ? { ...draft } : null;
     try {
-      const payload = {
-        name,
-        volume_db: Number($("sb-pad-volume").value),
-        retrigger: $("sb-pad-retrigger").value,
-        looped: $("sb-pad-loop").checked,
-        outputs: [...fields.outputs],
-        midi: fields.midi,
-        hotkey: $("sb-pad-hotkey").value.trim() || null,
-      };
-      if (pickedSound) payload.sound = pickedSound;
-      if (!nameTarget.number) payload.slot = nameTarget.slot;
-      const reply = await request({ op: "save", number: nameTarget.number, revision: nameTarget.revision, json: JSON.stringify(payload) });
-      artTarget = reply.art_key;
-      nameTarget = { ...nameTarget, number: reply.number, revision: reply.revision, name };
-      pickedSound = null;
-      if (artDirty && artTarget) {
-        await storage("readwrite", artTarget, value);
-        artCache.set(artTarget, Promise.resolve(value));
-        pads.filter((p) => p.key === artTarget).forEach((p) => { p.key = null; renderArt(p, artTarget); });
-        artDirty = false;
+      let key = artTarget;
+      if (boardChanged()) {
+        const payload = {
+          name,
+          volume_db: Number($("sb-pad-volume").value),
+          retrigger: $("sb-pad-retrigger").value,
+          looped: $("sb-pad-loop").checked,
+          outputs: [...fields.outputs],
+          midi: fields.midi,
+          hotkey: $("sb-pad-hotkey").value.trim() || null,
+        };
+        if (pickedSound) payload.sound = pickedSound;
+        if (!nameTarget.number) payload.slot = nameTarget.slot;
+        const reply = await request({ op: "save", number: nameTarget.number, revision: nameTarget.revision, json: JSON.stringify(payload) });
+        key = reply.art_key;
+        nameTarget = { ...nameTarget, number: reply.number, revision: reply.revision, name };
+        revision = reply.revision;
       }
-      revision = reply.revision;
+      if (artChanged() && key) {
+        await storage("readwrite", key, value);
+        artCache.set(key, Promise.resolve(value));
+        pads.filter((p) => p.key === key).forEach((p) => { p.key = null; renderArt(p, key); });
+      }
       generation++;
       dialog.close();
       refresh();
@@ -5638,23 +5756,30 @@ const EGG = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/4gIoSUNDX1BST0ZJ
   $("sb-pad-name").addEventListener("input", redrawPreview);
   $("sb-art-save").addEventListener("click", saveArt);
   $("sb-art-remove").addEventListener("click", () => {
-    if (!savingArt && !loadingArt) { draft = null; artDirty = true; redrawPreview(); }
+    if (!savingArt && !loadingArt) { draft = null; redrawPreview(); }
   });
   $("sb-art-cancel").addEventListener("click", () => { if (!savingArt && !pickingSound) dialog.close(); });
   dialog.addEventListener("cancel", (e) => { if (savingArt || pickingSound) e.preventDefault(); });
   dialog.addEventListener("close", () => {
-    editGeneration++; artTarget = null; nameTarget = null; draft = null; artDirty = false;
+    editGeneration++; artTarget = null; nameTarget = null; draft = null; originalArt = null; originalFields = null; originalName = "";
     loadingArt = false; pickedSound = null; pickingSound = false; drag = null; fields = null; learning = false;
     redrawPreview();
   });
   $("sb-pad-delete").addEventListener("click", async () => {
     if (!nameTarget || !nameTarget.number || savingArt) return;
     if (!confirm("Remove this pad from the soundboard? The original audio file stays on disk.")) return;
+    const deletedArt = artTarget;
     savingArt = true; redrawPreview();
     try {
       const reply = await request({ op: "delete", number: nameTarget.number, revision: nameTarget.revision });
       revision = reply.revision;
       generation++;
+      if (deletedArt) {
+        try {
+          await storage("readwrite", deletedArt, null);
+          artCache.delete(deletedArt);
+        } catch (e) { toast("Pad removed; artwork cleanup failed: " + e.message, true); }
+      }
       dialog.close();
       refresh();
     } catch (e) { $("sb-art-status").textContent = "Could not remove the pad: " + e.message; }
@@ -5715,7 +5840,7 @@ const EGG = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/4gIoSUNDX1BST0ZJ
       b.dataset.ready = !!p && p.ready;
       pad.file = p ? p.file : null;
       b.classList.toggle("playing", playing);
-      b.setAttribute("aria-label", p ? "Pad " + p.number + ": " + p.name : "Empty pad " + (bank * 12 + i + 1));
+      b.setAttribute("aria-label", p ? "Pad " + slot + ": " + p.name : "Empty pad " + slot + ", add a sound");
       b.title = p ? (p.ready ? p.name : p.name + " — audio loading or unavailable; edit to change sound") : "Add a sound";
       number.textContent = String(bank * 12 + i + 1).padStart(2, "0") + (playing ? "  ▶" : "");
       name.textContent = p ? p.name : (live ? "+ Add sound" : "Empty");

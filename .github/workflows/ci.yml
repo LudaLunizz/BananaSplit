@@ -148,6 +148,10 @@ jobs:
       - name: Unit tests
         run: cargo test --locked --lib
 
+      - name: Headless engine lifecycle
+        if: runner.os == 'Linux'
+        run: cargo test --locked --test headless
+
       - name: The window drawn off screen
         if: runner.os == 'Linux'
         run: cargo test --locked --test shots

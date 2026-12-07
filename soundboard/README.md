@@ -67,6 +67,13 @@ then save. Existing pads can change their sound while keeping their artwork
 and position. A new bank is available when the last slot is occupied. The
 original audio file is referenced, not copied or renamed.
 
+The mixer starts the engine lazily, when the panel is first opened in that
+session; it then stays alive through Recorder/Soundboard switches. Until that
+first use (or unless a standalone soundboard is already running), the board's
+MIDI bindings and global shortcuts are not listening. This keeps a mixer whose
+panel is never opened free of the engine's idle cost. The standalone window
+and `--play`/`--stop` are unchanged.
+
 The panel and the engine talk over the same private loopback protocol the
 standalone window uses (`--play`, `--stop`): a token in a file only the user
 can read, one connection at a time, and no audio data in the mixer. The engine
@@ -75,6 +82,13 @@ shows the answers. A standalone soundboard that is already running is used as
 it is, and is left running when the mixer quits. The separate Windows/macOS
 native mixer window does not yet expose the panel; their browser control page
 does.
+
+The integrated panel's private protocol, lifecycle, platform limits and
+removal notes are in [docs/soundboard.md](../docs/soundboard.md). In brief:
+the mixer starts the engine lazily on the first panel use, keeps it through
+panel switches, and stops it with the mixer. On Windows/macOS the panel is in
+the browser page only; the companion packaging/discovery is not part of the
+verified integration. Flatpak is unsupported for the same reason.
 
 ## Sound files
 
@@ -124,6 +138,9 @@ bananasplit-soundboard --stop       # stop every pad
 `--play` and `--stop` talk to the running soundboard on 127.0.0.1 with a
 token it writes at start to `bananasplit/soundboard.remote` in the user's
 runtime folder (readable by that user only), like the mixer's own token.
+A manual `--headless` runs until SIGINT/SIGTERM. The mixer sets
+`BANANASPLIT_HEADLESS_STDIN=1` and holds a pipe, so its engine exits with the
+mixer instead.
 
 The board is saved in BananaSplit's config folder as `soundboard.json`.
 

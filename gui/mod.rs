@@ -169,6 +169,8 @@ const MAX_NAME: usize = 32;
 #[derive(Debug, PartialEq)]
 pub enum Request {
     Save,
+    /// Save a new requested audio period (frames; 0 = automatic).
+    BufferSize(u32),
     Reconnect,
     Quit,
     /// Rename channel (0..5 strips, 6..10 buses).
@@ -806,6 +808,10 @@ pub struct ChanView {
 pub struct Frame<'a> {
     pub info: &'a Info<'a>,
     pub cfg: &'a Config,
+    /// The config's buffer size when this audio session started. `cfg` holds
+    /// the saved value now; a difference means a restart is pending. The
+    /// effective value is `Info::buffer_size`, not this.
+    pub start_buffer_size: u32,
     pub meters: &'a [[f32; 2]; ROWS],
     /// Input levels (shown greyed while a channel is muted).
     pub in_meters: &'a [[f32; 2]; ROWS],
@@ -960,7 +966,11 @@ pub fn state_json(sh: &Shared, f: &Frame) -> String {
     let rtt = if measured { (i.lat_in + i.lat_out) as f64 * 1000.0 / i.sample_rate as f64 } else { 2.0 * period };
     o.push_str("{\"client\":");
     jstr(&mut o, i.client);
-    let _ = write!(o, ",\"sr\":{},\"bs\":{},\"period\":", i.sample_rate, i.buffer_size);
+    let _ = write!(
+        o,
+        ",\"sr\":{},\"bs\":{},\"req\":{},\"reqStart\":{},\"force\":{},\"period\":",
+        i.sample_rate, i.buffer_size, f.cfg.buffer_size, f.start_buffer_size, f.cfg.force_buffer_size
+    );
     jnum(&mut o, period, 2);
     o.push_str(",\"rtt\":");
     jnum(&mut o, rtt, 2);
@@ -2246,6 +2256,7 @@ mod tests {
                 &Frame {
                     info: &info,
                     cfg: &cfg,
+                    start_buffer_size: cfg.buffer_size,
                     meters: &meters,
                     in_meters: &in_meters,
                     conn: &["Firefox".into()],
@@ -2268,6 +2279,7 @@ mod tests {
         assert!(!json.contains('<') && !json.contains('>'));
         assert!(json.contains(r#""status":"saved\nok""#));
         assert!(json.contains(r#""rtt":8.00"#) && json.contains(r#""cpu":0.0"#));
+        assert!(json.contains(r#""req":128,"reqStart":128,"force":false"#), "{json}");
         assert!(json.contains(r#""id":"1","name""#) && json.contains(r#""id":"B2""#));
         assert!(json.contains(&format!(r#""link":true,"solo":false,"routes":{},"m":[-60.0,-12.5],"mi":[-30.0,-31.5],"conn":"Firefox","dev":"Yeti {lt}USB{gt}","cable":true,"apps":[],"eq":{{"on":false,"b":[[1,"lowshelf",100,0.0,0.71],[1,"bell",250,0.0,1.00],"#, 1 << B1)), "{json}");
         assert!(json.contains(r#""id":"B1","name":"Mic out","strip":false,"gain":0.0,"trim":0.0,"pan":0.00,"mute":false,"mono":false,"link":false,"routes":1,"from":1,"via":0,"limit":-6.0,"limGr":0.0,"m":"#), "{json}");

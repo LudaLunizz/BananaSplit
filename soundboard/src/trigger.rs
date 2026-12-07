@@ -78,6 +78,17 @@ pub(crate) struct PanelRequest {
     pub deadline: std::time::Instant,
 }
 
+/// The runtime note this process wrote, so an exiting engine never deletes
+/// another instance's note.
+struct OwnNote {
+    note: PathBuf,
+    text: String,
+    lock: PathBuf,
+    token: String,
+}
+
+static OWN_NOTE: Mutex<Option<OwnNote>> = Mutex::new(None);
+
 /// What the trigger threads share with the window.
 pub struct Shared {
     /// The board as the window last saved it.
@@ -243,6 +254,24 @@ impl Hotkeys {
         Hotkeys { manager: None, registered: Vec::new(), map: Arc::default(), unavailable: Some(why.into()) }
     }
 
+    /// No window: on Windows and macOS the shortcut manager needs an event
+    /// loop on its thread, so say so instead of registering dead bindings.
+    /// Linux X11 keeps the normal manager; Wayland already reports its own
+    /// limit in [`Hotkeys::new`].
+    pub fn new_headless(shared: &Arc<Shared>) -> Hotkeys {
+        #[cfg(any(windows, target_os = "macos"))]
+        {
+            let _ = shared;
+            Hotkeys::off(
+                "global shortcuts need a window event loop; use a desktop shortcut that runs bananasplit-soundboard --play N, or open the standalone window",
+            )
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
+        {
+            Hotkeys::new(shared)
+        }
+    }
+
     /// The manager, and a thread that presses pads on shortcut events.
     /// Must be called on the thread that runs the window's event loop.
     pub fn new(shared: &Arc<Shared>) -> Hotkeys {
@@ -393,7 +422,22 @@ pub fn serve(shared: Arc<Shared>) -> Result<(), String> {
     // lint-allow(flattened-error): the String is the crate's error type and shown to the user
     let port = l.local_addr().map_err(|e| e.to_string())?.port();
     let token = random_token();
-    write_private(&remote_note(), &format!("{port} {token}\n"))?;
+    let note = remote_note();
+    let lock_path = note.with_extension("lock");
+    let note_text = format!("{port} {token}\n");
+    claim_lock(&lock_path, &token)?;
+    if let Err(e) = write_private(&note, &note_text) {
+        release_lock(&lock_path, &token);
+        return Err(e);
+    }
+    if std::fs::read_to_string(&lock_path).map(|t| t.trim().to_string()).ok().as_deref() != Some(token.as_str()) {
+        // Another starter removed our lock in the window before the note existed.
+        if std::fs::read_to_string(&note).ok().as_deref() == Some(note_text.as_str()) {
+            remove_stale(&note);
+        }
+        return Err("another soundboard is starting".into());
+    }
+    *lock(&OWN_NOTE) = Some(OwnNote { note: note.clone(), text: note_text, lock: lock_path, token: token.clone() });
     std::thread::Builder::new()
         .name("remote".into())
         .spawn(move || {
@@ -460,13 +504,10 @@ pub(crate) fn panel_banks(slots: &std::collections::BTreeMap<usize, usize>) -> u
 pub(crate) fn panel_revision(board: &Board) -> String {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let mut h = DefaultHasher::new();
-    board.pads.len().hash(&mut h);
-    for p in &board.pads {
-        p.name.hash(&mut h);
-        p.path.hash(&mut h);
-        p.panel_slot.hash(&mut h);
-        p.panel_art.hash(&mut h);
-    }
+    // Every mutable board field: pads (name, path, slot, art, volume,
+    // retrigger, loop, MIDI, hotkey, outputs) and board outputs, master and
+    // columns. `to_json` is deterministic (serde field order).
+    board.to_json().hash(&mut h);
     format!("{:016x}", h.finish())
 }
 
@@ -770,9 +811,56 @@ pub fn send_remote(cmd: &Remote) -> Result<(), String> {
     }
 }
 
-/// Remove the note (at quit).
+/// Remove this process's note and lock (at quit), if they still hold our
+/// text. Another engine's files are left alone.
 pub fn remove_note() {
-    remove_stale(&remote_note());
+    let own = lock(&OWN_NOTE).take();
+    let Some(own) = own else { return };
+    if std::fs::read_to_string(&own.note).ok().as_deref() == Some(own.text.as_str()) {
+        remove_stale(&own.note);
+    }
+    release_lock(&own.lock, &own.token);
+}
+
+/// Claim the singleton lock with an exclusive create, replacing a lock whose
+/// engine no longer answers. The note is written after this, and checked again.
+fn claim_lock(path: &std::path::Path, token: &str) -> Result<(), String> {
+    for _ in 0..2 {
+        match create_new_private(path, token) {
+            Ok(()) => return Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                if send_remote(&Remote::Ping).is_ok() {
+                    return Err("the soundboard is already open".into());
+                }
+                remove_stale(path);
+            }
+            Err(e) => return Err(format!("cannot claim {}: {e}", path.display())),
+        }
+    }
+    Err("could not claim the soundboard runtime note".into())
+}
+
+fn create_new_private(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut f = options.open(path)?;
+    f.write_all(text.as_bytes())?;
+    f.write_all(b"\n")
+}
+
+fn release_lock(path: &std::path::Path, token: &str) {
+    if std::fs::read_to_string(path).map(|t| t.trim().to_string()).ok().as_deref() == Some(token) {
+        remove_stale(path);
+    }
 }
 
 /// Remove `path`; a file that is not there is fine, anything else is logged.

@@ -62,7 +62,9 @@ them. For what the program does, read the [README](README.md); for the HTTP API,
   the same engine without a window; the mixer starts it for the integrated
   panel and holds its stdin, so it stops when the mixer does. The panel uses
   the same private loopback protocol as `--play`; see
-  [soundboard/README.md](soundboard/README.md).
+  [soundboard/README.md](soundboard/README.md) and
+  [docs/soundboard.md](docs/soundboard.md) for the lifecycle, protocol and
+  platform boundary.
 
 ### Threads
 

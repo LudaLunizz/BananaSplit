@@ -440,6 +440,8 @@ fn run_gui(ctx: &mut Ctx, cfg: &mut Config, notes: Vec<String>, opts: &GuiOpts) 
                     };
                     last_save = Instant::now();
                 }
+                // Refused by Cmd::parse on this platform; kept exhaustive.
+                Request::BufferSize(_) => {}
                 Request::Rename(ch, name) => {
                     if ch < NUM_STRIPS {
                         cfg.strips[ch].name = name;
@@ -622,6 +624,7 @@ fn run_gui(ctx: &mut Ctx, cfg: &mut Config, notes: Vec<String>, opts: &GuiOpts) 
             &gui::Frame {
                 info: &info,
                 cfg,
+                start_buffer_size: cfg.buffer_size,
                 meters: view.meters(),
                 in_meters: view.in_meters(),
                 conn: &conn,

@@ -109,8 +109,22 @@ fn headless() {
         }
     };
     let ctx = eframe::egui::Context::default();
-    let mut app = app::App::new(&ctx, b, path, load_error);
+    let mut app = app::App::new_headless(&ctx, b, path, load_error);
+    let serve_error = match app.served() {
+        Ok(()) => None,
+        Err(why) => Some(why.to_string()),
+    };
+    if let Some(why) = serve_error {
+        app.flush();
+        trigger::remove_note();
+        exit_with(&why, 1);
+    }
     let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    // The mixer sets BANANASPLIT_HEADLESS_STDIN and holds a pipe: the engine
+    // lives exactly as long as its parent. A manually started `--headless`
+    // keeps running until SIGINT/SIGTERM (the same as `--headless` did before
+    // integrated mode), so existing scripts and the e2e suite are not tied
+    // to whatever stdin they happen to have.
     if std::env::var_os("BANANASPLIT_HEADLESS_STDIN").is_some() {
         let stop = stop.clone();
         std::thread::Builder::new()
