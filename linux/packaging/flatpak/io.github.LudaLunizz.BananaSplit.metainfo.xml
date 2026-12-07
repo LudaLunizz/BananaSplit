@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.35" date="2026-12-07">
+      <description>
+        <p>Start and play the Soundboard from the mixer (menu item and 9 pads), a true-peak bus limiter, a cleaner compressor, dithered 16-bit WAV recordings, and a fourth theme, STINKY.WAY; themes are now files anyone can make.</p>
+      </description>
+    </release>
     <release version="2.9.34" date="2026-12-06">
       <description>
         <p>Up to 8 inputs and 8 buses (V1-V5, B1-B3): the + and − buttons next to Inputs, Virtual and Outputs set how many are in use. It starts as before, with 6 inputs, V1-V3, B1 and B2.</p>
