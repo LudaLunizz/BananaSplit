@@ -32,6 +32,7 @@
 - **Multitrack recorder (MP3 or WAV) and player**, plus saved **scenes**. The recorder stops cleanly, and won't start, when less than 1 GB is free on its disk.
 - **Borders that tell you at a glance what a channel does.** Green: the selected channel. Blue: the buses playing to the output you listen on. Red: the channels being recorded. Yellow: the buses an app (Discord, OBS) takes sound from (Linux). Several can stack as rings.
 - **MIDI controllers.** Learn any fader, knob or button of a hardware MIDI controller to a fader, gain, pan, mute, solo, route, EQ (each band's frequency, gain and Q too), gate and compressor setting, limiter, record arm, player, VBAN stream or scene; motorised faders and LEDs follow along ([MIDI guide](docs/midi.md)). The same commands are open to scripts and decks through the documented [API v1](docs/api.md).
+- **Themes, and you can make your own.** Classic, Console, Milky Way (a moving night sky) and [STINKY.WAY](#themes), each in Dark and Light. A theme is one CSS file: [make one](gui/themes/README.md) and it ships with the next release, with your name on it.
 - **Desktop app** with its own window and tray icon. Also runs in a terminal or headless as a service.
 - **Updates itself** from the GitHub releases, installing only releases signed with BananaSplit's release key: on request (Menu ▸ Check for updates…), or automatically once you switch that on (off by default).
 
@@ -305,6 +306,19 @@ The in-app updater offers a release once it is published and **not** marked pre-
 
 **The release key** is kept off GitHub on purpose (not even as a secret), so the workflow can't sign. A release without `SHA256SUMS.txt.sig` is offered but never installed. Keep a backup of the key: without it, no installed BananaSplit can update itself to a new release. From 2.8.25 there is also a **backup key** (`BACKUP_SIGNING_KEY`), kept offline on a separate drive and never on the computer that signs releases. Its signature is accepted too, so if the release key is ever lost or leaked, the next release can be signed with the backup key and carry a new key pair.
 
+## Themes
+
+MENU ▸ Theme switches the whole look of the mixer page: the Linux window, and the page in a browser on every system (the Windows and macOS window draws its own look).
+
+| Theme | Made by |
+| --- | --- |
+| Classic | BananaSplit |
+| Console | BananaSplit |
+| Milky Way | BananaSplit |
+| STINKY.WAY: a black and green terminal look with a pixel skull | [StinkWind](https://github.com/StinkWind) |
+
+**Make your own.** A theme is a single CSS file in [`gui/themes/`](gui/themes/README.md): no Rust, HTML or JavaScript to touch, and it shows up in the menu by itself. Every theme is checked on each build and in CI (CSS only, nothing loaded from outside) and read by a maintainer before it goes in. Send it as a pull request, or use the [Share a theme](https://github.com/LudaLunizz/BananaSplit/issues/new?template=theme.yml) form.
+
 ## Contributing
 
 Issues and pull requests are welcome. Please run the tests for the platform you touched before opening a pull request. [CONTRIBUTING.md](CONTRIBUTING.md) has the setup and the exact commands, [ARCHITECTURE.md](ARCHITECTURE.md) is a map of the code, and [CHANGELOG.md](CHANGELOG.md) lists every release.
@@ -328,3 +342,5 @@ The VST 3 interfaces the Linux app talks to plug-ins through are declared from S
 The ASIO driver interface the Windows app uses is declared by hand from the ASIO 2 interface as Steinberg documents it; no ASIO SDK code is in BananaSplit or linked into it; see [NOTICE](NOTICE). ASIO is a trademark of Steinberg Media Technologies GmbH.
 
 BananaSplit is not made or endorsed by Steinberg.
+
+The STINKY.WAY theme (`gui/themes/stinkyway.css`) is by [StinkWind](https://github.com/StinkWind) (#355). Every contributed theme is credited in [Themes](#themes).

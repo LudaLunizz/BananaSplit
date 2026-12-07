@@ -1,0 +1,39 @@
+name: Share a theme
+description: Made a BananaSplit theme? Share it here, or open a pull request with the file
+labels: [theme]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A theme is one CSS file: [gui/themes/README.md](https://github.com/LudaLunizz/BananaSplit/blob/main/gui/themes/README.md) shows how, and lists the rules it must follow.
+        A pull request that adds only `gui/themes/<id>.css` is the quickest way in. If you'd rather not make one, attach the file here.
+  - type: input
+    id: name
+    attributes:
+      label: Theme name
+      placeholder: STINKY.WAY
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: The file, or a link to your pull request
+      description: Attach the .css file (or paste it in a code block).
+    validations:
+      required: true
+  - type: textarea
+    id: shots
+    attributes:
+      label: Screenshots
+      description: The main window in Dark (and Light, if your theme has its own).
+    validations:
+      required: true
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: Before you send it
+      options:
+        - label: The file passes `rustc --edition 2024 --test gui/theme_check.rs -o /tmp/theme-check && /tmp/theme-check`
+        - label: Every control is still visible and readable, in the sizes and layouts the mixer has
+        - label: I made it, and it may be shared under BananaSplit's licence (GPL-3.0-or-later)
+          required: true

@@ -3,6 +3,12 @@
 Issues and pull requests are welcome. This file is the setup and the exact
 commands; [ARCHITECTURE.md](ARCHITECTURE.md) says where things live.
 
+## Make a theme
+
+The easiest way to contribute: a theme is one CSS file in `gui/themes/`, with no
+Rust to build or touch. [gui/themes/README.md](gui/themes/README.md) shows how,
+and lists the rules a theme must follow (the build checks them).
+
 ## Setup
 
 You need a stable Rust toolchain, **1.95 or newer** (the `rust-version` of all

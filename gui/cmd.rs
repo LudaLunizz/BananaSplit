@@ -583,7 +583,12 @@ impl Cmd {
                 Cmd::Scene { name, act }
             }
             "theme" => Cmd::Theme(Theme::parse(f.req("v")?)?),
-            "look" => Cmd::Look(Look::parse(f.req("v")?)?),
+            "look" => Cmd::Look(match Look::parse(f.req("v")?)? {
+                Look::Other(id) if !super::THEME_FILES.iter().any(|t| t.id == id) => {
+                    return Err(format!("no theme {id:?}").into());
+                }
+                l => l,
+            }),
             "closetray" => Cmd::CloseToTray(f.flag()?),
             "skypause" => Cmd::SkyPause(f.flag()?),
             "skyauto" => Cmd::SkyAutopause(f.flag()?),
@@ -746,6 +751,7 @@ mod tests {
         assert_eq!(p("op=look&v=console"), Ok(Cmd::Look(Look::Console)));
         assert_eq!(p("op=look&v=milkyway"), Ok(Cmd::Look(Look::MilkyWay)));
         assert!(p("op=look&v=fancy").is_err());
+        assert_eq!(p("op=look&v=stinkyway"), Ok(Cmd::Look(Look::Other("stinkyway".into()))));
         assert_eq!(p("op=skypause&v=1"), Ok(Cmd::SkyPause(true)));
         assert_eq!(p("op=skypause&v=0"), Ok(Cmd::SkyPause(false)));
         assert_eq!(p("op=skyauto&v=off"), Ok(Cmd::SkyAutopause(false)));

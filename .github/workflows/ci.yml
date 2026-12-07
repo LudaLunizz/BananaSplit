@@ -28,6 +28,17 @@ jobs:
       - name: Check the crates' dependencies and the GUI contract
         run: sh scripts/check-structure.sh
 
+  # Themes come from anyone: every file in gui/themes/ must be plain CSS
+  # that loads nothing (gui/theme_check.rs; each app's build checks it too).
+  themes:
+    name: Theme check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check every theme file against the rules
+        run: rustc --edition 2024 --test gui/theme_check.rs -o "$RUNNER_TEMP/theme-check" && "$RUNNER_TEMP/theme-check"
+
   # The shared mixer core, on every system it ships on: config and recorder
   # have per-OS branches (config folder, `~` expansion, connect hints).
   core:

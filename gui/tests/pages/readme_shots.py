@@ -8,7 +8,7 @@ running, limits set, a take loaded in the player, VBAN on. Writes dark.png, ligh
 menu-bus.png and vban.png at 1920x1080. Needs Firefox and geckodriver on the PATH. Names, addresses and
 take times are made up (192.0.2.x is the documentation range).
 """
-import base64, copy, json, os, shutil, subprocess, sys, threading, time, urllib.request
+import base64, copy, glob, json, os, re, shutil, subprocess, sys, threading, time, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -16,6 +16,11 @@ outdir = sys.argv[1]
 label, page_path, platform, attr = 'readme', f'{HERE}/../../gui.html', 'linux', True
 os.makedirs(outdir, exist_ok=True)
 PAGE = open(page_path, encoding='utf-8').read()
+# the theme files of gui/themes/, put in as Hub::page() does (checked at build time, not here)
+for css in sorted(glob.glob(f'{HERE}/../../themes/*.css')):
+    tid, text = os.path.basename(css)[:-4], open(css, encoding='utf-8').read()
+    base = re.search(r'^\s*base:\s*(\w+)', text, re.M).group(1)
+    PAGE = PAGE.replace('<!-- THEMES: ', f'<style data-look="{tid}" data-base="{base}" media="not all">\n{text}\n</style>\n<!-- THEMES: ', 1)
 canned = lambda n: json.load(open(f'{HERE}/canned/{n}.json'))
 
 # ---- the fake backend ----------------------------------------------------------------------

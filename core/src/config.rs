@@ -347,7 +347,7 @@ impl Theme {
 
 /// The page's theme set: its whole look, each with a dark and a light
 /// version (`Theme` picks between those).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum Look {
     /// The look BananaSplit had up to 2.9.0.
     #[default]
@@ -356,31 +356,40 @@ pub enum Look {
     Console,
     /// Glass panels in light colours over a moving Milky Way (from 2.9.15).
     MilkyWay,
+    /// A theme file of `gui/themes/` by its file name (from 2.9.35). The page
+    /// shows Classic for one it does not have.
+    Other(String),
 }
 
 impl Look {
-    /// Every look, in the order they are offered.
+    /// The built-in looks, in the order they are offered.
     pub const ALL: [Look; 3] = [Look::Classic, Look::Console, Look::MilkyWay];
 
-    /// The word used in the config file: `classic`, `console` or `milkyway`.
-    pub fn as_str(self) -> &'static str {
+    /// The word used in the config file: `classic`, `console`, `milkyway` or a theme file's name.
+    pub fn as_str(&self) -> &str {
         match self {
             Look::Classic => "classic",
             Look::Console => "console",
             Look::MilkyWay => "milkyway",
+            Look::Other(id) => id,
         }
     }
 
-    /// Read `classic`, `console` or `milkyway` (any case, spaces around are ignored).
+    /// Read a look (any case, spaces around are ignored): a built-in one, or
+    /// a theme file's name (1-32 of a-z, 0-9 and -).
     ///
     /// # Errors
-    /// A message when `v` is none of those.
+    /// A message when `v` is neither.
     pub fn parse(v: &str) -> Result<Look, String> {
         let v = v.trim().to_ascii_lowercase();
-        Look::ALL
-            .into_iter()
-            .find(|l| l.as_str() == v)
-            .ok_or_else(|| format!("unknown look {v:?} (expected classic, console or milkyway)"))
+        if let Some(l) = Look::ALL.into_iter().find(|l| l.as_str() == v) {
+            return Ok(l);
+        }
+        let word = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+        if (1..=32).contains(&v.len()) && v.chars().all(word) && !v.starts_with('-') {
+            return Ok(Look::Other(v));
+        }
+        Err(format!("unknown look {v:?} (expected classic, console, milkyway or a theme's name)"))
     }
 }
 
@@ -1626,6 +1635,13 @@ mod tests {
         assert!(m.to_ini().contains("\nlook = milkyway\n"));
         assert_eq!(Config::parse(&m.to_ini()).unwrap(), m);
         assert_eq!(Look::parse(" Milkyway ").unwrap(), Look::MilkyWay);
+        assert_eq!(Look::parse("StinkyWay").unwrap(), Look::Other("stinkyway".into()));
+        for bad in ["", "-x", "a b", "a/b", "a\"b", &"x".repeat(33)] {
+            assert!(Look::parse(bad).is_err(), "{bad:?}");
+        }
+        m.gui.look = Look::Other("stinkyway".into());
+        assert!(m.to_ini().contains("\nlook = stinkyway\n"));
+        assert_eq!(Config::parse(&m.to_ini()).unwrap(), m);
         assert!(!text.contains("auto_update"), "off (the default) is not written: an older BananaSplit reads the file");
         assert!(!text.contains("listen"), "not asked yet: not written");
         assert!(
@@ -1655,7 +1671,7 @@ mod tests {
             "[strip1]\npan = left\n",
             "[strip1]\ntrim_db = nan\n",
             "[gui]\ntheme = blue\n",
-            "[gui]\nlook = fancy\n",
+            "[gui]\nlook = fancy theme\n",
             "[gui]\nzoom = 3\n",
             "[gui]\nzoom = x\n",
             "[gui]\nscene = ../x\n",

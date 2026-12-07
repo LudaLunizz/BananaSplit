@@ -117,7 +117,39 @@ pub use window::*;
 
 pub const DEFAULT_PORT: u16 = 8790;
 /// The page: one for all three systems, told its own by `<html data-platform>`.
-const PAGE: &str = include_str!("gui.html");
+const PAGE_HTML: &str = include_str!("gui.html");
+/// The page with the theme files of `gui/themes/` in it.
+static PAGE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| with_themes(PAGE_HTML, THEME_FILES));
+
+/// A theme file of `gui/themes/`, checked by the build script (`gui/theme_check.rs`).
+pub struct ThemeSheet {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub author: &'static str,
+    pub base: &'static str,
+    pub css: &'static str,
+}
+
+include!(concat!(env!("OUT_DIR"), "/themes.rs"));
+
+/// `html` with each theme's `<style>` and its button in MENU ▸ Theme.
+/// Their text was checked at build time: no `<` in the CSS, plain words in the rest.
+fn with_themes(html: &str, themes: &[ThemeSheet]) -> String {
+    let (mut styles, mut buttons) = (String::new(), String::new());
+    for t in themes {
+        let _ = writeln!(
+            styles,
+            "<style data-look=\"{}\" data-base=\"{}\" media=\"not all\">\n{}\n</style>",
+            t.id, t.base, t.css
+        );
+        let _ = write!(
+            buttons,
+            "<button data-look-v=\"{}\" title=\"{} by {}\">{}</button>",
+            t.id, t.name, t.author, t.name
+        );
+    }
+    html.replacen("<!-- THEMES: ", &format!("{styles}<!-- THEMES: "), 1).replacen("<!-- THEME BUTTONS -->", &buttons, 1)
+}
 /// The touch deck at `/deck` (shared: `core/src/deck.html`).
 const DECK: &str = bananasplit::DECK_PAGE;
 const MAX_HEAD: usize = 16 * 1024;
@@ -234,8 +266,7 @@ pub struct Hub {
     scene_list: Mutex<Vec<String>>,
     /// Index into THEMES, for the page as it is served.
     theme: AtomicU8,
-    /// Index into Look::ALL.
-    look: AtomicU8,
+    look: Mutex<Look>,
     zoom: AtomicU32,
     /// The Milky Way sky's pause; `sky_auto`: its automatic pause is on.
     sky: Mutex<sky::Governor>,
@@ -312,7 +343,7 @@ impl Hub {
             scenes,
             scene_list: Mutex::new(list),
             theme: AtomicU8::new(0),
-            look: AtomicU8::new(0),
+            look: Mutex::new(Look::Classic),
             zoom: AtomicU32::new(1f32.to_bits()),
             sky: Mutex::new(sky::Governor::default()),
             sky_auto: AtomicBool::new(true),
@@ -454,7 +485,7 @@ impl Hub {
     /// Theme, look and zoom of the page as it is served (no flash on load).
     pub fn set_look(&self, g: &GuiConfig) {
         self.theme.store(THEMES.iter().position(|t| *t == g.theme).unwrap_or(0) as u8, SeqCst);
-        self.look.store(Look::ALL.iter().position(|l| *l == g.look).unwrap_or(0) as u8, SeqCst);
+        *lock(&self.look) = g.look.clone();
         self.zoom.store(g.zoom.to_bits(), SeqCst);
         self.sky_auto.store(g.sky_autopause, SeqCst);
     }
@@ -478,7 +509,7 @@ impl Hub {
         let now = std::time::Instant::now();
         let auto = self.sky_auto.load(SeqCst);
         let seen = lock(&self.sky_seen).is_some_and(|t| now.duration_since(t) < SKY_SEEN_FOR);
-        let shown = Look::ALL[self.look.load(SeqCst) as usize % Look::ALL.len()] == Look::MilkyWay && seen;
+        let shown = *lock(&self.look) == Look::MilkyWay && seen;
         let mut g = lock(&self.sky);
         if !(auto && shown) {
             g.release_busy();
@@ -498,7 +529,7 @@ impl Hub {
 
     /// The page, which also learns what system it is on.
     fn page(&self) -> String {
-        self.themed(PAGE, &format!(" data-platform=\"{}\"", crate::gui_platform::PLATFORM))
+        self.themed(&PAGE, &format!(" data-platform=\"{}\"", crate::gui_platform::PLATFORM))
     }
 
     fn deck(&self) -> String {
@@ -509,7 +540,7 @@ impl Hub {
     /// Classic is the page's default look and gets no attribute.
     fn themed(&self, html: &str, extra: &str) -> String {
         let theme = THEMES[self.theme.load(SeqCst) as usize % THEMES.len()];
-        let look = Look::ALL[self.look.load(SeqCst) as usize % Look::ALL.len()];
+        let look = lock(&self.look).clone();
         let zoom = f32::from_bits(self.zoom.load(SeqCst));
         let mut attrs = match theme {
             Theme::Auto => format!(" data-zoom=\"{zoom}\""),
@@ -2556,7 +2587,7 @@ mod tests {
         assert!(DECK.contains(&format!("const NUM_STRIPS = {NUM_STRIPS}, BUS_IDS = {BUS_IDS:?};")));
         assert!(DECK.contains(&format!("const MIN_DB = {}, MAX_DB = {};", MIN_GAIN_DB, MAX_GAIN_DB)));
         let taper = |h: &str| h.lines().find(|l| l.starts_with("const TAPER")).map(str::to_string);
-        assert_eq!(taper(DECK), taper(PAGE), "deck and page faders use the same taper");
+        assert_eq!(taper(DECK), taper(&PAGE), "deck and page faders use the same taper");
         for op in ["gain", "mute", "solo", "route", "rec"] {
             assert!(DECK.contains(&format!("op: \"{op}\"")), "deck never sends {op}");
             assert!(
@@ -3220,5 +3251,30 @@ mod tests {
         h.close();
         h.recorder.shutdown();
         let _ = std::fs::remove_dir_all(&folder);
+    }
+}
+
+// its own tests run with the app's
+#[cfg(test)]
+#[path = "theme_check.rs"]
+mod theme_check;
+
+#[cfg(test)]
+mod theme_tests {
+    use super::{PAGE, THEME_FILES};
+
+    #[test]
+    fn every_theme_file_passes_and_is_in_the_page() {
+        assert!(THEME_FILES.iter().any(|t| t.id == "stinkyway" && t.author == "StinkWind"));
+        for t in THEME_FILES {
+            assert!(
+                PAGE.contains(&format!("<style data-look=\"{}\" data-base=\"{}\" media=\"not all\">", t.id, t.base))
+            );
+            assert!(PAGE.contains(&format!(
+                "<button data-look-v=\"{}\" title=\"{} by {}\">{}</button>",
+                t.id, t.name, t.author, t.name
+            )));
+        }
+        assert!(!PAGE.contains("<!-- THEME BUTTONS -->"));
     }
 }
