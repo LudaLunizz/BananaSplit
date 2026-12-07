@@ -87,7 +87,7 @@ use crate::cleanup::CleanRt;
 use crate::dynamics::{CG_CEILING, DuckRt, DynParams, DynRt, GUARD, K_KEY, duck_key_index};
 use crate::eq::{EqParams, EqRt};
 use crate::insert::{InsertTap, Slot};
-use crate::limiter::{LimitParams, LimitRt};
+use crate::limiter::{LimitParams, LimitRt, TruePeakRt};
 use crate::player::{PlayRt, PlayTap};
 use crate::recorder::{RecRt, RecTap};
 use crate::util::ramp;
@@ -683,7 +683,7 @@ pub struct Engine {
     dynamics: [DynRt; NUM_STRIPS],
     /// Hum remover and noise suppressor, before the dynamics.
     clean: [CleanRt; NUM_STRIPS],
-    limiters: [LimitRt; NUM_BUSES],
+    limiters: [TruePeakRt; NUM_BUSES],
     /// Per strip: the ducker and the clip guard (after the fader).
     ducks: [DuckRt; NUM_STRIPS],
     guards: [LimitRt; NUM_STRIPS],
@@ -722,7 +722,7 @@ impl Engine {
             eq: array::from_fn(|_| EqRt::new(48_000)),
             dynamics: array::from_fn(|_| DynRt::new(48_000)),
             clean: array::from_fn(|_| CleanRt::new(48_000)),
-            limiters: array::from_fn(|_| LimitRt::new(48_000)),
+            limiters: array::from_fn(|_| TruePeakRt::new(48_000)),
             ducks: array::from_fn(|_| DuckRt::new(48_000)),
             guards: array::from_fn(|_| LimitRt::new(48_000)),
             duck_gain: vec![1.0; NUM_STRIPS * MAX_FRAMES].into_boxed_slice(),

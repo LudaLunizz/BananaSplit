@@ -272,7 +272,7 @@ Every input strip has a ducker and a clip guard, in that order, after its fader 
 * The gain moves in dB, down over the attack and up over the release, so the music fades rather than jumps. Switched off while down, it comes back over the release.
 * **No added latency, any order:** the key is read in the same audio cycle, and every ducker reads its key before any strip is ducked, so two strips may duck each other and the order of the strips never matters. A strip set to duck itself does nothing.
 
-**Clip guard** (`clipguard = on`, `clipguard_ceiling` −24 to 0 dBFS, default −1): a ceiling at the very end of the strip. A sudden shout, a hot GAIN knob or a fader at +12 never leaves the strip above it, so nothing the strip sends clips on its way to the buses, the stream or a recording. It is the same brickwall as the [bus limiter](#bus-limiter) (no look-ahead, no added latency, a 5 ms hold and an 80 ms release, one gain for left and right), placed on the strip, so it works with any microphone. Below the ceiling the strip is unchanged. It cannot repair sound that clipped before it reached BananaSplit (in the microphone or the sound card): keep the sound card's input level below its top.
+**Clip guard** (`clipguard = on`, `clipguard_ceiling` −24 to 0 dBFS, default −1): a ceiling at the very end of the strip. A sudden shout, a hot GAIN knob or a fader at +12 never leaves the strip above it, so nothing the strip sends clips on its way to the buses, the stream or a recording. It is a brickwall like the [bus limiter](#bus-limiter) (a 5 ms hold and an 80 ms release, one gain for left and right), but on sample peaks with no look-ahead, so it adds no latency; placed on the strip, it works with any microphone. Keep the bus limiter for the true peak of what goes to a stream. Below the ceiling the strip is unchanged. It cannot repair sound that clipped before it reached BananaSplit (in the microphone or the sound card): keep the sound card's input level below its top.
 
 The DYN editor shows how far the ducker turns the strip down now and how far the clip guard held it down lately. In the API: `op=duck`, `op=clipguard`, `dynset` with the keys above, and `/strips/{1-6}/duck/...`, `/strips/{1-6}/clipguard/...` in API v1, which MIDI controllers can learn as well.
 
@@ -299,12 +299,18 @@ someone's headphones, where one loud moment is worse than a slightly squashed on
   meter; the top of the meter is *off*), or `limit_db` in a `[bus.X]` section (-40 to +12 dBFS; +12 or
   `off` is off, and is not written to the file), or `op=limit` / `/buses/{bus}/limit_db` in the API.
   Hold Ctrl while dragging or scrolling to move all five limiters together. Scenes leave the limit alone.
-* **What it does:** a peak lowers the gain at once (no attack time, no look-ahead), so the ceiling is
-  never passed; it holds a peak for 5 ms and lets go over about 80 ms, so bass and steady tones are not
-  chopped up wave by wave. Left and right share one gain. Lowering the limit acts at once; raising it
-  glides over one cycle.
-* **Off costs nothing:** at +12 the signal passes bit for bit and nothing is computed. Switched on, it
-  adds no latency. The LIM box and the fader's line brighten while it is limiting.
+* **What it does:** it limits the *true peak*: the waveform a DAC, an MP3 or an Opus stream rebuilds
+  between the samples, which can be up to 3 dB over the largest sample (it reads 8 points per sample
+  gap; ITU-R BS.1770 meters read 4). It sees each peak 1 ms early and turns the gain down smoothly before
+  it comes, so a limit of -1 dB means -1 dBTP (tested within 0.1 dB from 100 Hz to 20 kHz) and no sample
+  ever passes the limit. It holds the gain down for 5 ms and lets go over about 80 ms, so bass and steady
+  tones are not chopped up wave by wave. Left and right share one gain. Lowering the limit acts at once;
+  raising it glides over one cycle.
+* **Latency:** while it is on, the bus is about 1.2 ms late (59 samples at 48 kHz): the look-ahead.
+  Switching it on or off crossfades between the two, so the jump never clicks. Off, it adds none.
+* **Off costs nothing:** at +12 the signal passes bit for bit. On, it costs about 0.1 % of a CPU core
+  per bus while the sound stays well under the limit and about 0.6 % while it is limiting. The LIM box and
+  the fader's line brighten while it is limiting.
 * **What it is not:** a loudness meter or a compressor. If it works all the time, lower the fader
   (or use the [compressor](#gate-and-compressor) on the strips) instead of leaning on the limiter.
 
