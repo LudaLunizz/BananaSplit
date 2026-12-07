@@ -165,8 +165,9 @@ pub struct Mixer {
     pub(crate) dialog: Option<crate::dialogs::Dialog>,
     /// What the dialogs keep.
     pub(crate) dlg: crate::dialogs::DialogState,
-    /// The takes list's revision last fetched.
+    /// The takes list's revision last fetched, and when.
     takes_rev: Option<u64>,
+    takes_at: f64,
     /// The waveform last asked for: what, for which length, when, how often.
     wave_asked: Option<WaveAsked>,
     /// The header's Soundboard button: the recorder card shows pads 1-9
@@ -222,6 +223,12 @@ fn ask_wave(last: Option<&WaveAsked>, path: &str, secs: f64, rec_on: bool, faile
         }
         _ => true,
     }
+}
+
+/// Ask `GET` again? When what it answers changed, or (as the page does) a
+/// failed answer, a busy mixer, after 2 s.
+pub(crate) fn refetch(changed: bool, failed: bool, asked_at: f64, now: f64) -> bool {
+    changed || (failed && now - asked_at >= 2.0)
 }
 
 /// The size the layout is drawn for (points), with the classic 11 channels
@@ -826,7 +833,7 @@ impl Mixer {
                 let row = Rect::from_min_size(pos2(x0, y + (n / 3) as f32 * side), vec2(w, side - 6.0));
                 let r = cell(row, n % 3, 3, 6.0);
                 let pad = pads.get(n);
-                let resp = button(ui, id(("sbpad", n)), r, "", false, col::TEXT);
+                let resp = button(ui, id(("sbpad", n)), r, "", /* on = */ false, col::TEXT);
                 let name = pad.map_or_else(|| (n + 1).to_string(), |p| p.name.clone());
                 let c = if pad.is_some() { col::TEXT } else { col::DIM };
                 let clip = p.with_clip_rect(r);
@@ -1001,8 +1008,10 @@ impl Mixer {
         const TAKES: &str = "/api/takes";
         let p = ui.painter().clone();
         p.rect_filled(r, 4.0, col::WELL);
-        if self.takes_rev != Some(s.takes.rev) {
+        let failed = matches!(cx.sink.got(TAKES), Some(Err(_)));
+        if refetch(self.takes_rev != Some(s.takes.rev), failed, self.takes_at, cx.now) {
             self.takes_rev = Some(s.takes.rev);
+            self.takes_at = cx.now;
             cx.sink.fetch(TAKES);
         }
         let list: Vec<crate::state::Take> = match cx.sink.got(TAKES) {
@@ -1010,7 +1019,10 @@ impl Mixer {
             Some(Ok(j)) => serde_json::from_str::<Takes>(&j).map(|t| t.takes).unwrap_or_default(),
             _ => Vec::new(),
         };
-        let cur_key = s.player.take.clone().or_else(|| s.takes.newest.clone());
+        // the player's take only while it is in the list: one deleted, or left
+        // behind by a changed folder, kept the box on "no recordings" for good
+        let listed = |k: &String| list.iter().any(|t| &t.key == k);
+        let cur_key = s.player.take.clone().filter(listed).or_else(|| s.takes.newest.clone());
         let at = cur_key.as_ref().and_then(|k| list.iter().position(|t| &t.key == k));
         let inner = r.shrink(8.0);
         let title = match at.map(|i| &list[i]) {
@@ -1349,6 +1361,9 @@ mod tests {
     fn a_waveform_is_asked_again_when_its_take_grew_or_failed() {
         let p = "/api/wave?key=a&n=240";
         assert!(ask_wave(None, p, 3.0, false, false, 0.0), "first time");
+        assert!(refetch(true, false, 0.0, 0.0), "changed: at once");
+        assert!(!refetch(false, false, 0.0, 9.0), "answered: never again");
+        assert!(!refetch(false, true, 5.0, 6.0) && refetch(false, true, 5.0, 7.0), "failed: after 2 s");
         let a = WaveAsked { path: p.into(), secs: 3.0, at: 0.0, tries: 1 };
         assert!(!ask_wave(Some(&a), p, 3.0, false, false, 10.0), "the same take, answered");
         assert!(ask_wave(Some(&a), p, 30.0, false, false, 10.0), "the recording stopped at 30 s");

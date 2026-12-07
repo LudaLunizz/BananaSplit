@@ -378,6 +378,16 @@ impl Stream {
         unsafe { WaitForSingleObject(self.event.raw(), ms) == WAIT_OBJECT_0 }
     }
 
+    /// Is the stream still usable? One Windows took away (its device's
+    /// format changed, another app took it for itself, the audio service
+    /// restarted) stops signalling its event while the device stays listed,
+    /// so a wait that times out asks here.
+    fn alive(&self) -> bool {
+        let mut pad = 0u32;
+        // SAFETY: `self.client` owns an initialised IAudioClient; `pad` is a local out-pointer.
+        unsafe { (self.client.vt().GetCurrentPadding)(self.client.as_ptr(), &mut pad) >= 0 }
+    }
+
     /// Frames the render buffer can take right now.
     fn writable(&self) -> Result<u32, HRESULT> {
         let mut pad = 0u32;
@@ -722,6 +732,10 @@ fn capture_thread(s: Stream, mut prod: Producer, stop: &AtomicBool, stats: &Stat
     'run: while !stop.load(Relaxed) {
         let mut got_data = false;
         if !s.wait_ms(10) {
+            if !s.alive() {
+                stats.invalidated.store(true, Relaxed);
+                break 'run;
+            }
             // An idle endpoint (a virtual cable nothing plays into, an
             // unplugged microphone) produces no packets at all. Feed its ring
             // silence at real-time pace, or the strip's reader runs dry thirty
@@ -808,6 +822,10 @@ fn sink_thread(s: Stream, mut rd: DriftReader, stop: &AtomicBool, stats: &Stats,
     let mut glitches = 0;
     while !stop.load(Relaxed) {
         if !s.wait() {
+            if !s.alive() {
+                stats.invalidated.store(true, Relaxed);
+                break;
+            }
             continue;
         }
         let res = s.writable().and_then(|n| {
@@ -965,6 +983,10 @@ fn master_thread(out: Option<Stream>, mut cy: Cycle, master_bus: usize, stop: &A
         let n = match &out {
             Some(s) => {
                 if !s.wait() {
+                    if !s.alive() {
+                        stats.invalidated.store(true, Relaxed);
+                        break;
+                    }
                     continue;
                 }
                 match s.writable() {

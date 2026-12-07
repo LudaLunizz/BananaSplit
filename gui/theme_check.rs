@@ -107,34 +107,67 @@ fn header(css: &str) -> Result<(String, String, String), String> {
     Ok((name, author, base))
 }
 
-/// The CSS with every `url(...)` checked and taken out.
+/// The CSS with every `url(...)` checked and taken out. Strings and comments
+/// are read as CSS reads them: a `url(` inside one is not an image but text,
+/// checked (and refused) with the rest, so it cannot hide what follows it.
 fn images(css: &str) -> Result<String, String> {
     let mut out = String::with_capacity(css.len());
     let mut rest = css;
-    while let Some(i) = rest.to_ascii_lowercase().find("url(") {
-        out.push_str(&rest[..i]);
-        let after = &rest[i + 4..];
-        let end = after.find(')').ok_or("url( without )")?;
-        let inner = after[..end].trim().trim_matches(|c| c == '"' || c == '\'');
-        let low = inner.to_ascii_lowercase();
-        if let Some(svg) = low.strip_prefix("data:image/svg+xml,") {
-            let svg = percent_decoded(svg).replace("http://www.w3.org/2000/svg", "");
-            if let Some(b) =
-                BANNED_SVG.iter().find(|b| svg.contains(**b)).or_else(|| svg_handler(&svg).then_some(&"on...="))
-            {
-                return Err(format!("{b:?} in an SVG image: pictures only"));
+    while let Some(c) = rest.chars().next() {
+        let end = if let Some(comment) = rest.strip_prefix("/*") {
+            comment.find("*/").map_or(rest.len(), |e| e + 4)
+        } else if c == '"' || c == '\'' {
+            // a string ends at its quote, or (in CSS) at a line end
+            rest[1..].find([c, '\n', '\r', '\x0c']).map_or(rest.len(), |e| e + 2)
+        } else if rest.get(..4).is_some_and(|w| w.eq_ignore_ascii_case("url(")) {
+            let (inner, after) = url_arg(&rest[4..])?;
+            let low = inner.to_ascii_lowercase();
+            if let Some(svg) = low.strip_prefix("data:image/svg+xml,") {
+                let svg = percent_decoded(svg).replace("http://www.w3.org/2000/svg", "");
+                if let Some(b) =
+                    BANNED_SVG.iter().find(|b| svg.contains(**b)).or_else(|| svg_handler(&svg).then_some(&"on...="))
+                {
+                    return Err(format!("{b:?} in an SVG image: pictures only"));
+                }
+            } else if !RASTER.iter().any(|r| {
+                low.strip_prefix(r)
+                    .is_some_and(|data| data.chars().all(|c| c.is_ascii_alphanumeric() || "+/=".contains(c)))
+            }) {
+                return Err(format!(
+                    "url({}…): images only, as data:image/svg+xml,... or base64 png, gif, webp, jpeg",
+                    inner.chars().take(24).collect::<String>()
+                ));
             }
-        } else if !RASTER.iter().any(|r| low.starts_with(r)) {
-            return Err(format!(
-                "url({}…): images only, as data:image/svg+xml,... or base64 png, gif, webp, jpeg",
-                inner.chars().take(24).collect::<String>()
-            ));
-        }
-        out.push_str("none");
-        rest = &after[end + 1..];
+            out.push_str("none");
+            rest = after;
+            continue;
+        } else {
+            c.len_utf8()
+        };
+        out.push_str(&rest[..end]);
+        rest = &rest[end..];
     }
-    out.push_str(rest);
     Ok(out)
+}
+
+/// What follows `url(`: the image's text and the CSS after its `)`.
+fn url_arg(s: &str) -> Result<(&str, &str), String> {
+    // CSS's own white space only: anything else is part of the url
+    let ws = [' ', '\t', '\n', '\r', '\x0c'];
+    let body = s.trim_start_matches(ws);
+    let (inner, tail) = match body.chars().next() {
+        Some(q @ ('"' | '\'')) => {
+            let close = body[1..].find([q, '\n', '\r', '\x0c']).filter(|&e| body[1 + e..].starts_with(q));
+            let close = close.ok_or("url( with an open string")?;
+            (&body[1..=close], &body[close + 2..])
+        }
+        _ => {
+            let end = body.find(|c: char| matches!(c, ')' | '"' | '\'' | '(') || ws.contains(&c));
+            body.split_at(end.unwrap_or(body.len()))
+        }
+    };
+    let tail = tail.trim_start_matches(ws).strip_prefix(')');
+    Ok((inner, tail.ok_or("url(...) is not one image: write url(\"data:...\")")?))
 }
 
 /// `%3C` and the like turned back into their characters (lower case input).
@@ -262,7 +295,7 @@ mod tests {
                 ".a { background: url(data:image/svg+xml,%3Csvg%3E%3Cscript%3E%3C%2Fscript%3E%3C%2Fsvg%3E); }",
                 "script",
             ),
-            ("x", ".a { background: url(data:image/svg+xml,%3Csvg%20onload%3D%22x()%22%3E); }", "on...="),
+            ("x", ".a { background: url(\"data:image/svg+xml,%3Csvg%20onload%3D%22x()%22%3E\"); }", "on...="),
             (
                 "x",
                 ".a { background: url(data:image/svg+xml,%3Csvg%3E%3Cimage%20href%3D%22https%3A%2F%2Fe.example%22%2F%3E); }",
@@ -270,6 +303,18 @@ mod tests {
             ),
             ("x", ".a { background: url(data:image/svg+xml;base64,PHN2Zz4=); }", "images only"),
             ("x", ".a { width: expression(1); }", "expression"),
+            // a url( in a string or a comment may not hide what follows it
+            (
+                "x",
+                ".a { content: \"url(data:image/png;base64,\"; background: image-set(\"https://e.example/x.png\" 1x); } /* ) */",
+                "may not load",
+            ),
+            ("x", "/* url(data:image/png;base64, */ @import \"https://e.example/x.css\"; /* ) */", "may not load"),
+            ("x", ".a { content: 'url('data:image/svg+xml,;.b{x:image-set(y)}')'; }", "may not load"),
+            ("x", ".a { background: url(\u{a0}\"data:image/svg+xml,x)};.b{x:image-set(y)}/*\")*/ }", "one image"),
+            ("x", ".a { background: url(\"data:image/png;base64,AA\" x); }", "one image"),
+            ("x", ".a { background: url(\"data:image/png;base64,A;b{}\"); }", "images only"),
+            ("x", ".a { background: url(\"data:image/png;base64,AA); }", "open string"),
             ("classic", "", "built-in"),
             ("Bad Name", "", "file name"),
         ];

@@ -1127,6 +1127,8 @@ fn resolve(b: &Binding, r: &mut Rt, input: Input, hub: &Hub) -> Option<(Action, 
     let Action::Value(t) = &b.action else { return None };
     let cur = t.read(hub);
     let v = match (b.mode, input) {
+        // on/off: past halfway is on, with no pickup (as a 7-bit control below)
+        (Mode::Abs, Input::Pos(n)) if t.kind() == Kind::Flag => (n >= 0.5) as u8 as f32,
         (Mode::Abs, Input::Pos(n)) => {
             let c = t.norm_of(cur);
             let ok = !b.takeover || picks_up(r.last_in, r.wrote, n, c);
@@ -1715,6 +1717,21 @@ mod tests {
         assert_eq!(p(&mut d, [0xb0, 6, 127]), [(nrpn(3), Input::Pos(1.0))]);
         assert_eq!(p(&mut d, [0xb0, 6, 0]), [(nrpn(3), Input::Pos(0.0))]);
         assert_eq!(p(&mut d, [0xb0, 7, 127])[1], (Src::Cc14 { ch: 0, msb: 7 }, Input::Pos(1.0)), "a CC pair too");
+    }
+
+    /// An NRPN or 14-bit fader on a mute switches it both ways at once:
+    /// pickup waited for the fader to reach the mute's 0 or 1.
+    #[test]
+    fn a_fine_fader_on_an_on_off_target_needs_no_pickup() {
+        let h = super::super::tests::hub();
+        let mute = Target::parse("/strips/1/mute").unwrap();
+        let b = Binding::new(Src::Nrpn { ch: 0, param: 3 }, Action::Value(mute), Some(Mode::Abs), None, None).unwrap();
+        assert!(b.takeover, "pickup is on by default");
+        h.shared.strips[0].mute.store(true, Relaxed);
+        let mut r = Rt::default();
+        assert_eq!(resolve(&b, &mut r, Input::Pos(0.1), &h).and_then(|(_, v)| v), Some(0.0));
+        h.shared.strips[0].mute.store(false, Relaxed);
+        assert_eq!(resolve(&b, &mut r, Input::Pos(0.6), &h).and_then(|(_, v)| v), Some(1.0));
     }
 
     #[test]

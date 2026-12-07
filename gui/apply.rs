@@ -213,24 +213,23 @@ pub fn apply(hub: &Hub, cmd: Cmd) -> Result<String, ApiError> {
             Ok(if on { "EQ on" } else { "EQ off" }.into())
         }
         Cmd::Band { ch, band, on, kind, freq, gain_db, q } => {
+            // only the fields given: a fade or a MIDI knob may be moving another one
             let p = &sh.eq(ch).bands[band];
-            let mut b = p.load();
             if let Some(on) = on {
-                b.on = on;
+                p.on.store(on, SeqCst);
             }
             if let Some(k) = kind {
-                b.kind = k;
+                p.kind.store(k as u8, SeqCst);
             }
             if let Some(v) = freq {
-                b.freq = v;
+                p.freq.store(v);
             }
             if let Some(v) = gain_db {
-                b.gain_db = v;
+                p.gain_db.store(v);
             }
             if let Some(v) = q {
-                b.q = v;
+                p.q.store(v);
             }
-            p.store(&b);
             ok()
         }
         Cmd::EqReset { ch } => {
@@ -388,8 +387,7 @@ pub fn apply(hub: &Hub, cmd: Cmd) -> Result<String, ApiError> {
             ok()
         }
         Cmd::PlayTo { bus, on } => {
-            let m = hub.player.routes();
-            hub.player.set_routes(if on { m | 1 << bus } else { m & !(1u8 << bus) });
+            hub.player.set_route(bus, on);
             ok()
         }
         Cmd::OpenFolder => {

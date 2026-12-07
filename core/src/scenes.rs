@@ -297,6 +297,10 @@ impl SceneStore {
     /// [`SceneError::Name`], [`SceneError::NotAScene`] when a file of that
     /// name is not a scene, or [`SceneError::Io`].
     pub fn save(&self, name: &str, sh: &Shared) -> Result<(), SceneError> {
+        // one save at a time: two saves of a name would share its `.tmp` file
+        // (the page, MIDI and the tray each run on their own thread)
+        static SAVING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _one = SAVING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let path = self.path(name)?;
         if reserved(name.trim()) && !path.is_file() {
             return Err(SceneError::Name);
@@ -472,6 +476,26 @@ mod tests {
         store.save("new", &sh2).unwrap();
         let text = std::fs::read_to_string(scratch.path().join("new.ini")).unwrap();
         assert!(text.contains("[strip8]") && text.contains("[bus.B3]"), "{text}");
+    }
+
+    #[test]
+    fn saves_of_one_scene_at_once_all_succeed() {
+        let scratch = crate::scratch::Scratch::new("scenes-at-once");
+        let store = SceneStore::new(scratch.path().to_path_buf());
+        let sh = Shared::new();
+        std::thread::scope(|s| {
+            for t in 0..8u8 {
+                let (store, sh) = (&store, &sh);
+                s.spawn(move || {
+                    for _ in 0..20 {
+                        // a different text length each time, as a moving fader gives
+                        sh.strips[0].gain_db.store(-f32::from(t));
+                        store.save("Live", sh).unwrap();
+                    }
+                });
+            }
+        });
+        store.load("Live", &Shared::new()).unwrap();
     }
 
     #[test]

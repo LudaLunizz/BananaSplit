@@ -26,7 +26,8 @@
 use crate::gui::{FromWindow, Hello, ToWindow};
 use crate::tray::{Tray, TrayAction};
 use crate::win::ffi::{
-    FILE_TYPE_PIPE, GetFileType, GetStdHandle, GetSystemMetrics, HWND, STD_INPUT_HANDLE, SetForegroundWindow,
+    FILE_TYPE_PIPE, GetDpiForSystem, GetFileType, GetStdHandle, GetSystemMetrics, HWND, STD_INPUT_HANDLE,
+    SetForegroundWindow,
 };
 use bananasplit_ui::host::{Cmd, Host, OnClose, Options, Seen, Waker};
 use std::io::{BufRead, Write};
@@ -129,13 +130,14 @@ fn rgba(argb: &[u8]) -> Vec<u8> {
     argb.as_chunks::<4>().0.iter().flat_map(|p| [p[1], p[2], p[3], p[0]]).collect()
 }
 
-/// The primary screen in logical pixels. Asked before the window exists,
-/// while this process is not yet DPI-aware, so Windows answers in logical
-/// pixels already.
+/// The primary screen in logical pixels, the unit of the window's size. The
+/// manifest makes this process DPI-aware from the start, so Windows gives
+/// physical pixels: at 150 % the window opened half again too tall.
 fn screen() -> Option<(u32, u32)> {
     // SAFETY: plain Win32 calls without pointers.
-    let (w, h) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
-    (w > 0 && h > 0).then_some((w as u32, h as u32))
+    let (w, h, dpi) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), GetDpiForSystem()) };
+    let dpi = if dpi == 0 { 96 } else { dpi };
+    (w > 0 && h > 0).then(|| (w as u32 * 96 / dpi, h as u32 * 96 / dpi))
 }
 
 enum FromMixer {

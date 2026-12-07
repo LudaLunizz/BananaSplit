@@ -2329,7 +2329,8 @@ function setLimit(u, db, all, keep) {
     sendThrottled(b, "limit", { op: "limit", ch: b.ch, v: db });
   }
 }
-const busUis = () => ui.slice(NUM_STRIPS).filter((b) => b && b.limBox);
+// (the buses in use only: a hidden bus keeps its limit for when it comes back)
+const busUis = () => ui.slice(NUM_STRIPS).filter((b) => b && b.limBox && inUse(b.ch));
 // One step of the scroll wheel or the arrow keys from the limit `cur`. The
 // page sets at most 0 dB, but the config, a scene, MIDI or the API can set
 // up to +12: from above 0 a step down goes to 0 (not off), a step up is off.
@@ -3779,8 +3780,9 @@ function reachOf(S, from) {
   return seen;
 }
 
-// The key of a "From" key on a bus card: "1".."9", then "0".
-function srcKey(u, k) { return String((u.srcKeys.indexOf(k) + 1) % 10); }
+// The key of a "From" key on a bus card: "1".."9", then "0"; none from the
+// eleventh on (a larger layout has up to 15 sources).
+function srcKey(u, k) { const i = u.srcKeys.indexOf(k); return i >= 0 && i < 10 ? String((i + 1) % 10) : ""; }
 // No sound out of channel `x` now: muted, soloed out, or quiet.
 function silentCh(S, x) {
   const c = S.ch[x];
@@ -3926,10 +3928,10 @@ function render(S) {
           const loop = s >= NUM_STRIPS && (mine >> (s - NUM_STRIPS)) & 1;
           k.classList.toggle("loop", !!loop);
           k.classList.toggle("live", !!(direct || via) && liveInto(S, s, me));
-          const from = nameOf(S, s), to = nameOf(S, ch);
+          const from = nameOf(S, s), to = nameOf(S, ch), key = srcKey(u, k);
           setTitle(k, loop ? to + " already feeds " + from + ", so " + from + " can't feed " + to
             : (direct ? from + " goes straight into " + to : via ? from + " reaches " + to + " through another bus" : from + " does not reach " + to)
-              + ". Click (or key " + srcKey(u, k) + ") to " + (direct ? "stop sending " : "send ") + from + " straight into " + to);
+              + ". Click" + (key ? " (or key " + key + ")" : "") + " to " + (direct ? "stop sending " : "send ") + from + " straight into " + to);
         });
         const o = outEls[me];
         setText(o.nm, c.name || IDS[ch]);

@@ -259,7 +259,7 @@ number.
 | `vban` | `v` flag | VBAN on or off. | `VBAN on` / `VBAN off` |
 | `vbanport` | `v` | The UDP port to listen on, 1 to 65535. | `VBAN listens on UDP port 6980` |
 | `vbanin` | `slot` (`0` to `7`), any of `name` (1 to 16 printable ASCII characters, no space at either end), `from` (an IPv4 address, `any`, or empty), `strip` (`1` to `8`: the strip it plays into), `buffer` (ms, 0 to 200), `on` flag | One incoming stream. | `ok` |
-| `vbanout` | `slot` (`0` to `7`), any of `name`, `to` (an IPv4 address, or empty), `port`, `src` (`1` to `6`, `V1` to `B2`; the old `A1` to `A3` are accepted too), `format` (`int16`, `int24`, `int32`, `float32`), `channels` (`1` or `2`), `on` flag | One outgoing stream. | `ok` |
+| `vbanout` | `slot` (`0` to `7`), any of `name`, `to` (an IPv4 address, or empty), `port`, `src` (`1` to `8`, `V1` to `V5`, `B1` to `B3`; the old `A1` to `A3` are accepted too), `format` (`int16`, `int24`, `int32`, `float32`), `channels` (`1` or `2`), `on` flag | One outgoing stream. | `ok` |
 
 **Player**
 
@@ -585,7 +585,7 @@ A request that cannot be done is answered with a 4xx or 5xx status and its messa
 | 404 | An unknown path, a recording that is not there, no updater. |
 | 500 | A recording that is there but cannot be read (`/api/wave`). |
 | 405 | A method other than `GET` or `POST`. |
-| 408, 411, 413, 431 | A request that did not arrive in time, has no `Content-Length`, is too large, or has too large a header. |
+| 408, 411, 413, 431 | A request that did not arrive in time, is sent in chunks (`Transfer-Encoding`) instead of with a `Content-Length`, is too large, or has too large a header. |
 | 503 | Too many connections or event streams, the main loop is busy, or the system's devices cannot be listed. |
 
 ## Examples
@@ -599,7 +599,7 @@ curl -sN localhost:$P/api/events                                   # the state a
 
 curl -s -H "$H" --data 'op=gain&ch=0&v=-6' localhost:$P/api/cmd    # strip 1 to -6 dB   -> -6.0 dB
 curl -s -H "$H" --data 'op=mute&ch=3&v=1'  localhost:$P/api/cmd    # strip 4 muted      -> ok
-curl -s -H "$H" --data 'op=route&ch=6&bus=3&v=1' localhost:$P/api/cmd   # V1 sends to B1
+curl -s -H "$H" --data 'op=route&ch=8&bus=5&v=1' localhost:$P/api/cmd   # V1 sends to B1
 curl -s -H "$H" --data 'op=link&ch=0&v=1' localhost:$P/api/cmd && \
 curl -s -H "$H" -H "X-BananaSplit-Token: $T" --data 'op=rec&v=1' localhost:$P/api/cmd   # record strip 1
 curl -s -H "$H" --data 'op=scene&name=Live&act=load' localhost:$P/api/cmd

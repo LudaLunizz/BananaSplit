@@ -6,7 +6,7 @@
 
 use crate::board::{Board, MidiBind};
 use crate::mix::Player;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -345,7 +345,8 @@ pub fn serve(shared: Arc<Shared>) -> Result<(), String> {
             for conn in l.incoming().flatten() {
                 let _ = conn.set_read_timeout(Some(Duration::from_secs(2)));
                 let mut line = String::new();
-                let mut r = BufReader::new(&conn);
+                // one short line is a command: stop reading where no command can be
+                let mut r = BufReader::new((&conn).take(4096));
                 if r.read_line(&mut line).is_err() {
                     continue;
                 }

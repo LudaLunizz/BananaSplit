@@ -161,6 +161,11 @@ pub struct DialogState {
     pub restart_arm: f64,
     /// The updater's revision the update notes were asked for.
     pub upd_rev: Option<u64>,
+    /// When they were asked for (the window's clock, seconds).
+    pub upd_at: f64,
+    /// MIDI: Learn was clicked while the dialog is open (the state may not
+    /// say so yet).
+    pub midi_asked: bool,
 }
 
 const PATHS: &str = "/api/v1/paths";
@@ -220,12 +225,22 @@ impl Mixer {
                 })
             });
         if close || m.should_close() {
-            if d == Dialog::Cables && s.app.welcome {
-                sink.act(&[("op", "cables"), ("a", "seen")]);
-            }
-            self.dialog = None;
-            self.dlg.listen_pick = None;
+            self.close_dialog(d, s, sink);
         }
+    }
+
+    /// Dialog `d` closes (a button, Esc or a click outside it).
+    fn close_dialog(&mut self, d: Dialog, s: &State, sink: &dyn Sink) {
+        if d == Dialog::Cables && s.app.welcome {
+            sink.act(&[("op", "cables"), ("a", "seen")]);
+        }
+        // however it closes, learning stops: else the controller drives nothing for a minute
+        if d == Dialog::Midi && (self.dlg.midi_asked || s.midi.as_ref().is_some_and(|m| m.learn.is_some())) {
+            sink.send("midilearn", &[("op", "midi"), ("a", "stop")]);
+        }
+        self.dlg.midi_asked = false;
+        self.dialog = None;
+        self.dlg.listen_pick = None;
     }
 
     /// A text field that keeps what is typed until Enter or leaving it;
@@ -461,6 +476,7 @@ impl Mixer {
                 (None, false) => {
                     ui.horizontal(|ui| {
                         if ui.button("Learn a control").clicked() {
+                            self.dlg.midi_asked = true;
                             sink.send("midilearn", &[("op", "midi"), ("a", "learn")]);
                             sink.fetch(PATHS);
                         }
@@ -634,8 +650,10 @@ impl Mixer {
         };
         // the notes belong to the release the updater found last: ask again when it changed
         // (a check that ends while the dialog is open, not only when it opens)
-        if self.dlg.upd_rev != Some(u.rev) {
+        let (now, failed) = (ui.input(|i| i.time), matches!(sink.got(UPDATE), Some(Err(_))));
+        if crate::view::refetch(self.dlg.upd_rev != Some(u.rev), failed, self.dlg.upd_at, now) {
             self.dlg.upd_rev = Some(u.rev);
+            self.dlg.upd_at = now;
             sink.fetch(UPDATE);
         }
         ui.label(format!("This is BananaSplit {}.", u.current.as_deref().unwrap_or("?")));
@@ -900,6 +918,26 @@ mod tests {
         m.dialog = None;
         m.first_start(&s, &Quiet);
         assert_eq!(m.dialog, None, "each only once");
+    }
+
+    #[test]
+    fn closing_the_midi_dialog_stops_learning() {
+        struct Sent(std::cell::RefCell<Vec<String>>);
+        impl Sink for Sent {
+            fn send(&self, key: &str, f: &[(&str, &str)]) {
+                self.0.borrow_mut().push(format!("{key} {f:?}"));
+            }
+        }
+        let sink = Sent(Default::default());
+        let mut m = Mixer::default();
+        let s = State::default();
+        m.dialog = Some(Dialog::Midi);
+        m.close_dialog(Dialog::Midi, &s, &sink);
+        assert!(sink.0.borrow().is_empty(), "not learning: nothing to stop");
+        m.dlg.midi_asked = true; // Learn clicked, the state not there yet
+        m.close_dialog(Dialog::Midi, &s, &sink);
+        assert_eq!(*sink.0.borrow(), [r#"midilearn [("op", "midi"), ("a", "stop")]"#]);
+        assert!(!m.dlg.midi_asked && m.dialog.is_none());
     }
 
     #[test]

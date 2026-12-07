@@ -33,7 +33,7 @@ enum Status {
 
 /// What a background job sends back.
 enum Msg {
-    Loaded { id: u64, result: Result<Arc<Clip>, String> },
+    Loaded { id: u64, path: PathBuf, result: Result<Arc<Clip>, String> },
     Picked { purpose: Pick, paths: Vec<PathBuf> },
     SetUp(Result<Vec<String>, String>),
 }
@@ -112,7 +112,7 @@ impl Loader {
                         Ok(Arc::new(clip))
                     });
                     // The window is gone: stop.
-                    if tx.send(Msg::Loaded { id, result }).is_err() {
+                    if tx.send(Msg::Loaded { id, path, result }).is_err() {
                         return;
                     }
                 }
@@ -297,12 +297,19 @@ impl App {
         self.ids.remove(i);
         self.status.remove(i);
         lock(&self.shared.player).remove_pad(i);
-        self.selected = match self.selected {
+        let after = |x: Option<usize>| match x {
             Some(s) if s == i => None,
             Some(s) if s > i => Some(s - 1),
             s => s,
         };
+        self.selected = after(self.selected);
+        {
+            let mut learn = lock(&self.shared.learn);
+            *learn = after(*learn);
+        }
         self.changed();
+        // shortcuts point at pad numbers, which moved
+        self.shortcuts_changed();
     }
 
     fn swap_pads(&mut self, a: usize, b: usize) {
@@ -313,12 +320,19 @@ impl App {
         self.ids.swap(a, b);
         self.status.swap(a, b);
         lock(&self.shared.player).swap_pads(a, b);
-        if self.selected == Some(a) {
-            self.selected = Some(b);
-        } else if self.selected == Some(b) {
-            self.selected = Some(a);
+        let swap = |x: Option<usize>| match x {
+            Some(s) if s == a => Some(b),
+            Some(s) if s == b => Some(a),
+            s => s,
+        };
+        self.selected = swap(self.selected);
+        {
+            let mut learn = lock(&self.shared.learn);
+            *learn = swap(*learn);
         }
         self.changed();
+        // shortcuts point at pad numbers, which moved
+        self.shortcuts_changed();
     }
 
     /// The board changed: pass it on now, save it soon.
@@ -376,9 +390,9 @@ impl App {
     fn handle_messages(&mut self) {
         while let Ok(m) = self.rx.try_recv() {
             match m {
-                Msg::Loaded { id, result } => {
-                    let Some(i) = self.index_of(id) else {
-                        // Removed while it loaded.
+                Msg::Loaded { id, path, result } => {
+                    let Some(i) = self.index_of(id).filter(|&i| self.board.pads[i].path == path) else {
+                        // Removed, or given another file, while it loaded.
                         if let Ok(clip) = result {
                             self.loader.free(clip.frames.len() * 4);
                         }
@@ -392,7 +406,12 @@ impl App {
                             self.status[i] = Status::Ready { secs: clip.seconds(), via: clip.via, bytes };
                             lock(&self.shared.player).set_clip(i, Some(clip));
                         }
-                        Err(e) => self.status[i] = Status::Failed(e),
+                        Err(e) => {
+                            // (a second load of the same file failed: the first one goes too)
+                            self.forget(i);
+                            lock(&self.shared.player).set_clip(i, None);
+                            self.status[i] = Status::Failed(e);
+                        }
                     }
                 }
                 Msg::Picked { purpose, paths } => {
@@ -1175,6 +1194,39 @@ pub fn setup(ctx: &egui::Context) {
 mod tests {
     use super::*;
     use bananasplit_core::scratch::Scratch;
+
+    fn app_with(scratch: &Scratch, names: &[&str]) -> App {
+        let pads = names.iter().map(|n| Pad::for_file(&scratch.path().join(n))).collect();
+        App::offline(&egui::Context::default(), Board { pads, ..Board::default() }, scratch.path().join("board.json"))
+    }
+
+    /// A pad given another file while the first one still loaded plays the
+    /// new file: the old file's sound, arriving last, is dropped.
+    #[test]
+    fn a_late_sound_of_the_old_file_is_dropped() {
+        let scratch = Scratch::new("sb-late");
+        // (new.wav is never written: the only sound that can arrive is the old one)
+        let mut app = app_with(&scratch, &["new.wav"]);
+        let clip = Arc::new(Clip { frames: vec![0.0; 96], via: Via::Symphonia });
+        let old = scratch.path().join("old.wav");
+        app.tx.send(Msg::Loaded { id: app.ids[0], path: old, result: Ok(clip) }).unwrap();
+        app.handle_messages();
+        assert!(!matches!(app.status[0], Status::Ready { .. }), "the old file's sound was taken");
+    }
+
+    /// MIDI learn waits for the same pad after pads are moved or removed.
+    #[test]
+    fn learn_follows_its_pad() {
+        let scratch = Scratch::new("sb-learn");
+        let mut app = app_with(&scratch, &["a.wav", "b.wav", "c.wav"]);
+        *lock(&app.shared.learn) = Some(2);
+        app.swap_pads(1, 2);
+        assert_eq!(*lock(&app.shared.learn), Some(1));
+        app.remove_pad(0);
+        assert_eq!(*lock(&app.shared.learn), Some(0));
+        app.remove_pad(0);
+        assert_eq!(*lock(&app.shared.learn), None, "its pad is gone");
+    }
 
     #[test]
     fn a_folder_gives_its_sound_files_sorted() {

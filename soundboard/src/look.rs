@@ -20,7 +20,7 @@ pub struct Palette {
     pub edge: Color32,
     /// Separators (`--card-edge`).
     pub line: Color32,
-    /// Text (`--text`).
+    /// Body text: names, values and labels (`--text`).
     pub text: Color32,
     /// Quiet text (`--muted`).
     pub muted: Color32,

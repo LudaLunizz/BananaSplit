@@ -729,6 +729,9 @@ async function until(pred, what, ms = 4000) {
   await page.mouse.up();
   await page.keyboard.up("Control");
   await until((s) => [8, 9, 10, 13, 14].every((c) => s.ch[c].limit === 6), "Ctrl+click on it: every bus's limiter at +6 dB, not 0");
+  // (the buses in use only: V4 is hidden and keeps its own, off)
+  await sleep(300);
+  check((await state()).ch[11].limit === 12, "... but not hidden V4's: it keeps its own (off)");
   for (const c of [8, 9, 10, 13, 14]) await post({ op: "limit", ch: c, v: 12 });
   await until((s) => [8, 9, 10, 13, 14].every((c) => s.ch[c].limit === 12), "limiters off again");
   // Ctrl+wheel down on a bus meter: every limiter goes to this one's new level

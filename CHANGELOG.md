@@ -9,6 +9,21 @@ The text of each release is the "What's new" note of that release, kept in
 tag could not be found. Each release's files, checksums and signature are on
 the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
+## [Unreleased]
+
+* **Fixes from a full code review** (#368). No new feature.
+  * **Sound**: with the hum remover on and the noise suppressor off, a strip no longer lets the hum through for about a quarter of a second each time it is unmuted (or another strip's solo ends): the hum notches keep running while the strip is silent.
+  * **Mixer and API**: two saves of the same scene at the same moment (the page, MIDI, a script) both succeed and leave a scene that loads; setting one field of an EQ band no longer writes back the band's other fields (a fade on the gain could undo a frequency changed at the same moment); two changes of the player's "play to" buses at the same moment are both kept.
+  * **MIDI**: a 14-bit or NRPN fader in absolute mode on an on/off target (a mute, say) switches it at once; with pickup on, it waited for the fader to reach the very top or bottom.
+  * **Page**: Ctrl on a bus's LIM box moves the limiters of the buses in use only; it also changed the hidden buses' limits, which are kept for when they come back. With more than ten sources, a bus card's From hints no longer name a key for the eleventh one on (it was another source's key).
+  * **Window of Windows and macOS**: closing the MIDI dialog (Close, Esc or a click outside it) stops learning; the controller drove nothing for a minute. The take box no longer sticks on "No recordings yet" after the take that played was deleted or the recordings folder changed. Save scene keeps the dialog and the typed name open for a name the mixer would refuse, and says which characters are allowed. A takes list or update notes that did not arrive (a busy mixer) are asked for again after 2 s.
+  * **Windows**: a device Windows takes away while it stays in the list (its format changed in the Sound settings, another app took it for itself, the audio service restarted) is opened again within moments, as an unplugged one is; before, the whole mixer could stop until Reconnect. At a display scale above 100 %, the window no longer opens taller than the screen.
+  * **macOS**: a device switched to another sample rate (in Audio MIDI Setup or by a DAW) is followed at once; the mixer ran at the old rate for up to 10 seconds.
+  * **Linux**: trying a VST 3 plug-in in its helper no longer hangs for good when the plug-in starts a program of its own that keeps running, and a helper that hangs no longer keeps the mixer's JACK connection open after BananaSplit stops.
+  * **Soundboard**: a global shortcut or a MIDI learn in progress stays with its pad when pads are moved or removed (the shortcut played the pad that took its place). A pad given another file while the first one still loaded plays the new file (the old one could arrive last and win). The FFmpeg fallback no longer hangs on a file that makes FFmpeg print many errors. The `--play` listener reads at most 4 KB of a request.
+  * **Themes**: the theme check reads CSS strings and comments as a browser does, so a `url(` inside one can no longer hide the CSS after it from the check (the page's content rules still blocked such a load), and a base64 image must hold base64 only.
+  * **Docs**: `docs/api.md` and `docs/midi.md` give the channel numbers and ranges of the larger mixer (the route example sent the wrong channel), and 411 is the answer to a chunked request.
+
 ## [2.9.35] - 2026-12-07
 
 * **Start and play the Soundboard from the mixer** (#364). MENU ▸ **Soundboard…** opens the companion app (or its download page when it is not installed), and the new **Soundboard** button in the top bar swaps the recorder card for 9 pads that play pads 1-9 of the board. Hovering a route button or a bus's From button now names both ends, for example "Send Mic (1) to Music (V1)".
