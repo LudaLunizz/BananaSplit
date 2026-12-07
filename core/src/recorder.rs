@@ -818,7 +818,14 @@ impl WavWriter {
     fn new(file: File, format: Format, sample_rate: u32) -> io::Result<WavWriter> {
         let mut out = BufWriter::with_capacity(1 << 18, file);
         out.write_all(&wav_header(format, sample_rate, 0))?;
-        Ok(WavWriter { out, format, sample_rate, data_bytes: 0, buf: Vec::with_capacity(CHUNK_FRAMES * 8), dither: 0x9E37_79B9 })
+        Ok(WavWriter {
+            out,
+            format,
+            sample_rate,
+            data_bytes: 0,
+            buf: Vec::with_capacity(CHUNK_FRAMES * 8),
+            dither: 0x9E37_79B9,
+        })
     }
 
     fn write(&mut self, lr: &[f32]) -> io::Result<()> {

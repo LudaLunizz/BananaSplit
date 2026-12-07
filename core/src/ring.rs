@@ -597,23 +597,19 @@ impl RateReader {
     }
 }
 
-/// A [`DriftReader`] where both ends run at the same rate, a [`RateReader`]
-/// where they don't.
+/// A [`RateReader`] for any pair of rates. Equal rates used to get a
+/// [`DriftReader`] (2-point linear interpolation: -56 dB at 1 kHz, -16.5 dB at
+/// 10 kHz at 100 ppm drift); the sinc reader costs about 2 % of a core per
+/// stream and 1.06 ms of latency, and keeps the error under -100 dB.
 pub enum Reader {
-    /// Both ends run at the same rate: only the clock drift is corrected.
-    Drift(DriftReader),
-    /// The ring and the reader run at different rates: resample between them.
+    /// Resample between the ring's rate and the reader's (which may be equal).
     Rate(RateReader),
 }
 
 impl Reader {
     /// `target`: the fill level to keep, in frames at `fs_in` (the ring's rate).
     pub fn new(cons: Consumer, target: usize, fs_in: u32, fs_out: u32) -> Reader {
-        if fs_in == fs_out {
-            Reader::Drift(DriftReader::new(cons, target))
-        } else {
-            Reader::Rate(RateReader::new(cons, target, fs_in, fs_out))
-        }
+        Reader::Rate(RateReader::new(cons, target, fs_in, fs_out))
     }
 
     /// Produce `out_l.len()` frames from the inner reader. With `add`, the
@@ -622,7 +618,6 @@ impl Reader {
     #[inline]
     pub fn read(&mut self, out_l: &mut [f32], out_r: &mut [f32], add: bool) -> bool {
         match self {
-            Reader::Drift(r) => r.read(out_l, out_r, add),
             Reader::Rate(r) => r.read(out_l, out_r, add),
         }
     }
@@ -630,7 +625,6 @@ impl Reader {
     /// Number of times the ring ran dry or had to be trimmed, so far.
     pub fn glitches(&self) -> u32 {
         match self {
-            Reader::Drift(r) => r.glitches,
             Reader::Rate(r) => r.glitches,
         }
     }
@@ -941,11 +935,55 @@ mod tests {
         assert_eq!(rd.glitches, 1);
     }
 
+    /// A 10 kHz sine written 100 ppm fast, read in cycles of 128 frames through `read`: the
+    /// spread (dB, largest minus smallest) of the level over 10 ms windows of the settled tail.
+    /// Linear interpolation droops the top octave by up to 4 dB at some fractional positions
+    /// and not at others, so its level swings at the drift rate.
+    fn level_spread_db(mut read: impl FnMut(&mut [f32], &mut [f32]), mut p: Producer) -> f64 {
+        let w = 2.0 * std::f64::consts::PI * 10_000.0 / 48_000.0;
+        let (mut written, mut extra) = (0usize, 0.0f64);
+        let mut out = Vec::new();
+        for _ in 0..3000 {
+            extra += 0.0128; // one extra frame per 78 cycles
+            let n = 128 + extra as usize;
+            extra -= (extra as usize) as f64;
+            let l: Vec<f32> = (0..n).map(|i| (0.5 * (w * (written + i) as f64).sin()) as f32).collect();
+            written += n;
+            p.push_planar(&l, &l);
+            let (mut ol, mut or) = (vec![0.0; 128], vec![0.0; 128]);
+            read(&mut ol, &mut or);
+            out.extend_from_slice(&ol);
+        }
+        let tail = &out[out.len() - 192_000..];
+        let db: Vec<f64> = tail
+            .as_chunks::<480>()
+            .0
+            .iter()
+            .map(|c| 10.0 * (c.iter().map(|x| (*x as f64).powi(2)).sum::<f64>() / 480.0).log10())
+            .collect();
+        db.iter().cloned().fold(f64::MIN, f64::max) - db.iter().cloned().fold(f64::MAX, f64::min)
+    }
+
     #[test]
-    fn reader_picks_by_rate() {
-        let (_, c) = ring(64);
-        assert!(matches!(Reader::new(c, 16, 48_000, 48_000), Reader::Drift(_)));
-        let (_, c) = ring(64);
-        assert!(matches!(Reader::new(c, 16, 44_100, 48_000), Reader::Rate(_)));
+    fn equal_rates_get_the_sinc_reader_and_a_steady_high_note() {
+        let (p, c) = ring(8192);
+        let mut rd = Reader::new(c, 400, 48_000, 48_000);
+        let spread = level_spread_db(
+            |l, r| {
+                rd.read(l, r, false);
+            },
+            p,
+        );
+        assert!(spread < 0.1, "{spread} dB");
+        // the linear reader this replaced swings by several dB on the same signal
+        let (p, c) = ring(8192);
+        let mut old = DriftReader::new(c, 400);
+        let old_spread = level_spread_db(
+            |l, r| {
+                old.read(l, r, false);
+            },
+            p,
+        );
+        assert!(old_spread > 1.0, "{old_spread} dB");
     }
 }
