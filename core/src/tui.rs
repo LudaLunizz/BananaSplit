@@ -450,8 +450,8 @@ impl View {
             Key::Char(b'e') => {
                 p.on.fetch_xor(true, Relaxed);
             }
-            Key::Char(b'[') => self.sel = step_row(sh, self.sel, -1, true),
-            Key::Char(b']') => self.sel = step_row(sh, self.sel, 1, true),
+            Key::Char(b'[') => self.sel = step_row(sh, self.sel, -1, /* wrap = */ true),
+            Key::Char(b']') => self.sel = step_row(sh, self.sel, 1, /* wrap = */ true),
             Key::Char(b'E') | Key::Char(b'\r') | Key::Char(b'\n') => self.page = Page::Mixer,
             Key::Char(b'R') => return Action::Record,
             Key::Char(b'r') => return Action::Reconnect,
@@ -464,7 +464,7 @@ impl View {
     }
 
     fn handle_mixer(&mut self, sh: &Shared, key: Key) -> Action {
-        self.sel = step_row(sh, self.sel, 0, false);
+        self.sel = step_row(sh, self.sel, 0, /* wrap = */ false);
         // key 1 is the first bus in use, 2 the next, ...
         let bus_key = |c: u8| shown_buses(sh).get((c - b'1') as usize).copied();
         let is_strip = self.sel < NUM_STRIPS;
@@ -475,8 +475,10 @@ impl View {
             a.fetch_xor(true, Relaxed);
         };
         match key {
-            Key::Up | Key::Char(b'k') => self.sel = step_row(sh, self.sel, -1, false),
-            Key::Down | Key::Char(b'j') | Key::Char(b'\t') => self.sel = step_row(sh, self.sel, 1, false),
+            Key::Up | Key::Char(b'k') => self.sel = step_row(sh, self.sel, -1, /* wrap = */ false),
+            Key::Down | Key::Char(b'j') | Key::Char(b'\t') => {
+                self.sel = step_row(sh, self.sel, 1, /* wrap = */ false)
+            }
             Key::Left | Key::Char(b'h') => gain(self).store(step_gain(gain(self).load(), -1.0)),
             Key::Right | Key::Char(b'l') => gain(self).store(step_gain(gain(self).load(), 1.0)),
             Key::Char(b',') => gain(self).store(step_gain(gain(self).load(), -0.1)),
