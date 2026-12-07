@@ -293,6 +293,7 @@ fn run_gui(ctx: &mut Ctx, cfg: &mut Config, notes: Vec<String>, opts: &GuiOpts, 
 
     let port = gui::start(hub.clone(), opts.port, opts.explicit_port)?;
     gui::start_midi(&hub, mac::midi::io());
+    gui::soundboard::start_managed(&hub.client());
     gui::note_port(&hub, &cfg.client_name, port);
     let url = gui::url(port);
     let mut notes = notes;

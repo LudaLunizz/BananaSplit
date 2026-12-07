@@ -1370,7 +1370,7 @@ useLook(document.documentElement.dataset.look || "classic");
 #recorder[hidden], #soundboard[hidden], #rec-indicator[hidden] { display:none !important; }
 #soundboard { gap:10px; }
 .sb-head, .sb-actions { display:flex; align-items:center; justify-content:space-between; gap:6px; }
-#sb-pads { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); grid-auto-rows:auto; gap:6px; flex:0 0 auto; }
+#sb-pads { display:grid; grid-template-columns:repeat(var(--sb-cols,3),minmax(0,1fr)); grid-auto-rows:auto; gap:6px; flex:0 0 auto; }
 .sb-pad { position:relative; isolation:isolate; overflow:hidden; min-width:0; aspect-ratio:1; border:1px solid var(--raised-edge); border-radius:6px; background:var(--chip); color:var(--text); text-align:left; padding:8px; display:flex; flex-direction:column; justify-content:space-between; gap:4px; }
 .sb-pad:disabled { opacity:.48; cursor:default; }
 .sb-pad:not(:disabled):hover { border-color:var(--green); }
@@ -1380,7 +1380,26 @@ useLook(document.documentElement.dataset.look || "classic");
 #sb-note { color:var(--muted); min-height:2.6em; margin:0; overflow-wrap:anywhere; }
 .sb-help { margin:0; }
 .sb-actions button { flex:1; }
+#soundboard .sb-actions { display:grid; grid-template-columns:1fr 1fr; }
+#soundboard .sb-actions button { min-width:0; }
 #sb-stop { color:var(--red); }
+.sb-master { display:grid; grid-template-columns:auto minmax(0,1fr) 58px; align-items:center; gap:8px; }
+.sb-master input { width:100%; accent-color:var(--green); }
+.sb-master output { text-align:right; }
+.sb-status { display:flex; flex-wrap:wrap; align-items:center; gap:2px 8px; color:var(--muted); font-size:11px; line-height:1.5; }
+.sb-status .sb-sep { opacity:.45; }
+.sb-link { font:inherit; font-size:11px; color:var(--green); background:none; border:0; padding:0; cursor:pointer; text-decoration:underline; }
+.sb-link:disabled { color:var(--muted); cursor:default; text-decoration:none; }
+.sb-section { border-top:1px solid var(--panel-edge); padding-top:6px; }
+.sb-section summary { cursor:pointer; color:var(--muted); text-transform:uppercase; font-size:10px; letter-spacing:.04em; padding:2px 0; }
+.sb-section summary:hover { color:var(--text); }
+.sb-section > * + * { margin-top:6px; }
+.sb-out-row { display:grid; grid-template-columns:minmax(0,1fr) 92px 52px 42px auto; gap:4px; align-items:center; }
+.sb-out-row input, .sb-out-row select { min-width:0; width:100%; }
+.sb-out-row .tool { padding:2px 5px; }
+.sb-field { display:flex; align-items:center; gap:8px; color:var(--muted); }
+.sb-field input { width:64px; }
+#sb-settings-status, #sb-routing-status { min-height:1.4em; margin:0; color:var(--muted); font-size:11px; overflow-wrap:anywhere; }
 .sb-art { position:absolute; inset:0; overflow:hidden; pointer-events:none; z-index:-2; }
 .sb-art[hidden] { display:none; }
 .sb-art img, #sb-crop img { position:absolute; max-width:none; max-height:none; pointer-events:none; }
@@ -1406,6 +1425,18 @@ useLook(document.documentElement.dataset.look || "classic");
 .sb-pad.empty .sb-name { margin:auto; text-align:center; }
 .sb-pad.empty:not(:disabled):hover { color:var(--green); }
 #sb-art-status { min-height:2em; color:var(--muted); overflow-wrap:anywhere; margin:0; }
+.sb-range { display:grid; grid-template-columns:78px minmax(0,1fr) 52px; align-items:center; gap:8px; }
+.sb-range label { display:block; }
+.sb-range output { text-align:right; color:var(--muted); }
+.sb-check { display:flex !important; grid-template-columns:none !important; justify-content:flex-start; }
+#sb-art-dialog fieldset { border:1px solid var(--panel-edge); border-radius:4px; padding:6px 8px; margin:0; min-width:0; }
+#sb-art-dialog legend { color:var(--muted); padding:0 4px; }
+#sb-pad-outputs { display:flex; flex-wrap:wrap; gap:4px 12px; }
+#sb-pad-outputs label { display:flex; grid-template-columns:none; gap:5px; align-items:center; }
+.sb-learn { display:flex; align-items:center; gap:6px; color:var(--muted); flex-wrap:wrap; }
+.sb-learn .tool { padding:2px 6px; }
+.sb-learn b { color:var(--text); font-weight:normal; }
+.sb-danger { color:var(--red); }
 
 :root[data-look="stinkyway"] .sb-pad, :root[data-look="stinkyway"] .rec-modes button { border-radius:0; }
 </style>
@@ -1494,14 +1525,35 @@ useLook(document.documentElement.dataset.look || "classic");
         <button class="tool" id="sb-next" aria-label="Next soundboard bank">›</button>
       </div>
       <div id="sb-pads" role="group" aria-label="Sound pads"></div>
-      <p id="sb-note" role="status">Open the matching Soundboard companion to connect.</p>
-      <div class="sb-head"><span class="caps">Master</span><span class="num" id="sb-master">—</span></div>
+      <p id="sb-note" role="status">Starting the soundboard engine…</p>
+      <div class="sb-master"><span class="caps">Master</span><input type="range" id="sb-master" min="-60" max="12" step=".5" value="0" aria-label="Soundboard master volume" disabled><output class="num" id="sb-master-val" for="sb-master">0.0 dB</output></div>
       <div class="sb-actions">
-        <button class="tool" id="sb-art-mode" aria-pressed="false" disabled>Edit pads</button>
-        <button class="tool" id="sb-manage" disabled>Manage pads…</button>
+        <button class="tool" id="sb-add" disabled>Add sounds…</button>
+        <button class="tool" id="sb-folder" disabled>Add folder…</button>
+        <button class="tool" id="sb-art-mode" aria-pressed="false" disabled>Edit</button>
         <button class="tool" id="sb-stop" disabled>■ Stop all</button>
       </div>
-      <p class="caps sb-help">Sound follows the companion's VBAN outputs and mixer routing.</p>
+      <div class="sb-status" role="status">
+        <span id="sb-engine">Engine: —</span><span class="sb-sep">·</span>
+        <span id="sb-midi">MIDI: —</span>
+        <button class="sb-link" id="sb-midi-rescan" disabled>Rescan</button>
+      </div>
+      <details class="sb-section" id="sb-routing">
+        <summary>Outputs &amp; routing</summary>
+        <div id="sb-outputs"></div>
+        <div class="sb-actions">
+          <button class="tool" id="sb-output-add">Add output</button>
+          <button class="tool" id="sb-output-save">Apply routing</button>
+          <button class="tool" id="sb-setup">Set up in BananaSplit</button>
+        </div>
+        <p id="sb-routing-status" role="status">Each output is a VBAN stream the mixer plays into one strip.</p>
+      </details>
+      <details class="sb-section" id="sb-settings">
+        <summary>Soundboard settings</summary>
+        <label class="sb-field" title="This compact panel shows 2 to 4 columns; the standalone window uses 1 to 12.">Grid columns <input type="number" id="sb-columns" min="2" max="4" step="1" value="3"></label>
+        <button class="tool" id="sb-columns-save">Apply columns</button>
+        <p id="sb-settings-status" role="status">Pad sorting and routing are saved with the board.</p>
+      </details>
     </div>
   </section>
 </main>
@@ -1520,13 +1572,19 @@ useLook(document.documentElement.dataset.look || "classic");
   <div class="dlg-body">
     <label for="sb-pad-name">Pad name <input type="text" id="sb-pad-name" maxlength="120" autocomplete="off" spellcheck="false"></label>
     <div class="sb-sound-file"><span>Sound file</span><div><span id="sb-audio-file">No sound assigned</span><button class="tool" id="sb-audio-choose" type="button">Choose sound…</button></div></div>
+    <div class="sb-range"><label for="sb-pad-volume">Volume</label><input type="range" id="sb-pad-volume" min="-60" max="12" step=".5" value="0"><output id="sb-pad-volume-val" for="sb-pad-volume">0.0 dB</output></div>
+    <label for="sb-pad-retrigger">If playing <select id="sb-pad-retrigger"><option value="Stop">Stop it</option><option value="Restart">Start again</option><option value="Overlap">Play another copy</option></select></label>
+    <label class="sb-learn sb-check"><input type="checkbox" id="sb-pad-loop"> Loop until stopped</label>
+    <fieldset><legend>Plays into</legend><div id="sb-pad-outputs"></div></fieldset>
+    <div class="sb-learn"><span>MIDI</span><b id="sb-pad-midi">none</b><button class="tool" id="sb-pad-learn" type="button">Learn</button><button class="tool" id="sb-pad-midi-clear" type="button">Clear</button></div>
+    <label for="sb-pad-hotkey">Shortcut <input type="text" id="sb-pad-hotkey" placeholder="ctrl+alt+F1" maxlength="80" autocomplete="off" spellcheck="false"></label>
     <label for="sb-art-file">Image file <input type="file" id="sb-art-file" accept="image/*,.jpg,.jpeg,.png,.gif,.webp,.avif,.svg,.bmp,.ico,.apng,.tif,.tiff,.heic,.heif"></label>
     <div id="sb-crop" aria-label="Square image crop preview"><img id="sb-crop-image" alt="" hidden></div>
     <label>Zoom <input type="range" id="sb-art-zoom" min="1" max="5" step=".01" value="1"></label>
     <label>Horizontal <input type="range" id="sb-art-x" min="0" max="1" step=".01" value=".5"></label>
     <label>Vertical <input type="range" id="sb-art-y" min="0" max="1" step=".01" value=".5"></label>
     <p id="sb-art-status" role="status">Drag the image or use the sliders to frame your square.</p>
-    <div class="sb-actions"><button class="tool" id="sb-art-reset">Reset crop</button><button class="tool" id="sb-art-remove">Remove image</button><button class="tool primary" id="sb-art-save" disabled>Save changes</button></div>
+    <div class="sb-actions"><button class="tool sb-danger" id="sb-pad-delete" type="button" hidden>Delete pad…</button><button class="tool" id="sb-art-reset">Reset crop</button><button class="tool" id="sb-art-remove">Remove image</button><button class="tool primary" id="sb-art-save" disabled>Save changes</button></div>
   </div>
 </dialog>
 
@@ -5265,16 +5323,16 @@ const EGG = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/4gIoSUNDX1BST0ZJ
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !box.hidden) hide(); });
 })();
 
-// The right panel is only a view switch. Recorder and companion playback keep running.
+// The right panel is only a view switch. Recorder and companion playback keep
+// running. The companion runs headless, started by the mixer: one window.
 (() => {
-  let active = false, bank = 0, banks = 1, generation = 0, pending = false, acting = 0, timer, revision = "", actions = Promise.resolve();
-  // Art stays in the local UI profile; no image upload, new API, or CSP change.
-  // Store the original bytes as a data URL and a non-destructive crop so GIFs,
-  // animated WebP and APNG keep moving. Do not reassign img.src on every poll.
+  let active = false, bank = 0, banks = 1, generation = 0, pending = false, acting = 0, revision = "", panelState = null;
+  let panelTimer, settingsTimer, masterBusy = false, importing = false, editArt = false;
+  let artTarget = null, nameTarget = null, draft = null, artDirty = false, editGeneration = 0, loadingArt = false, savingArt = false;
+  let pickingSound = false, pickedSound = null, learning = false, fields = null, hotkeyNote = "";
   const artCache = new Map();
-  let editArt = false, artTarget = null, nameTarget = null, draft = null, artDirty = false, editGeneration = 0, loadingArt = false, savingArt = false;
-  let pickingSound = false, pickedSound = null;
   const dialog = $("sb-art-dialog"), preview = $("sb-crop-image");
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const artDb = new Promise((resolve, reject) => {
     const req = indexedDB.open("bananasplit-pad-art", 1);
     req.onupgradeneeded = () => req.result.createObjectStore("images");
@@ -5286,15 +5344,15 @@ const EGG = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/4gIoSUNDX1BST0ZJ
     const db = await artDb;
     return new Promise((resolve, reject) => {
       const tx = db.transaction("images", mode), store = tx.objectStore("images");
-      const req = mode === "readonly" ? store.get(key) : value ? store.put(value,key) : store.delete(key);
+      const req = mode === "readonly" ? store.get(key) : value ? store.put(value, key) : store.delete(key);
       tx.oncomplete = () => resolve(req.result);
       tx.onabort = tx.onerror = () => reject(tx.error || req.error || new Error("Image storage unavailable"));
     });
   }
   function cropImage(img, a) {
-    const w = Math.max(1,a.width/a.height)*a.zoom, h = Math.max(1,a.height/a.width)*a.zoom;
-    img.style.width = w*100+"%"; img.style.height = h*100+"%";
-    img.style.left = -(w-1)*a.x*100+"%"; img.style.top = -(h-1)*a.y*100+"%";
+    const w = Math.max(1, a.width / a.height) * a.zoom, h = Math.max(1, a.height / a.width) * a.zoom;
+    img.style.width = w * 100 + "%"; img.style.height = h * 100 + "%";
+    img.style.left = -(w - 1) * a.x * 100 + "%"; img.style.top = -(h - 1) * a.y * 100 + "%";
   }
   function renderArt(pad, key) {
     if (pad.key === key) return;
@@ -5303,59 +5361,111 @@ const EGG = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/4gIoSUNDX1BST0ZJ
     pad.b.classList.remove("has-art");
     pad.image.removeAttribute("src");
     if (!key) return;
-    if (!artCache.has(key)) {
-      const load = storage("readonly",key).catch(() => null);
-      artCache.set(key,load);
-    }
-    artCache.get(key).then(a => {
+    if (!artCache.has(key)) artCache.set(key, storage("readonly", key).catch(() => null));
+    artCache.get(key).then((a) => {
       if (pad.key !== key || !a) return;
-      cropImage(pad.image,a);
+      cropImage(pad.image, a);
       pad.image.src = a.src;
       pad.art.hidden = false;
       pad.b.classList.add("has-art");
     });
   }
+
+  // ---- the pad editor -----------------------------------------------------
+  function defaultFields() {
+    const outs = panelState ? panelState.outputs.length : 0;
+    return { volume_db: 0, retrigger: "Stop", looped: false, outputs: outs ? [0] : [], midi: null, midi_label: null, hotkey: null };
+  }
+  function renderPadOutputs() {
+    const box = $("sb-pad-outputs");
+    box.textContent = "";
+    const outs = panelState ? panelState.outputs : [];
+    outs.forEach((o, i) => {
+      const label = document.createElement("label");
+      const check = document.createElement("input");
+      check.type = "checkbox";
+      check.checked = fields.outputs.includes(i);
+      check.addEventListener("change", () => {
+        if (check.checked) fields.outputs.push(i);
+        else fields.outputs = fields.outputs.filter((x) => x !== i);
+        fields.outputs = [...new Set(fields.outputs)].sort((a, b) => a - b);
+      });
+      label.append(check, document.createTextNode(o.name));
+      box.append(label);
+    });
+    if (!outs.length) box.textContent = "No outputs yet. Add one under Outputs & routing.";
+  }
+  function drawFields() {
+    if (!fields) return;
+    $("sb-pad-volume").value = fields.volume_db;
+    $("sb-pad-volume-val").textContent = Number(fields.volume_db).toFixed(1) + " dB";
+    $("sb-pad-retrigger").value = fields.retrigger || "Stop";
+    $("sb-pad-loop").checked = !!fields.looped;
+    $("sb-pad-hotkey").value = fields.hotkey || "";
+    $("sb-pad-midi").textContent = fields.midi ? (fields.midi_label || "assigned") : "none";
+    renderPadOutputs();
+  }
   function redrawPreview() {
     preview.hidden = !draft;
     const name = $("sb-pad-name").value.trim();
-    $("sb-art-save").disabled = !nameTarget || !name || loadingArt || savingArt || pickingSound ||
-      (!nameTarget.number && !pickedSound) || (!pickedSound && !artDirty && name === nameTarget.name);
+    const adding = nameTarget && !nameTarget.number;
+    $("sb-art-save").disabled = !nameTarget || !name || loadingArt || savingArt || pickingSound || learning || (adding && !pickedSound);
     $("sb-pad-name").disabled = savingArt;
     $("sb-audio-choose").disabled = !nameTarget || savingArt || pickingSound;
     $("sb-art-cancel").disabled = pickingSound || savingArt;
     $("sb-art-remove").disabled = !draft || loadingArt || savingArt;
+    $("sb-pad-delete").hidden = !nameTarget || !nameTarget.number;
+    $("sb-pad-delete").disabled = savingArt || pickingSound;
+    $("sb-pad-learn").disabled = !nameTarget || !nameTarget.number || savingArt || !nameTarget.number;
+    $("sb-pad-midi-clear").disabled = !fields || !fields.midi || savingArt;
     if (!draft) { preview.removeAttribute("src"); return; }
     if (preview.getAttribute("src") !== draft.src) preview.src = draft.src;
-    cropImage(preview,draft);
-    $("sb-art-zoom").value=draft.zoom; $("sb-art-x").value=draft.x; $("sb-art-y").value=draft.y;
+    cropImage(preview, draft);
+    $("sb-art-zoom").value = draft.zoom; $("sb-art-x").value = draft.x; $("sb-art-y").value = draft.y;
   }
   async function openArt(pad) {
-    if (!pad.b.dataset.slot || dialog.open) return;
+    if (!pad.b.dataset.slot || dialog.open || !panelState) return;
     const g = ++editGeneration;
-    artTarget = pad.key; draft = null; artDirty = false; loadingArt = !!artTarget;
-    pickedSound = null; pickingSound = false;
-    nameTarget = {number:Number(pad.b.dataset.number)||0, slot:Number(pad.b.dataset.slot), revision, name:pad.key?pad.name.textContent:""};
-    $("sb-art-title").textContent = nameTarget.number ? "Edit pad" : "Add sound pad";
+    const slot = Number(pad.b.dataset.slot);
+    const p = panelState.pads.find((x) => (x.slot || x.number) === slot) || null;
+    artTarget = p ? p.art_key : null; draft = null; artDirty = false; loadingArt = !!artTarget;
+    pickedSound = null; pickingSound = false; learning = false;
+    fields = p ? {
+      volume_db: p.volume_db ?? 0, retrigger: p.retrigger || "Stop", looped: !!p.looped,
+      outputs: [...(p.outputs || [])], midi: p.midi ?? null, midi_label: p.midi_label ?? null, hotkey: p.hotkey ?? null,
+    } : defaultFields();
+    nameTarget = { number: p ? p.number : 0, slot, revision, name: p ? p.name : "" };
+    $("sb-art-title").textContent = p ? "Edit pad" : "Add sound pad";
     $("sb-pad-name").value = nameTarget.name;
-    $("sb-audio-file").textContent = pad.file || "No sound assigned";
+    $("sb-audio-file").textContent = p && p.file ? p.file : "No sound assigned";
     $("sb-audio-choose").textContent = nameTarget.number ? "Change sound…" : "Choose sound…";
     $("sb-art-file").value = "";
     $("sb-art-status").textContent = "Loading image…";
-    redrawPreview(); dialog.showModal();
+    $("sb-pad-learn").textContent = "Learn";
+    drawFields(); redrawPreview(); dialog.showModal();
     if (!artTarget) {
       $("sb-art-status").textContent = "Choose a sound to create this pad. Artwork is optional.";
       return;
     }
     try {
-      const a = await (artCache.get(artTarget) || storage("readonly",artTarget));
+      const a = await (artCache.get(artTarget) || storage("readonly", artTarget));
       if (g !== editGeneration) return;
-      draft = a ? {...a} : null;
+      draft = a ? { ...a } : null;
       $("sb-art-status").textContent = "Choose an image, then drag or zoom to frame it.";
-    } catch(e) {
+    } catch (e) {
       if (g === editGeneration) $("sb-art-status").textContent = "Image storage unavailable: " + e.message;
     } finally {
-      if (g === editGeneration) { loadingArt=false; redrawPreview(); }
+      if (g === editGeneration) { loadingArt = false; redrawPreview(); }
     }
+  }
+  async function pick(kind) {
+    const selection = await request({ op: "choose", kind });
+    let result;
+    do {
+      await sleep(250);
+      result = await request({ op: "pickstatus", id: selection.id });
+    } while (result.status === "pending");
+    return { ...result, id: selection.id };
   }
   $("sb-audio-choose").addEventListener("click", async () => {
     if (!nameTarget || savingArt || pickingSound) return;
@@ -5363,201 +5473,445 @@ const EGG = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/4gIoSUNDX1BST0ZJ
     pickingSound = true; redrawPreview();
     $("sb-art-status").textContent = "Choose a local sound file in the file picker.";
     try {
-      const selection = await request({op:"choose"});
-      let result;
-      do {
-        await new Promise(resolve=>setTimeout(resolve,250));
-        if(nameTarget!==target)return;
-        result=await request({op:"pickstatus",id:selection.id});
-      } while(result.status==="pending");
-      if(result.status==="chosen"){
-        pickedSound=selection.id;
-        $("sb-audio-file").textContent=result.file||"Selected sound";
-        if(!$("sb-pad-name").value.trim())$("sb-pad-name").value=(result.name||"Sound").slice(0,120);
-        $("sb-art-status").textContent="Sound selected. Save changes to assign it to this pad.";
+      const result = await pick("file");
+      if (nameTarget !== target) return;
+      if (result.status === "chosen") {
+        pickedSound = result.id;
+        $("sb-audio-file").textContent = result.file || "Selected sound";
+        if (!$("sb-pad-name").value.trim()) $("sb-pad-name").value = (result.name || "Sound").slice(0, 120);
+        if (result.revision) nameTarget.revision = result.revision;
+        $("sb-art-status").textContent = "Sound selected. Save changes to assign it to this pad.";
       } else {
-        // A new cancelled picker supersedes any earlier pending selection.
-        pickedSound=null;
-        $("sb-audio-file").textContent=target.number ? (pads.find(p=>p.b.dataset.slot===String(target.slot))?.file||"Current sound") : "No sound assigned";
-        $("sb-art-status").textContent="Sound selection cancelled.";
+        pickedSound = null;
+        $("sb-audio-file").textContent = target.number ? (panelState.pads.find((x) => (x.slot || x.number) === target.slot)?.file || "Current sound") : "No sound assigned";
+        $("sb-art-status").textContent = "Sound selection cancelled.";
       }
-    } catch(e) { pickedSound=null; $("sb-art-status").textContent=e.message; }
-    finally { if(nameTarget===target){pickingSound=false;redrawPreview();} }
+    } catch (e) { pickedSound = null; $("sb-art-status").textContent = e.message; }
+    finally { if (nameTarget === target) { pickingSound = false; redrawPreview(); } }
+  });
+  async function importSounds(kind) {
+    if (importing || !active) return;
+    importing = true;
+    $("sb-note").textContent = kind === "folder" ? "Choose a folder of sounds…" : "Choose sound files…";
+    try {
+      const result = await pick(kind);
+      if (result.status === "added") {
+        toast(`Added ${result.added} sound${result.added === 1 ? "" : "s"}.`);
+        if (result.revision) revision = result.revision;
+        generation++;
+        refresh(); loadSettings();
+      } else if (result.status === "cancelled") {
+        $("sb-note").textContent = "Import cancelled.";
+      }
+    } catch (e) { toast(e.message, true); }
+    finally { importing = false; }
+  }
+  $("sb-pad-volume").addEventListener("input", () => {
+    if (fields) fields.volume_db = Number($("sb-pad-volume").value);
+    $("sb-pad-volume-val").textContent = Number($("sb-pad-volume").value).toFixed(1) + " dB";
+  });
+  $("sb-pad-retrigger").addEventListener("change", () => {
+    if (fields) fields.retrigger = $("sb-pad-retrigger").value;
+  });
+  $("sb-pad-loop").addEventListener("change", () => {
+    if (fields) fields.looped = $("sb-pad-loop").checked;
+  });
+  $("sb-pad-hotkey").addEventListener("input", () => {
+    if (fields) fields.hotkey = $("sb-pad-hotkey").value.trim() || null;
+  });
+  $("sb-pad-midi-clear").addEventListener("click", () => {
+    if (!fields) return;
+    fields.midi = null; fields.midi_label = null;
+    drawFields();
+  });
+  $("sb-pad-learn").addEventListener("click", async () => {
+    if (!nameTarget || !nameTarget.number || savingArt) return;
+    if (learning) {
+      learning = false;
+      await request({ op: "learncancel" }).catch(() => {});
+      $("sb-pad-learn").textContent = "Learn";
+      $("sb-art-status").textContent = "MIDI learning cancelled.";
+      return;
+    }
+    learning = true;
+    $("sb-pad-learn").textContent = "Cancel";
+    $("sb-art-status").textContent = "Press a pad, key or button on the controller…";
+    try {
+      await request({ op: "learn", number: nameTarget.number });
+      for (let i = 0; i < 120 && learning; i++) {
+        await sleep(250);
+        const s = await request({ op: "learnstatus" });
+        if (s.pad === null) {
+          if (s.midi) { fields.midi = s.midi; fields.midi_label = s.label || "assigned"; }
+          if (s.revision) nameTarget.revision = s.revision;
+          break;
+        }
+      }
+      if (learning) {
+        await request({ op: "learncancel" }).catch(() => {});
+        $("sb-art-status").textContent = "No MIDI message arrived. Try again.";
+      } else {
+        $("sb-art-status").textContent = fields.midi ? "MIDI learned. Save changes to keep it." : "MIDI learning cancelled.";
+      }
+    } catch (e) { $("sb-art-status").textContent = e.message; }
+    finally { learning = false; $("sb-pad-learn").textContent = "Learn"; drawFields(); redrawPreview(); }
   });
   $("sb-art-file").addEventListener("change", async () => {
-    const f=$("sb-art-file").files[0]; if (!f || savingArt) return;
-    const g=++editGeneration; loadingArt=true; redrawPreview();
+    const f = $("sb-art-file").files[0]; if (!f || savingArt) return;
+    const g = ++editGeneration; loadingArt = true; redrawPreview();
     try {
-      if (f.size > 8*1024*1024) throw new Error("Image exceeds 8 MiB. Choose a smaller file.");
-      const ext=f.name.split(".").pop().toLowerCase();
-      const types={jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png",apng:"image/apng",gif:"image/gif",webp:"image/webp",avif:"image/avif",svg:"image/svg+xml",bmp:"image/bmp",ico:"image/x-icon",tif:"image/tiff",tiff:"image/tiff",heic:"image/heic",heif:"image/heif"};
-      const mime=f.type.startsWith("image/")?f.type:types[ext];
+      if (f.size > 8 * 1024 * 1024) throw new Error("Image exceeds 8 MiB. Choose a smaller file.");
+      const ext = f.name.split(".").pop().toLowerCase();
+      const types = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", apng: "image/apng", gif: "image/gif", webp: "image/webp", avif: "image/avif", svg: "image/svg+xml", bmp: "image/bmp", ico: "image/x-icon", tif: "image/tiff", tiff: "image/tiff", heic: "image/heic", heif: "image/heif" };
+      const mime = f.type.startsWith("image/") ? f.type : types[ext];
       if (!mime) throw new Error("Choose an image file.");
-      const src=await new Promise((resolve,reject)=>{
-        const reader=new FileReader(); reader.onload=()=>resolve(reader.result); reader.onerror=()=>reject(reader.error);
-        reader.readAsDataURL(f.slice(0,f.size,mime));
+      const src = await new Promise((resolve, reject) => {
+        const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(f.slice(0, f.size, mime));
       });
-      const im=new Image(); im.src=src; await im.decode();
-      if (!im.naturalWidth || !im.naturalHeight || im.naturalWidth*im.naturalHeight>32000000 || Math.max(im.naturalWidth,im.naturalHeight)>8192) throw new Error("Image dimensions exceed the 8192 px / 32 MP limit.");
-      if (g!==editGeneration) return;
-      draft={src,width:im.naturalWidth,height:im.naturalHeight,zoom:1,x:.5,y:.5}; artDirty=true;
-      $("sb-art-status").textContent="Drag to reposition, zoom to crop. Animation is preserved.";
-    } catch(e) {
-      if (g===editGeneration) $("sb-art-status").textContent="Cannot load image: "+e.message;
+      const im = new Image(); im.src = src; await im.decode();
+      if (!im.naturalWidth || !im.naturalHeight || im.naturalWidth * im.naturalHeight > 32000000 || Math.max(im.naturalWidth, im.naturalHeight) > 8192) throw new Error("Image dimensions exceed the 8192 px / 32 MP limit.");
+      if (g !== editGeneration) return;
+      draft = { src, width: im.naturalWidth, height: im.naturalHeight, zoom: 1, x: .5, y: .5 }; artDirty = true;
+      $("sb-art-status").textContent = "Drag to reposition, zoom to crop. Animation is preserved.";
+    } catch (e) {
+      if (g === editGeneration) $("sb-art-status").textContent = "Cannot load image: " + e.message;
     } finally {
-      if (g===editGeneration) {loadingArt=false;redrawPreview();}
+      if (g === editGeneration) { loadingArt = false; redrawPreview(); }
     }
   });
-  for (const k of ["zoom","x","y"]) $("sb-art-"+k).addEventListener("input",e=>{if(draft){draft[k]=Number(e.target.value);artDirty=true;redrawPreview();}});
-  $("sb-art-reset").addEventListener("click",()=>{if(draft){Object.assign(draft,{zoom:1,x:.5,y:.5});artDirty=true;redrawPreview();}});
-  let drag=null;
-  $("sb-crop").addEventListener("pointerdown",e=>{
-    if(!draft || e.button!==0)return;
-    drag={id:e.pointerId,x:e.clientX,y:e.clientY,cx:draft.x,cy:draft.y};
+  for (const k of ["zoom", "x", "y"]) $("sb-art-" + k).addEventListener("input", (e) => {
+    if (draft) { draft[k] = Number(e.target.value); artDirty = true; redrawPreview(); }
+  });
+  $("sb-art-reset").addEventListener("click", () => {
+    if (draft) { Object.assign(draft, { zoom: 1, x: .5, y: .5 }); artDirty = true; redrawPreview(); }
+  });
+  let drag = null;
+  $("sb-crop").addEventListener("pointerdown", (e) => {
+    if (!draft || e.button !== 0) return;
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, cx: draft.x, cy: draft.y };
     e.currentTarget.setPointerCapture(e.pointerId);
   });
-  $("sb-crop").addEventListener("pointermove",e=>{
-    if(!drag || !draft || drag.id!==e.pointerId)return;
-    const size=e.currentTarget.getBoundingClientRect().width;
-    const w=Math.max(1,draft.width/draft.height)*draft.zoom-1,h=Math.max(1,draft.height/draft.width)*draft.zoom-1;
-    if(w>0)draft.x=clamp(drag.cx-(e.clientX-drag.x)/(size*w),0,1);
-    if(h>0)draft.y=clamp(drag.cy-(e.clientY-drag.y)/(size*h),0,1);
-    artDirty=true; redrawPreview();
+  $("sb-crop").addEventListener("pointermove", (e) => {
+    if (!drag || !draft || drag.id !== e.pointerId) return;
+    const size = e.currentTarget.getBoundingClientRect().width;
+    const w = Math.max(1, draft.width / draft.height) * draft.zoom - 1, h = Math.max(1, draft.height / draft.width) * draft.zoom - 1;
+    if (w > 0) draft.x = clamp(drag.cx - (e.clientX - drag.x) / (size * w), 0, 1);
+    if (h > 0) draft.y = clamp(drag.cy - (e.clientY - drag.y) / (size * h), 0, 1);
+    artDirty = true; redrawPreview();
   });
-  for(const ev of ["pointerup","pointercancel","lostpointercapture"]) $("sb-crop").addEventListener(ev,()=>{drag=null;});
+  for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) $("sb-crop").addEventListener(ev, () => { drag = null; });
   async function saveArt() {
-    const name=$("sb-pad-name").value.trim();
-    if(!nameTarget || !name || savingArt || loadingArt || pickingSound || (!nameTarget.number && !pickedSound))return;
-    savingArt=true; redrawPreview();
-    const value=draft?{...draft}:null;
+    const name = $("sb-pad-name").value.trim();
+    if (!nameTarget || !name || savingArt || loadingArt || pickingSound || learning || (!nameTarget.number && !pickedSound)) return;
+    savingArt = true; redrawPreview();
+    const value = draft ? { ...draft } : null;
     try {
-      if(pickedSound || name !== nameTarget.name) {
-        const reply = pickedSound
-          ? await request({op:"assign",number:nameTarget.slot,revision:nameTarget.revision,id:pickedSound,name})
-          : await request({op:"rename",number:nameTarget.number,revision:nameTarget.revision,name});
-        artTarget=reply.art_key;
-        nameTarget={...nameTarget,number:reply.number,revision:reply.revision,name};
-        pickedSound=null;
-        generation++;
+      const payload = {
+        name,
+        volume_db: Number($("sb-pad-volume").value),
+        retrigger: $("sb-pad-retrigger").value,
+        looped: $("sb-pad-loop").checked,
+        outputs: [...fields.outputs],
+        midi: fields.midi,
+        hotkey: $("sb-pad-hotkey").value.trim() || null,
+      };
+      if (pickedSound) payload.sound = pickedSound;
+      if (!nameTarget.number) payload.slot = nameTarget.slot;
+      const reply = await request({ op: "save", number: nameTarget.number, revision: nameTarget.revision, json: JSON.stringify(payload) });
+      artTarget = reply.art_key;
+      nameTarget = { ...nameTarget, number: reply.number, revision: reply.revision, name };
+      pickedSound = null;
+      if (artDirty && artTarget) {
+        await storage("readwrite", artTarget, value);
+        artCache.set(artTarget, Promise.resolve(value));
+        pads.filter((p) => p.key === artTarget).forEach((p) => { p.key = null; renderArt(p, artTarget); });
+        artDirty = false;
       }
-      if(artDirty && artTarget) {
-        const key=artTarget;
-        await storage("readwrite",key,value);
-        artCache.set(key,Promise.resolve(value));
-        pads.filter(p=>p.key===key).forEach(p=>{p.key=null;renderArt(p,key);});
-        artDirty=false;
-      }
+      revision = reply.revision;
+      generation++;
       dialog.close();
-    } catch(e){$("sb-art-status").textContent="Could not save changes: "+e.message;}
-    finally{savingArt=false;redrawPreview();schedule();}
+      refresh();
+    } catch (e) { $("sb-art-status").textContent = "Could not save changes: " + e.message; }
+    finally { savingArt = false; redrawPreview(); }
   }
-  $("sb-pad-name").addEventListener("input",redrawPreview);
-  $("sb-art-save").addEventListener("click",saveArt);
-  $("sb-art-remove").addEventListener("click",()=>{if(!savingArt && !loadingArt){draft=null;artDirty=true;redrawPreview();}});
-  $("sb-art-cancel").addEventListener("click",()=>{if(!savingArt && !pickingSound)dialog.close();});
-  dialog.addEventListener("cancel",e=>{if(savingArt || pickingSound)e.preventDefault();});
-  dialog.addEventListener("close",()=>{editGeneration++;artTarget=null;nameTarget=null;draft=null;artDirty=false;loadingArt=false;pickedSound=null;pickingSound=false;drag=null;redrawPreview();});
-  const pads = Array.from({length: 12}, (_, i) => {
+  $("sb-pad-name").addEventListener("input", redrawPreview);
+  $("sb-art-save").addEventListener("click", saveArt);
+  $("sb-art-remove").addEventListener("click", () => {
+    if (!savingArt && !loadingArt) { draft = null; artDirty = true; redrawPreview(); }
+  });
+  $("sb-art-cancel").addEventListener("click", () => { if (!savingArt && !pickingSound) dialog.close(); });
+  dialog.addEventListener("cancel", (e) => { if (savingArt || pickingSound) e.preventDefault(); });
+  dialog.addEventListener("close", () => {
+    editGeneration++; artTarget = null; nameTarget = null; draft = null; artDirty = false;
+    loadingArt = false; pickedSound = null; pickingSound = false; drag = null; fields = null; learning = false;
+    redrawPreview();
+  });
+  $("sb-pad-delete").addEventListener("click", async () => {
+    if (!nameTarget || !nameTarget.number || savingArt) return;
+    if (!confirm("Remove this pad from the soundboard? The original audio file stays on disk.")) return;
+    savingArt = true; redrawPreview();
+    try {
+      const reply = await request({ op: "delete", number: nameTarget.number, revision: nameTarget.revision });
+      revision = reply.revision;
+      generation++;
+      dialog.close();
+      refresh();
+    } catch (e) { $("sb-art-status").textContent = "Could not remove the pad: " + e.message; }
+    finally { savingArt = false; redrawPreview(); }
+  });
+
+  // ---- the grid -----------------------------------------------------------
+  const pads = Array.from({ length: 12 }, (_, i) => {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "sb-pad";
     const number = document.createElement("span"), name = document.createElement("span"), fill = document.createElement("span");
     number.className = "caps num"; name.className = "sb-name"; fill.className = "sb-fill";
     fill.setAttribute("aria-hidden", "true");
-    const art=document.createElement("span"), image=document.createElement("img");
-    art.className="sb-art"; art.hidden=true; image.alt=""; art.append(image);
-    b.append(art,number,name,fill);
-    const pad={b,number,name,fill,art,image,key:null,file:null};
+    const art = document.createElement("span"), image = document.createElement("img");
+    art.className = "sb-art"; art.hidden = true; image.alt = ""; art.append(image);
     b.disabled = true;
+    b.append(art, number, name, fill);
+    const pad = { b, number, name, fill, art, image, key: null, file: null };
     b.addEventListener("click", () => {
       const n = Number(b.dataset.number);
-      if (editArt || !n || b.dataset.ready!=="true") openArt(pad); else act({op:"pad", number:n, revision});
+      if (editArt || !n || b.dataset.ready !== "true") openArt(pad);
+      else act({ op: "pad", number: n, revision });
     });
-    b.addEventListener("contextmenu",e=>{if(b.dataset.slot){e.preventDefault();openArt(pad);}});
+    b.addEventListener("contextmenu", (e) => {
+      if (b.dataset.slot) { e.preventDefault(); openArt(pad); }
+    });
     $("sb-pads").append(b);
     return pad;
   });
   function paint(state, message) {
     const live = !!state;
-    if (live) { bank = state.bank; banks = state.banks; revision = state.revision; }
+    if (live) {
+      bank = state.bank; banks = state.banks; revision = state.revision; panelState = state;
+      $("sb-pads").style.setProperty("--sb-cols", String(clamp(state.columns || 3, 2, 4)));
+    }
     $("sb-bank").textContent = "Bank " + (bank + 1) + " / " + banks;
     $("sb-prev").disabled = !live || bank === 0;
     $("sb-next").disabled = !live || bank + 1 >= banks;
-    $("sb-manage").disabled = $("sb-stop").disabled = $("sb-art-mode").disabled = !live;
-    $("sb-master").textContent = live ? state.master_db.toFixed(1) + " dB" : "—";
-    $("sb-note").textContent = message || (live ? (state.pads.length ? (editArt?"Select a pad to edit it.":"Click to play • right-click to edit") : "Select an empty pad to add a sound.") : "Open the matching Soundboard companion to connect.");
+    for (const id of ["sb-art-mode", "sb-stop", "sb-add", "sb-folder", "sb-midi-rescan"]) $(id).disabled = !live;
+    $("sb-master").disabled = !live;
+    $("sb-master-val").textContent = live ? state.master_db.toFixed(1) + " dB" : "—";
+    if (live && !masterBusy && document.activeElement !== $("sb-master")) $("sb-master").value = state.master_db;
+    $("sb-note").textContent = message || (live
+      ? (state.pads.length ? (editArt ? "Select a pad to edit it." : "Click to play · right-click to edit") : "Click an empty square or Add sounds to begin.")
+      : "Starting the soundboard engine…");
     pads.forEach((pad, i) => {
-      const {b,number,name,fill}=pad;
-      const slot = bank*12+i+1;
-      const p = live ? state.pads.find(p=>(p.slot||p.number)===slot) : null, playing = !!p && p.progress !== null;
+      const { b, number, name, fill } = pad;
+      const slot = bank * 12 + i + 1;
+      const p = live ? state.pads.find((x) => (x.slot || x.number) === slot) : null;
+      const playing = !!p && p.progress !== null;
       b.disabled = !live;
-      b.classList.toggle("art-edit",editArt && live);
-      b.classList.toggle("empty",live && !p);
-      renderArt(pad,p ? p.art_key : null);
+      b.classList.toggle("art-edit", editArt && live);
+      b.classList.toggle("empty", live && !p);
+      renderArt(pad, p ? p.art_key : null);
       b.dataset.slot = live ? slot : "";
       b.dataset.number = p ? p.number : "";
       b.dataset.ready = !!p && p.ready;
-      pad.file=p?.file||null;
+      pad.file = p ? p.file : null;
       b.classList.toggle("playing", playing);
       b.setAttribute("aria-label", p ? "Pad " + p.number + ": " + p.name : "Empty pad " + (bank * 12 + i + 1));
-      b.title = p ? (p.ready?p.name:p.name+" — audio loading or unavailable; edit to change sound") : "Add a sound";
-      number.textContent = String(bank * 12 + i + 1).padStart(2,"0") + (playing ? "  ▶" : "");
-      name.textContent = p ? p.name : (live?"+ Add sound":"Empty");
-      fill.style.width = playing ? Math.max(0,Math.min(100,p.progress * 100)) + "%" : "0";
+      b.title = p ? (p.ready ? p.name : p.name + " — audio loading or unavailable; edit to change sound") : "Add a sound";
+      number.textContent = String(bank * 12 + i + 1).padStart(2, "0") + (playing ? "  ▶" : "");
+      name.textContent = p ? p.name : (live ? "+ Add sound" : "Empty");
+      fill.style.width = playing ? Math.max(0, Math.min(100, p.progress * 100)) + "%" : "0";
     });
   }
   async function request(params) {
-    const r = await fetch("/api/soundboard", {method:"POST", headers:cmdHeaders(), body:new URLSearchParams(params).toString()});
+    const r = await fetch("/api/soundboard", { method: "POST", headers: cmdHeaders(), body: new URLSearchParams(params).toString() });
     if (!r.ok) throw new Error(tokenNote(r, await answerText(r)));
     return r.json();
   }
   function schedule() {
-    clearTimeout(timer);
-    if (active) timer = setTimeout(refresh, 300);
+    clearTimeout(panelTimer);
+    if (active) panelTimer = setTimeout(refresh, 300);
   }
   async function refresh() {
     if (!active || pending || acting) return;
     pending = true;
     const g = generation;
     try {
-      const s = await request({op:"panel", bank});
+      const s = await request({ op: "panel", bank });
       if (active && g === generation) paint(s);
-    } catch(e) {
+    } catch (e) {
       if (active && g === generation) paint(null, e.message);
     } finally {
       pending = false;
       schedule();
     }
   }
+  let actions = Promise.resolve();
   async function act(params) {
     acting++;
     generation++;
     actions = actions.then(async () => {
       try { await request(params); }
-      catch(e) { toast(e.message, true); }
+      catch (e) { toast(e.message, true); }
       finally { acting--; schedule(); }
     });
   }
+
+  // ---- settings below the grid -------------------------------------------
+  function renderOutputs(outputs) {
+    const box = $("sb-outputs");
+    box.textContent = "";
+    outputs.forEach((o) => {
+      const row = document.createElement("div");
+      row.className = "sb-out-row";
+      const name = document.createElement("input");
+      name.value = o.name; name.maxLength = 16; name.setAttribute("aria-label", "Stream name");
+      const host = document.createElement("input");
+      host.value = o.host; host.setAttribute("aria-label", "Host");
+      const port = document.createElement("input");
+      port.type = "number"; port.min = 1; port.max = 65535; port.value = o.port; port.setAttribute("aria-label", "Port");
+      const strip = document.createElement("select");
+      strip.setAttribute("aria-label", "Mixer strip");
+      for (let s = 1; s <= 6; s++) {
+        const opt = document.createElement("option"); opt.value = s; opt.textContent = "S" + s; opt.selected = s === o.strip; strip.append(opt);
+      }
+      const remove = document.createElement("button");
+      remove.type = "button"; remove.className = "tool"; remove.textContent = "✕"; remove.title = "Remove this output";
+      remove.addEventListener("click", () => {
+        if (box.children.length <= 1) { toast("The board needs at least one output.", true); return; }
+        row.remove();
+      });
+      row.append(name, host, port, strip, remove);
+      box.append(row);
+    });
+  }
+  function renderSettings(s) {
+    if (panelState) {
+      panelState.outputs = s.outputs;
+      panelState.columns = s.columns;
+      panelState.master_db = s.master_db;
+    }
+    if (!masterBusy && document.activeElement !== $("sb-master")) {
+      $("sb-master").value = s.master_db;
+      $("sb-master-val").textContent = s.master_db.toFixed(1) + " dB";
+    }
+    if (document.activeElement !== $("sb-columns")) $("sb-columns").value = clamp(s.columns || 3, 2, 4);
+    const e = s.engine;
+    if (e.error) $("sb-engine").textContent = "Engine: not sending — " + e.error;
+    else if (!e.sending) $("sb-engine").textContent = "Engine: stopped";
+    else $("sb-engine").textContent = `Engine: VBAN · ${e.sent ?? 0} packets · ${e.errors ?? 0} errors`;
+    const m = s.midi;
+    $("sb-midi").textContent = m.ports.length ? "MIDI: " + m.ports.join(", ") : m.error ? "MIDI: " + m.error : "MIDI: no controller";
+    hotkeyNote = (s.hotkeys && s.hotkeys.unavailable) || "";
+    $("sb-pad-hotkey").title = hotkeyNote || "Like ctrl+alt+F1";
+    $("sb-midi-rescan").disabled = !active;
+    if (!$("sb-outputs").contains(document.activeElement)) renderOutputs(s.outputs);
+    $("sb-routing-status").textContent = s.setup.length
+      ? "In BananaSplit: " + s.setup.join(" · ")
+      : s.note && /Set-up|setting up|Could not read/i.test(s.note)
+        ? s.note
+        : (e.ffmpeg ? "Each output is a VBAN stream the mixer plays into one strip." : "FFmpeg not found: Opus, WMA and video files will not load.");
+    const keyErrors = (s.hotkeys && s.hotkeys.errors) || [];
+    $("sb-settings-status").textContent = hotkeyNote
+      ? "Global shortcuts: " + hotkeyNote
+      : keyErrors.length
+        ? "Shortcuts not registered: " + keyErrors.join("; ")
+        : "Pad volume, retrigger, loop, MIDI and shortcuts are in each pad's editor.";
+  }
+  async function loadSettings() {
+    clearTimeout(settingsTimer);
+    if (!active) return;
+    try {
+      const s = await request({ op: "settings" });
+      if (active) renderSettings(s);
+    } catch (e) {
+      $("sb-engine").textContent = "Engine: " + e.message;
+      $("sb-midi").textContent = "MIDI: —";
+    } finally {
+      if (active) settingsTimer = setTimeout(loadSettings, 2000);
+    }
+  }
+  $("sb-add").addEventListener("click", () => importSounds("files"));
+  $("sb-folder").addEventListener("click", () => importSounds("folder"));
+  $("sb-midi-rescan").addEventListener("click", async () => {
+    try {
+      const s = await request({ op: "rescan" });
+      toast(s.ports.length ? "MIDI: " + s.ports.join(", ") : "MIDI: no controller");
+      loadSettings();
+    } catch (e) { toast(e.message, true); }
+  });
+  $("sb-output-add").addEventListener("click", () => {
+    const rows = [...$("sb-outputs").children];
+    if (rows.length >= 8) { toast("The mixer takes 8 incoming streams.", true); return; }
+    const n = rows.length + 1;
+    renderOutputs([...rows.map((row) => ({
+      name: row.children[0].value, host: row.children[1].value,
+      port: Number(row.children[2].value), strip: Number(row.children[3].value),
+    })), { name: "Soundboard" + n, host: "127.0.0.1", port: 6980, strip: 5 }]);
+  });
+  $("sb-output-save").addEventListener("click", async () => {
+    const outputs = [...$("sb-outputs").children].map((row) => ({
+      name: row.children[0].value.trim(), host: row.children[1].value.trim(),
+      port: Number(row.children[2].value), strip: Number(row.children[3].value),
+    }));
+    try {
+      const s = await request({ op: "outputs", json: JSON.stringify(outputs) });
+      if (panelState) panelState.outputs = s.outputs;
+      $("sb-routing-status").textContent = "Routing saved.";
+      toast("Routing saved.");
+      generation++;
+      refresh(); loadSettings();
+    } catch (e) { $("sb-routing-status").textContent = "Not saved: " + e.message; }
+  });
+  $("sb-setup").addEventListener("click", async () => {
+    try {
+      await request({ op: "setup" });
+      $("sb-routing-status").textContent = "Setting up BananaSplit…";
+      setTimeout(loadSettings, 600);
+    } catch (e) { $("sb-routing-status").textContent = "Set-up failed: " + e.message; }
+  });
+  $("sb-columns-save").addEventListener("click", async () => {
+    const value = Number($("sb-columns").value);
+    if (!Number.isInteger(value) || value < 2 || value > 4) { toast("Choose 2 to 4 columns.", true); return; }
+    try {
+      await request({ op: "columns", value });
+      $("sb-settings-status").textContent = "Grid saved.";
+      toast("Grid saved.");
+      generation++;
+      refresh();
+    } catch (e) { $("sb-settings-status").textContent = "Not saved: " + e.message; }
+  });
+  $("sb-master").addEventListener("pointerdown", () => { masterBusy = true; });
+  $("sb-master").addEventListener("input", () => {
+    $("sb-master-val").textContent = Number($("sb-master").value).toFixed(1) + " dB";
+  });
+  $("sb-master").addEventListener("change", async () => {
+    masterBusy = false;
+    try { await request({ op: "master", db: Number($("sb-master").value) }); }
+    catch (e) { toast(e.message, true); }
+  });
+
+  // ---- panel switch ------------------------------------------------------
   function switchMode(on) {
     active = on; generation++;
     $("recorder").hidden = on; $("soundboard").hidden = !on;
     setPressed($("rec-mode"), !on); setPressed($("sb-mode"), on);
-    clearTimeout(timer);
-    if (on) { paint(null, "Connecting to soundboard…"); refresh(); }
-    else layout();
+    clearTimeout(panelTimer); clearTimeout(settingsTimer);
+    if (on) {
+      paint(null, "Connecting to the soundboard…");
+      refresh(); loadSettings();
+    } else layout();
   }
   $("rec-mode").addEventListener("click", () => switchMode(false));
   $("sb-mode").addEventListener("click", () => switchMode(true));
-  $("sb-prev").addEventListener("click", () => { bank = Math.max(0, bank-1); generation++; paint(null,"Loading bank…"); refresh(); });
-  $("sb-next").addEventListener("click", () => { bank = Math.min(banks-1,bank+1); generation++; paint(null,"Loading bank…"); refresh(); });
-  $("sb-art-mode").addEventListener("click",()=>{
-    editArt=!editArt;setPressed($("sb-art-mode"),editArt);
-    pads.forEach(p=>{p.b.classList.toggle("art-edit",editArt && !!p.b.dataset.slot);});
-    $("sb-note").textContent=editArt?"Select a pad to edit it.":"Click to play • right-click to edit";
+  $("sb-prev").addEventListener("click", () => { bank = Math.max(0, bank - 1); generation++; paint(null, "Loading bank…"); refresh(); });
+  $("sb-next").addEventListener("click", () => { bank = Math.min(banks - 1, bank + 1); generation++; paint(null, "Loading bank…"); refresh(); });
+  $("sb-art-mode").addEventListener("click", () => {
+    editArt = !editArt; setPressed($("sb-art-mode"), editArt);
+    pads.forEach((p) => p.b.classList.toggle("art-edit", editArt && !!p.b.dataset.slot));
+    $("sb-note").textContent = editArt ? "Select a pad to edit it." : "Click to play · right-click to edit";
     refresh();
   });
-  $("sb-stop").addEventListener("click", () => act({op:"stop"}));
-  $("sb-manage").addEventListener("click", () => act({op:"manage"}));
+  $("sb-stop").addEventListener("click", () => act({ op: "stop" }));
   paint(null);
 })();
 

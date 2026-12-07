@@ -181,7 +181,7 @@ sh packaging/bundle.sh       # dist/BananaSplit.app, for Apple silicon and Intel
 
 ### Soundboard
 
-The Linux mixer/browser control page also has a **Recorder / Soundboard** switch in the right-hand panel for triggering pads from a running local companion, without leaving the mixer. See [the setup instructions](soundboard/README.md#play-pads-from-the-mixer).
+The mixer/browser control page also has a **Recorder / Soundboard** switch in the right-hand panel. BananaSplit starts the soundboard engine itself (no second window) and stops it on quit; the panel plays pads, edits sounds, art, volume, routing, MIDI and shortcuts, and changes banks without leaving the mixer. See [the integrated panel](soundboard/README.md#play-pads-from-the-mixer).
 
 [BananaSplit Soundboard](soundboard/README.md) is a companion app: a grid of pads that play sound files (WAV, FLAC, MP3, Ogg, M4A and more; Opus, WMA and the rest through FFmpeg) into a strip of the mixer over VBAN, triggered by mouse, MIDI, global shortcuts or `bananasplit-soundboard --play N`. Its **Set up in BananaSplit** button prepares the mixer's VBAN input. Releases have it for Linux (`bananasplit-soundboard_<version>_amd64.deb` and a portable `.tar.gz`), Windows (`bananasplit-soundboard-<version>-windows-x64.zip`) and macOS (`bananasplit-soundboard-<version>-macos.zip`, Apple silicon and Intel).
 

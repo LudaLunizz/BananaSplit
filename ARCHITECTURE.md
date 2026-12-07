@@ -58,7 +58,10 @@ them. For what the program does, read the [README](README.md); for the HTTP API,
   to 48 kHz, and talks to the running mixer only through the documented API
   (`POST /api/cmd`, `vban` and `vbanin`, with the token) when asked to set it
   up. Its own threads (decoding, the VBAN sender, MIDI, shortcuts, the
-  `--play` listener) never touch the mixer's audio thread; see
+  `--play` listener) never touch the mixer's audio thread. `--headless` runs
+  the same engine without a window; the mixer starts it for the integrated
+  panel and holds its stdin, so it stops when the mixer does. The panel uses
+  the same private loopback protocol as `--play`; see
   [soundboard/README.md](soundboard/README.md).
 
 ### Threads

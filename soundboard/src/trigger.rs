@@ -22,16 +22,60 @@ pub(crate) struct Rename {
     pub deadline: std::time::Instant,
 }
 
-/// A native file picker is started on the window thread and polled over IPC.
+/// What a remote controller asked the native picker for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum PickKind {
+    File,
+    Files,
+    Folder,
+}
+
+/// A native file picker is started on the UI thread and polled over IPC.
 pub(crate) enum PickStatus {
     Requested,
     Choosing,
     Chosen(PathBuf),
+    /// Import paths chosen; the UI thread adds them as pads.
+    Picked(Vec<PathBuf>),
+    Added(usize),
     Cancelled,
 }
 pub(crate) struct PanelPick {
     pub id: String,
+    pub kind: PickKind,
     pub status: PickStatus,
+}
+
+impl PanelPick {
+    /// Take the import paths if the picker finished choosing them.
+    pub(crate) fn take_picked(&mut self) -> Option<(PickKind, Vec<PathBuf>)> {
+        match std::mem::replace(&mut self.status, PickStatus::Choosing) {
+            PickStatus::Picked(paths) => Some((self.kind, paths)),
+            other => {
+                self.status = other;
+                None
+            }
+        }
+    }
+}
+
+/// A board change the UI thread (the window or the headless loop) must make:
+/// it owns the saved board, the sender, MIDI and the shortcuts.
+pub(crate) enum BoardOp {
+    Save { number: usize, revision: String, json: String },
+    Delete { number: usize, revision: String },
+    Master(f32),
+    Columns(usize),
+    Outputs(String),
+    Rescan,
+    Setup,
+    Status,
+}
+
+pub(crate) struct PanelRequest {
+    pub op: BoardOp,
+    pub result: std::sync::mpsc::SyncSender<Result<String, String>>,
+    pub deadline: std::time::Instant,
 }
 
 /// What the trigger threads share with the window.
@@ -47,9 +91,12 @@ pub struct Shared {
     /// Set when a trigger thread changed the board (MIDI learn).
     pub board_changed: std::sync::atomic::AtomicBool,
     pub(crate) rename: Mutex<Option<Rename>>,
+    pub(crate) request: Mutex<Option<PanelRequest>>,
     pub(crate) panel_pick: Mutex<Option<PanelPick>>,
     /// A remote controller asked to show the pad editor.
     pub show_window: std::sync::atomic::AtomicBool,
+    /// A remote controller asked the headless engine to stop.
+    pub quit: std::sync::atomic::AtomicBool,
     /// The window asks to be redrawn.
     pub repaint: Mutex<Option<Box<dyn Fn() + Send>>>,
 }
@@ -64,8 +111,10 @@ impl Shared {
             last_midi: Mutex::new(None),
             board_changed: Default::default(),
             rename: Mutex::new(None),
+            request: Mutex::new(None),
             panel_pick: Mutex::new(None),
             show_window: Default::default(),
+            quit: Default::default(),
             repaint: Mutex::new(None),
         })
     }
@@ -421,6 +470,28 @@ pub(crate) fn panel_revision(board: &Board) -> String {
     format!("{:016x}", h.finish())
 }
 
+/// Ask the UI thread to make a board change, and wait for its answer.
+fn ask(shared: &Shared, op: BoardOp) -> String {
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let timeout = Duration::from_millis(750);
+    {
+        let mut pending = lock(&shared.request);
+        if pending.is_some() {
+            return "error: editor busy; try again".into();
+        }
+        *pending = Some(PanelRequest { op, result: tx, deadline: std::time::Instant::now() + timeout });
+    }
+    shared.repaint();
+    match rx.recv_timeout(timeout) {
+        Ok(Ok(reply)) => reply,
+        Ok(Err(e)) => format!("error: {e}"),
+        Err(_) => {
+            lock(&shared.request).take();
+            "error: editor unavailable; try again".into()
+        }
+    }
+}
+
 fn handle(shared: &Shared, token: &str, line: &str) -> String {
     let Some((t, cmd)) = line.split_once(' ') else { return "error: bad request".into() };
     if !same(t, token) {
@@ -433,6 +504,81 @@ fn handle(shared: &Shared, token: &str, line: &str) -> String {
         shared.show_window.store(true, std::sync::atomic::Ordering::SeqCst);
         shared.repaint();
         return "ok".into();
+    }
+    if cmd == "quit" {
+        shared.quit.store(true, std::sync::atomic::Ordering::SeqCst);
+        return "ok".into();
+    }
+    if cmd == "settings" || cmd == "status" {
+        return ask(shared, BoardOp::Status);
+    }
+    if cmd == "rescan" {
+        return ask(shared, BoardOp::Rescan);
+    }
+    if cmd == "setup" {
+        return ask(shared, BoardOp::Setup);
+    }
+    if let Some(db) = cmd.strip_prefix("master ") {
+        let Ok(db) = db.parse::<f32>() else { return "error: bad level".into() };
+        if !db.is_finite() {
+            return "error: bad level".into();
+        }
+        return ask(shared, BoardOp::Master(db));
+    }
+    if let Some(columns) = cmd.strip_prefix("columns ") {
+        let Ok(columns) = columns.parse::<usize>() else { return "error: bad columns".into() };
+        if !(1..=12).contains(&columns) {
+            return "error: columns must be 1 to 12".into();
+        }
+        return ask(shared, BoardOp::Columns(columns));
+    }
+    if let Some(json) = cmd.strip_prefix("outputs ") {
+        return ask(shared, BoardOp::Outputs(json.into()));
+    }
+    if let Some(what) = cmd.strip_prefix("save ") {
+        let mut parts = what.splitn(3, ' ');
+        let Some(number) = parts.next().and_then(|s| s.parse::<usize>().ok()) else {
+            return "error: bad pad".into();
+        };
+        let Some(revision) = parts.next().filter(|r| r.len() == 16 && r.bytes().all(|b| b.is_ascii_hexdigit())) else {
+            return "error: bad revision".into();
+        };
+        let Some(json) = parts.next() else { return "error: missing pad settings".into() };
+        return ask(shared, BoardOp::Save { number, revision: revision.into(), json: json.into() });
+    }
+    if let Some(what) = cmd.strip_prefix("delete ") {
+        let Some((number, revision)) = what.split_once(' ') else { return "error: bad pad".into() };
+        let Ok(number) = number.parse::<usize>() else { return "error: bad pad".into() };
+        if number == 0 || revision.len() != 16 || !revision.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return "error: bad pad".into();
+        }
+        return ask(shared, BoardOp::Delete { number, revision: revision.into() });
+    }
+    if let Some(what) = cmd.strip_prefix("learn ") {
+        let Some(i) = what.parse::<usize>().ok().and_then(|n| n.checked_sub(1)) else {
+            return "error: bad pad".into();
+        };
+        if i >= lock(&shared.board).pads.len() {
+            return "error: no such pad".into();
+        }
+        *lock(&shared.learn) = Some(i);
+        shared.repaint();
+        return "ok".into();
+    }
+    if cmd == "learncancel" {
+        *lock(&shared.learn) = None;
+        return "ok".into();
+    }
+    if cmd == "learnstatus" {
+        let pad = *lock(&shared.learn);
+        let last = lock(&shared.last_midi).clone();
+        return serde_json::json!({
+            "pad": pad.map(|i| i + 1),
+            "midi": last.as_ref().map(|(m, _)| *m),
+            "label": last.as_ref().map(|(m, p)| format!("{} · {p}", m.label())),
+            "revision": panel_revision(&lock(&shared.board)),
+        })
+        .to_string();
     }
     if let Some(page) = cmd.strip_prefix("panel ") {
         let Ok(page) = page.parse::<usize>() else { return "error: bad bank".into() };
@@ -453,19 +599,40 @@ fn handle(shared: &Shared, token: &str, line: &str) -> String {
                     "art_key": pad_art_key(&board, i),
                     "ready": player.has_clip(i),
                     "progress": player.progress(i),
+                    "volume_db": p.volume_db,
+                    "outputs": p.outputs,
+                    "retrigger": p.retrigger,
+                    "looped": p.looped,
+                    "midi": p.midi,
+                    "midi_label": p.midi.map(|m| m.label()),
+                    "hotkey": p.hotkey,
                 })
             })
             .collect();
-        return serde_json::json!({"bank": bank, "banks": banks, "pads": pads, "master_db": board.master_db, "revision": panel_revision(&board)})
-            .to_string();
+        return serde_json::json!({
+            "bank": bank,
+            "banks": banks,
+            "pads": pads,
+            "master_db": board.master_db,
+            "columns": board.columns,
+            "outputs": board.outputs,
+            "revision": panel_revision(&board),
+        })
+        .to_string();
     }
-    if cmd == "choose" {
+    if cmd == "choose" || cmd.starts_with("choose ") {
+        let kind = match cmd.strip_prefix("choose ").unwrap_or("file") {
+            "file" => PickKind::File,
+            "files" => PickKind::Files,
+            "folder" => PickKind::Folder,
+            _ => return "error: bad picker kind".into(),
+        };
         let mut pick = lock(&shared.panel_pick);
         if pick.as_ref().is_some_and(|p| matches!(p.status, PickStatus::Requested | PickStatus::Choosing)) {
             return "error: a sound picker is already open".into();
         }
         let id = random_token();
-        *pick = Some(PanelPick { id: id.clone(), status: PickStatus::Requested });
+        *pick = Some(PanelPick { id: id.clone(), kind, status: PickStatus::Requested });
         drop(pick);
         shared.repaint();
         return serde_json::json!({"id":id}).to_string();
@@ -473,11 +640,21 @@ fn handle(shared: &Shared, token: &str, line: &str) -> String {
     if let Some(id) = cmd.strip_prefix("pickstatus ") {
         let pick = lock(&shared.panel_pick);
         let Some(p) = pick.as_ref().filter(|p| p.id == id) else { return "error: sound selection expired".into() };
+        let revision = panel_revision(&lock(&shared.board));
         return match &p.status {
-            PickStatus::Requested | PickStatus::Choosing => serde_json::json!({"status":"pending"}),
-            PickStatus::Cancelled => serde_json::json!({"status":"cancelled"}),
-            PickStatus::Chosen(path) => serde_json::json!({"status":"chosen","file":path.file_name().map(|s|s.to_string_lossy()),"name":path.file_stem().map(|s|s.to_string_lossy())}),
-        }.to_string();
+            PickStatus::Requested | PickStatus::Choosing | PickStatus::Picked(_) => {
+                serde_json::json!({"status":"pending","revision":revision})
+            }
+            PickStatus::Cancelled => serde_json::json!({"status":"cancelled","revision":revision}),
+            PickStatus::Added(n) => serde_json::json!({"status":"added","added":n,"revision":revision}),
+            PickStatus::Chosen(path) => serde_json::json!({
+                "status":"chosen",
+                "file":path.file_name().map(|s|s.to_string_lossy()),
+                "name":path.file_stem().map(|s|s.to_string_lossy()),
+                "revision":revision,
+            }),
+        }
+        .to_string();
     }
     if cmd == "stop" {
         shared.stop_all();
@@ -770,6 +947,43 @@ mod tests {
         assert_eq!(j["name"], "test");
         assert!(!j.to_string().contains("/private/"));
         assert_eq!(handle(&s, &t, &format!("{t} pickstatus wrong")), "error: sound selection expired");
+    }
+
+    #[test]
+    fn midi_learning_is_visible_to_the_panel_and_quit_is_reported() {
+        let s = shared(&["a", "b"]);
+        let t = "ab".repeat(32);
+        assert_eq!(handle(&s, &t, &format!("{t} learn 2")), "ok");
+        let j: serde_json::Value = serde_json::from_str(&handle(&s, &t, &format!("{t} learnstatus"))).unwrap();
+        assert_eq!(j["pad"], 2);
+        assert!(j["revision"].as_str().unwrap().len() == 16);
+        s.midi("pad", &[0x90, 40, 100]);
+        let j: serde_json::Value = serde_json::from_str(&handle(&s, &t, &format!("{t} learnstatus"))).unwrap();
+        assert!(j["pad"].is_null());
+        assert_eq!(j["midi"]["Note"]["note"], 40);
+        assert!(j["label"].as_str().unwrap().contains("Note 40"));
+        assert_eq!(handle(&s, &t, &format!("{t} learn 9")), "error: no such pad");
+        assert_eq!(handle(&s, &t, &format!("{t} learncancel")), "ok");
+        assert!(!s.quit.load(std::sync::atomic::Ordering::SeqCst));
+        assert_eq!(handle(&s, &t, &format!("{t} quit")), "ok");
+        assert!(s.quit.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    #[test]
+    fn pickers_can_import_files_and_folders() {
+        let s = shared(&["a"]);
+        let t = "ab".repeat(32);
+        let j: serde_json::Value = serde_json::from_str(&handle(&s, &t, &format!("{t} choose folder"))).unwrap();
+        let id = j["id"].as_str().unwrap().to_owned();
+        assert_eq!(lock(&s.panel_pick).as_ref().unwrap().kind, PickKind::Folder);
+        lock(&s.panel_pick).as_mut().unwrap().status = PickStatus::Added(3);
+        let j: serde_json::Value = serde_json::from_str(&handle(&s, &t, &format!("{t} pickstatus {id}"))).unwrap();
+        assert_eq!(j["status"], "added");
+        assert_eq!(j["added"], 3);
+        assert_eq!(j["revision"].as_str().unwrap().len(), 16);
+        assert_eq!(handle(&s, &t, &format!("{t} choose everything")), "error: bad picker kind");
+        assert_eq!(handle(&s, &t, &format!("{t} columns 13")), "error: columns must be 1 to 12");
+        assert_eq!(handle(&s, &t, &format!("{t} master 2.5")), "error: editor unavailable; try again");
     }
 
     #[test]

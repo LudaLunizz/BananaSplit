@@ -1,7 +1,7 @@
 //! The window: the pad grid, the pad editor, the outputs and the
 //! "Set up in BananaSplit" button.
 
-use crate::board::{self, Board, MAX_DB, MAX_OUTPUTS, MIN_DB, Output, Pad, Retrigger};
+use crate::board::{self, Board, MAX_DB, MAX_OUTPUTS, MIN_DB, MidiBind, Output, Pad, Retrigger};
 use crate::bsapi;
 use crate::decode::{self, Clip, Via};
 use crate::mix::Player;
@@ -55,6 +55,22 @@ enum Pick {
     AddFiles,
     AddFolder,
     Replace(u64),
+}
+
+/// A pad edit from the integrated panel. Every field is optional so a
+/// controller can change one thing without sending the whole pad back.
+#[derive(Default, serde::Deserialize)]
+#[serde(default)]
+struct PadUpdate {
+    slot: Option<usize>,
+    name: Option<String>,
+    sound: Option<String>,
+    volume_db: Option<f32>,
+    retrigger: Option<Retrigger>,
+    looped: Option<bool>,
+    outputs: Option<Vec<usize>>,
+    midi: Option<Option<MidiBind>>,
+    hotkey: Option<Option<String>>,
 }
 
 /// The window's state: the saved `board` and the live parts that act on it (loading queue, VBAN sender, MIDI, hotkeys).
@@ -518,22 +534,28 @@ impl App {
             let mut pick = lock(&self.shared.panel_pick);
             if let Some(p) = pick.as_mut().filter(|p| matches!(p.status, trigger::PickStatus::Requested)) {
                 p.status = if self.picking { trigger::PickStatus::Cancelled } else { trigger::PickStatus::Choosing };
-                if self.picking { None } else { Some(p.id.clone()) }
+                if self.picking { None } else { Some((p.id.clone(), p.kind)) }
             } else {
                 None
             }
         };
-        if let Some(id) = requested {
+        if let Some((id, kind)) = requested {
             self.picking = true;
             let shared = self.shared.clone();
             let tx = self.tx.clone();
-            let started = run_picker(false, false, move |paths| {
+            let folder = kind == trigger::PickKind::Folder;
+            let multiple = kind == trigger::PickKind::Files;
+            let started = run_picker(folder, multiple, move |paths| {
                 if let Some(p) = lock(&shared.panel_pick).as_mut().filter(|p| p.id == id) {
-                    p.status = paths
-                        .into_iter()
-                        .next()
-                        .filter(|p| p.is_file())
-                        .map_or(trigger::PickStatus::Cancelled, trigger::PickStatus::Chosen);
+                    p.status = match kind {
+                        trigger::PickKind::File => paths
+                            .into_iter()
+                            .next()
+                            .filter(|p| p.is_file())
+                            .map_or(trigger::PickStatus::Cancelled, trigger::PickStatus::Chosen),
+                        _ if paths.is_empty() => trigger::PickStatus::Cancelled,
+                        _ => trigger::PickStatus::Picked(paths),
+                    };
                 }
                 let _ = tx.send(Msg::PanelPicked);
                 shared.repaint();
@@ -545,10 +567,277 @@ impl App {
                 }
             }
         }
+        let import = {
+            let mut pick = lock(&self.shared.panel_pick);
+            pick.as_mut().and_then(|p| p.take_picked().map(|(kind, paths)| (p.id.clone(), kind, paths)))
+        };
+        if let Some((id, kind, paths)) = import {
+            let files = match kind {
+                trigger::PickKind::Folder => paths.first().map(|dir| audio_files_in(dir).0).unwrap_or_default(),
+                _ => paths.into_iter().filter(|p| p.is_file()).collect(),
+            };
+            let added = files.len();
+            self.add_files(files);
+            self.save_now();
+            if let Some(p) = lock(&self.shared.panel_pick).as_mut().filter(|p| p.id == id) {
+                p.status = trigger::PickStatus::Added(added);
+            }
+            self.say(format!("Added {added} sound{}.", if added == 1 { "" } else { "s" }));
+        }
         let rename = lock(&self.shared.rename).take();
         if let Some(request) = rename {
             self.handle_rename(request);
         }
+        let request = lock(&self.shared.request).take();
+        if let Some(request) = request {
+            if Instant::now() >= request.deadline {
+                let _ = request.result.send(Err("editor unavailable; try again".into()));
+            } else {
+                let result = self.handle_request(request.op);
+                let _ = request.result.send(result);
+            }
+        }
+    }
+
+    /// A board change from the integrated panel, already checked by the
+    /// trusted caller for shape (the values are checked again here).
+    fn handle_request(&mut self, op: trigger::BoardOp) -> Result<String, String> {
+        match op {
+            trigger::BoardOp::Save { number, revision, json } => self.handle_save(number, &revision, &json),
+            trigger::BoardOp::Delete { number, revision } => self.handle_delete(number, &revision),
+            trigger::BoardOp::Master(db) => {
+                self.board.master_db = db;
+                self.changed();
+                self.save_now();
+                Ok(serde_json::json!({"ok":true,"master_db":self.board.master_db}).to_string())
+            }
+            trigger::BoardOp::Columns(columns) => {
+                self.board.columns = columns;
+                self.changed();
+                self.save_now();
+                Ok(serde_json::json!({"ok":true,"columns":self.board.columns}).to_string())
+            }
+            trigger::BoardOp::Outputs(json) => self.handle_outputs(&json),
+            trigger::BoardOp::Rescan => {
+                self.midi = None;
+                match Midi::open_all(&self.shared) {
+                    Ok(m) => {
+                        let ports = m.ports.clone();
+                        self.midi = Some(m);
+                        self.midi_error = None;
+                        Ok(serde_json::json!({"ok":true,"ports":ports}).to_string())
+                    }
+                    Err(e) => {
+                        self.midi_error = Some(e.clone());
+                        Err(e)
+                    }
+                }
+            }
+            trigger::BoardOp::Setup => {
+                self.set_up_in_bananasplit();
+                Ok(serde_json::json!({"ok":true,"started":true}).to_string())
+            }
+            trigger::BoardOp::Status => Ok(self.status_json()),
+        }
+    }
+
+    fn handle_save(&mut self, number: usize, revision: &str, json: &str) -> Result<String, String> {
+        if trigger::panel_revision(&self.board) != revision {
+            return Err("board changed; reopen the pad editor".into());
+        }
+        let u: PadUpdate = serde_json::from_str(json).map_err(|e| format!("bad pad settings: {e}"))?;
+        let sound = match u.sound {
+            Some(id) => {
+                let pick = lock(&self.shared.panel_pick);
+                match pick.as_ref().filter(|p| p.id == id).map(|p| &p.status) {
+                    Some(trigger::PickStatus::Chosen(path)) => Some(path.clone()),
+                    _ => return Err("choose a sound file first".into()),
+                }
+            }
+            None => None,
+        };
+        let mut updated = self.board.clone();
+        // An explicit panel position belongs to the slot, not the sound.
+        let identities: Vec<_> = (0..updated.pads.len()).map(|i| trigger::pad_art_key(&updated, i)).collect();
+        for (&slot, &i) in &trigger::panel_slots(&updated) {
+            updated.pads[i].panel_slot = Some(slot);
+            updated.pads[i].panel_art = Some(identities[i].clone());
+        }
+        let (i, new, replace) = if number == 0 {
+            let slot = u.slot.filter(|s| *s > 0).ok_or("choose a pad slot")?;
+            let path = sound.ok_or("choose a sound file first")?;
+            if !path.is_file() {
+                return Err("sound file is no longer available".into());
+            }
+            if trigger::panel_slots(&updated).contains_key(&slot) {
+                return Err("that pad slot is already taken".into());
+            }
+            let banks = trigger::panel_banks(&trigger::panel_slots(&updated));
+            if slot > banks * 12 {
+                return Err("no such pad slot".into());
+            }
+            updated.pads.push(Pad::for_file(&path));
+            let i = updated.pads.len() - 1;
+            updated.pads[i].panel_slot = Some(slot);
+            updated.pads[i].panel_art = Some(trigger::random_token()[..16].to_string());
+            (i, true, true)
+        } else {
+            let i = number - 1;
+            if i >= updated.pads.len() {
+                return Err("no such pad".into());
+            }
+            match sound {
+                Some(path) if !path.is_file() => return Err("sound file is no longer available".into()),
+                Some(path) => {
+                    updated.pads[i].path = path;
+                    (i, false, true)
+                }
+                None => (i, false, false),
+            }
+        };
+        if let Some(name) = u.name {
+            let name = name.trim().to_string();
+            if name.is_empty() || name.chars().count() > 120 || name.chars().any(char::is_control) {
+                return Err("pad names must be 1–120 characters".into());
+            }
+            updated.pads[i].name = name;
+        }
+        if let Some(v) = u.volume_db {
+            updated.pads[i].volume_db = v;
+        }
+        if let Some(r) = u.retrigger {
+            updated.pads[i].retrigger = r;
+        }
+        if let Some(looped) = u.looped {
+            updated.pads[i].looped = looped;
+        }
+        if let Some(outputs) = u.outputs {
+            if outputs.iter().any(|&o| o >= updated.outputs.len()) {
+                return Err("no such output".into());
+            }
+            updated.pads[i].outputs = outputs;
+        }
+        if let Some(midi) = u.midi {
+            if let Some(bind) = midi {
+                for (j, p) in updated.pads.iter_mut().enumerate() {
+                    if j != i && p.midi == Some(bind) {
+                        p.midi = None;
+                    }
+                }
+            }
+            updated.pads[i].midi = midi;
+        }
+        let mut keys_changed = false;
+        if let Some(hotkey) = u.hotkey {
+            let hotkey = hotkey.map(|h| h.trim().to_string()).filter(|h| !h.is_empty());
+            if let Some(h) = &hotkey {
+                trigger::parse_hotkey(h)?;
+            }
+            keys_changed = updated.pads[i].hotkey != hotkey;
+            updated.pads[i].hotkey = hotkey;
+        }
+        updated.fix();
+        board::save(&self.path, &updated)?;
+        self.board = updated;
+        if new {
+            let id = self.new_id();
+            self.ids.push(id);
+            self.status.push(Status::Loading);
+        } else if replace {
+            let id = self.new_id();
+            self.ids[i] = id;
+        }
+        {
+            let mut board = lock(&self.shared.board);
+            let mut player = lock(&self.shared.player);
+            if replace {
+                player.set_clip(i, None);
+            }
+            *board = self.board.clone();
+            player.sync(&board);
+        }
+        if replace {
+            self.forget(i);
+            self.status[i] = Status::Loading;
+            self.load(i);
+        }
+        if keys_changed {
+            self.shortcuts_changed();
+        }
+        self.dirty_since = None;
+        Ok(serde_json::json!({
+            "ok": true,
+            "number": i + 1,
+            "art_key": trigger::pad_art_key(&self.board, i),
+            "revision": trigger::panel_revision(&self.board),
+        })
+        .to_string())
+    }
+
+    fn handle_delete(&mut self, number: usize, revision: &str) -> Result<String, String> {
+        if trigger::panel_revision(&self.board) != revision {
+            return Err("board changed; reopen the pad editor".into());
+        }
+        let i = number.checked_sub(1).filter(|&i| i < self.board.pads.len()).ok_or("no such pad")?;
+        let keys = self.board.pads[i].hotkey.is_some();
+        self.remove_pad(i);
+        // The original audio file stays where it is on disk.
+        self.save_now();
+        if keys {
+            self.shortcuts_changed();
+        }
+        Ok(serde_json::json!({"ok":true,"revision":trigger::panel_revision(&self.board)}).to_string())
+    }
+
+    fn handle_outputs(&mut self, json: &str) -> Result<String, String> {
+        let outputs: Vec<Output> = serde_json::from_str(json).map_err(|e| format!("bad outputs: {e}"))?;
+        if outputs.is_empty() || outputs.len() > MAX_OUTPUTS {
+            return Err(format!("the board needs 1 to {MAX_OUTPUTS} outputs"));
+        }
+        for o in &outputs {
+            bananasplit_core::vban::proto::validate_name(&o.name)?;
+            if o.port == 0 || !(1..=6).contains(&o.strip) {
+                return Err("output ports and strips are out of range".into());
+            }
+        }
+        self.board.outputs = outputs;
+        self.board.fix();
+        self.changed();
+        self.save_now();
+        Ok(serde_json::json!({"ok":true,"outputs":self.board.outputs,"revision":trigger::panel_revision(&self.board)})
+            .to_string())
+    }
+
+    fn status_json(&self) -> String {
+        let sent = self
+            .sender
+            .as_ref()
+            .map(|s| (s.stats.sent.load(Ordering::Relaxed), s.stats.errors.load(Ordering::Relaxed)));
+        serde_json::json!({
+            "outputs": self.board.outputs,
+            "columns": self.board.columns,
+            "master_db": self.board.master_db,
+            "pads": self.board.pads.len(),
+            "engine": {
+                "sending": self.sender.is_some(),
+                "error": self.send_error.as_deref(),
+                "sent": sent.map(|s| s.0),
+                "errors": sent.map(|s| s.1),
+                "ffmpeg": self.ffmpeg,
+            },
+            "midi": {
+                "ports": self.midi.as_ref().map(|m| m.ports.clone()).unwrap_or_default(),
+                "error": self.midi_error.as_deref(),
+            },
+            "hotkeys": {
+                "unavailable": self.hotkeys.unavailable.as_deref(),
+                "errors": self.hotkey_errors,
+            },
+            "setup": self.setup_lines,
+            "note": self.note.as_ref().map(|(text, _)| text.as_str()),
+            "revision": trigger::panel_revision(&self.board),
+        })
+        .to_string()
     }
 
     // -----------------------------------------------------------------------
@@ -1173,6 +1462,25 @@ impl App {
         !self.status.contains(&Status::Loading)
     }
 
+    /// Work the board needs without a window: messages, pickers, remote
+    /// edits and the delayed save. The headless engine calls this in a loop.
+    pub fn tick(&mut self) {
+        self.handle_messages();
+        if self.dirty_since.is_some_and(|t| t.elapsed() > Duration::from_millis(800)) {
+            self.save_now();
+        }
+    }
+
+    /// Save anything still waiting.
+    pub fn flush(&mut self) {
+        self.save_now();
+    }
+
+    /// Whether a remote controller asked the headless engine to stop.
+    pub fn quit_requested(&self) -> bool {
+        self.shared.quit.load(Ordering::SeqCst)
+    }
+
     /// Draw the whole window into `ui` and handle what happened.
     pub fn show(&mut self, ui: &mut egui::Ui) {
         self.handle_messages();
@@ -1309,6 +1617,98 @@ mod tests {
         assert_eq!(trigger::pad_art_key(&saved, 1), key);
         assert_eq!(trigger::panel_slots(&saved).get(&10), Some(&1));
         assert_eq!(saved.pads[0].path, a);
+    }
+
+    #[test]
+    fn integrated_pad_edits_persist_and_delete_keeps_the_file() {
+        let scratch = Scratch::new("sb-panel-edit");
+        let d = scratch.path();
+        let a = d.join("a.wav");
+        std::fs::write(&a, b"test").unwrap();
+        let board_path = d.join("board.json");
+        let mut board = Board::default();
+        board.pads.push(Pad::for_file(&a));
+        let mut app = App::offline(&egui::Context::default(), board, board_path.clone());
+        let revision = trigger::panel_revision(&app.board);
+        let edit = serde_json::json!({
+            "name": "Renamed",
+            "volume_db": -6.0,
+            "retrigger": "Restart",
+            "looped": true,
+            "outputs": [0],
+            "midi": {"Note": {"channel": 9, "note": 36}},
+            "hotkey": "ctrl+alt+F5",
+        })
+        .to_string();
+        let reply = app.handle_request(trigger::BoardOp::Save { number: 1, revision, json: edit }).unwrap();
+        let reply: serde_json::Value = serde_json::from_str(&reply).unwrap();
+        let saved = board::load(&board_path).unwrap();
+        assert_eq!(saved.pads[0].name, "Renamed");
+        assert_eq!(saved.pads[0].volume_db, -6.0);
+        assert_eq!(saved.pads[0].retrigger, Retrigger::Restart);
+        assert!(saved.pads[0].looped);
+        assert_eq!(saved.pads[0].midi, Some(MidiBind::Note { channel: 9, note: 36 }));
+        assert_eq!(saved.pads[0].hotkey.as_deref(), Some("ctrl+alt+F5"));
+        let revision = reply["revision"].as_str().unwrap().to_string();
+        app.handle_request(trigger::BoardOp::Delete { number: 1, revision }).unwrap();
+        assert!(board::load(&board_path).unwrap().pads.is_empty());
+        assert!(a.is_file(), "removing a pad never removes the sound file");
+    }
+
+    #[test]
+    fn a_new_panel_pad_uses_the_chosen_file_and_slot() {
+        let scratch = Scratch::new("sb-panel-new");
+        let d = scratch.path();
+        let a = d.join("a.wav");
+        let b = d.join("b.wav");
+        for p in [&a, &b] {
+            std::fs::write(p, b"test").unwrap();
+        }
+        let board_path = d.join("board.json");
+        let mut board = Board::default();
+        board.pads.push(Pad::for_file(&a));
+        let mut app = App::offline(&egui::Context::default(), board, board_path.clone());
+        let id = "ab".repeat(32);
+        *lock(&app.shared.panel_pick) = Some(trigger::PanelPick {
+            id: id.clone(),
+            kind: trigger::PickKind::File,
+            status: trigger::PickStatus::Chosen(b.clone()),
+        });
+        let revision = trigger::panel_revision(&app.board);
+        let edit = serde_json::json!({"slot": 10, "name": "Ten", "sound": id, "outputs": [0]}).to_string();
+        let reply = app.handle_request(trigger::BoardOp::Save { number: 0, revision, json: edit }).unwrap();
+        let reply: serde_json::Value = serde_json::from_str(&reply).unwrap();
+        assert_eq!(reply["number"], 2);
+        let saved = board::load(&board_path).unwrap();
+        assert_eq!(saved.pads[1].path, b);
+        assert_eq!(saved.pads[1].name, "Ten");
+        assert_eq!(trigger::panel_slots(&saved).get(&10), Some(&1));
+        assert_eq!(trigger::pad_art_key(&saved, 1), reply["art_key"].as_str().unwrap());
+    }
+
+    #[test]
+    fn master_columns_outputs_and_status_are_editable() {
+        let scratch = Scratch::new("sb-panel-settings");
+        let d = scratch.path();
+        let board_path = d.join("board.json");
+        let mut board = Board::default();
+        board.pads.push(Pad::for_file(Path::new("/nonexistent.wav")));
+        board.pads[0].outputs = vec![0, 1];
+        let mut app = App::offline(&egui::Context::default(), board, board_path.clone());
+        app.handle_request(trigger::BoardOp::Master(-4.5)).unwrap();
+        app.handle_request(trigger::BoardOp::Columns(4)).unwrap();
+        let outputs = serde_json::json!([{"name": "Only", "host": "127.0.0.1", "port": 6980, "strip": 6}]).to_string();
+        app.handle_request(trigger::BoardOp::Outputs(outputs)).unwrap();
+        let saved = board::load(&board_path).unwrap();
+        assert_eq!(saved.master_db, -4.5);
+        assert_eq!(saved.columns, 4);
+        assert_eq!(saved.outputs.len(), 1);
+        assert_eq!(saved.pads[0].outputs, vec![0], "an output that went away is dropped");
+        let status: serde_json::Value =
+            serde_json::from_str(&app.handle_request(trigger::BoardOp::Status).unwrap()).unwrap();
+        assert_eq!(status["columns"], 4);
+        assert_eq!(status["engine"]["sending"], false, "an offline board has no sender");
+        assert!(status["midi"].is_object());
     }
 
     #[test]

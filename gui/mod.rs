@@ -92,7 +92,7 @@ pub mod token;
 pub mod api;
 mod apply;
 mod cmd;
-mod soundboard;
+pub(crate) mod soundboard;
 // API v1: paths, set/toggle/step/fade, batches (`v1`), on a small JSON reader (`json`).
 pub mod json;
 pub mod v1;
@@ -428,6 +428,11 @@ impl Hub {
         *lock(&self.client) = name.to_string();
     }
 
+    /// The JACK client name: the mixer's note and token files use it.
+    pub fn client(&self) -> String {
+        lock(&self.client).clone()
+    }
+
     /// The 11 channel names (used for multi-track file names).
     pub fn set_names(&self, names: Vec<String>) {
         *lock(&self.names) = names;
@@ -468,6 +473,8 @@ impl Hub {
         if let Some(m) = self.midi.get() {
             m.wake();
         }
+        // The engine this mixer started goes with it; a standalone one stays.
+        soundboard::shutdown();
     }
 
     /// MIDI, if it was started.

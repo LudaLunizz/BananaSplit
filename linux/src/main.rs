@@ -1348,6 +1348,7 @@ fn run_gui(
     hub.set_updater(updater.clone());
     let port = gui::start(hub.clone(), opts.port, opts.explicit)?;
     gui::start_midi(&hub, midi::io());
+    gui::soundboard::start_managed(&hub.client());
     let url = gui::url(port);
     gui::note_port(&hub, &backend.client_name, port);
     // the window and a browser it opens get the token (never printed)
