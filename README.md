@@ -11,7 +11,7 @@
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 [![As seen on Open Source Alternatives](https://www.opensourcealternatives.to/badge-osa.svg)](https://www.opensourcealternatives.to)
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/LudaLunizz/BananaSplit/main/assets/demo-dark.gif"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/LudaLunizz/BananaSplit/main/assets/demo-light.gif"><img src="https://raw.githubusercontent.com/LudaLunizz/BananaSplit/main/assets/demo-dark.gif" width="900" alt="BananaSplit mixer: the main window, a strip menu, a bus menu and the VBAN window"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/LudaLunizz/BananaSplit/main/assets/demo-dark.gif"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/LudaLunizz/BananaSplit/main/assets/demo-light.gif"><img src="https://raw.githubusercontent.com/LudaLunizz/BananaSplit/main/assets/demo-dark.gif" width="900" alt="BananaSplit mixer: the main window, a strip menu, a bus menu and the VBAN window, then the same with bus-to-bus sends, the recorder running and three VBAN streams going out"></picture>
 
 *Ευχαριστώ, φίλε!*
 
