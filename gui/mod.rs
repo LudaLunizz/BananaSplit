@@ -16,6 +16,7 @@
 //! * `GET  /api/devices` what each channel can be connected to (its menu, JSON)
 //! * `GET  /api/update`  the updater's release page and notes (JSON)
 //! * `POST /api/cmd`     one control change, form-encoded (`op=gain&ch=0&v=-3.5`)
+//! * `POST /api/soundboard`  authenticated local companion controls
 //! * plus what the app's `gui_platform` adds (Windows and macOS: `GET /api/cables`)
 //!
 //! All mixer parameters (EQ, input gain and pan included) are atomics in
@@ -91,6 +92,7 @@ pub mod token;
 pub mod api;
 mod apply;
 mod cmd;
+mod soundboard;
 // API v1: paths, set/toggle/step/fade, batches (`v1`), on a small JSON reader (`json`).
 pub mod json;
 pub mod v1;
@@ -1493,6 +1495,22 @@ fn handle(mut s: TcpStream, hub: &Hub, port: u16) {
                 return fail(&mut s, Some(&req), &ApiError::new(400, "body is not UTF-8"), "");
             };
             match v1_post(hub, p, body, token_ok(&req, hub)) {
+                Ok(j) => respond(&mut s, 200, "application/json", j.as_bytes(), ""),
+                Err(e) => fail(&mut s, Some(&req), &e, ""),
+            }
+        }
+        ("POST", "/api/soundboard") => {
+            if !csrf_ok(&req, port) {
+                return fail(&mut s, Some(&req), &ApiError::new(403, "forbidden"), "");
+            }
+            if !token_ok(&req, hub) {
+                return fail(&mut s, Some(&req), &hub.token_refused(), "");
+            }
+            let result = std::str::from_utf8(&req.body)
+                .map_err(|_| ApiError::new(400, "body is not UTF-8"))
+                .and_then(|body| Form::parse(body).map_err(ApiError::from))
+                .and_then(|form| soundboard::command(&form));
+            match result {
                 Ok(j) => respond(&mut s, 200, "application/json", j.as_bytes(), ""),
                 Err(e) => fail(&mut s, Some(&req), &e, ""),
             }
@@ -3223,6 +3241,10 @@ mod tests {
         // mixer controls need none
         assert_eq!(send("/api/cmd", "op=mute&ch=0&v=1", "").0, 200);
         assert!(h.shared.strips[0].mute.load(Relaxed));
+        // The integrated soundboard is an external playback control.
+        assert_eq!(send("/api/soundboard", "op=stop", "").0, 403);
+        assert_eq!(send("/api/soundboard", "op=panel&bank=0", &wrong).0, 403);
+        assert_eq!(send("/api/soundboard", "op=unknown", &right).0, 400);
         // API v1: the shortcuts and the paths, a batch refused whole
         assert_eq!(send("/api/v1/recorder/start", "", "").0, 403);
         assert!(!h.recorder.is_recording());

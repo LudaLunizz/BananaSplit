@@ -47,6 +47,7 @@ enum Msg {
     Loaded { id: u64, result: Result<Arc<Clip>, String> },
     Picked { purpose: Pick, paths: Vec<PathBuf> },
     SetUp(Result<Vec<String>, String>),
+    PanelPicked,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -273,7 +274,13 @@ impl App {
         self.board.pads.remove(i);
         self.ids.remove(i);
         self.status.remove(i);
-        lock(&self.shared.player).remove_pad(i);
+        {
+            let mut board = lock(&self.shared.board);
+            let mut player = lock(&self.shared.player);
+            player.remove_pad(i);
+            *board = self.board.clone();
+            player.sync(&board);
+        }
         self.selected = match self.selected {
             Some(s) if s == i => None,
             Some(s) if s > i => Some(s - 1),
@@ -286,10 +293,21 @@ impl App {
         if a >= self.board.pads.len() || b >= self.board.pads.len() || a == b {
             return;
         }
+        // An explicit panel position belongs to the slot, not the sound.
+        let sa = self.board.pads[a].panel_slot;
+        let sb = self.board.pads[b].panel_slot;
         self.board.pads.swap(a, b);
+        self.board.pads[a].panel_slot = sa;
+        self.board.pads[b].panel_slot = sb;
         self.ids.swap(a, b);
         self.status.swap(a, b);
-        lock(&self.shared.player).swap_pads(a, b);
+        {
+            let mut board = lock(&self.shared.board);
+            let mut player = lock(&self.shared.player);
+            player.swap_pads(a, b);
+            *board = self.board.clone();
+            player.sync(&board);
+        }
         if self.selected == Some(a) {
             self.selected = Some(b);
         } else if self.selected == Some(b) {
@@ -301,8 +319,12 @@ impl App {
     /// The board changed: pass it on now, save it soon.
     fn changed(&mut self) {
         self.board.fix();
-        *lock(&self.shared.board) = self.board.clone();
-        lock(&self.shared.player).sync(&self.board);
+        {
+            let mut board = lock(&self.shared.board);
+            let mut player = lock(&self.shared.player);
+            *board = self.board.clone();
+            player.sync(&board);
+        }
         if let Some(s) = &self.sender {
             s.set_outputs(&self.board.outputs);
         }
@@ -333,9 +355,11 @@ impl App {
         let tx = self.tx.clone();
         let folder = purpose == Pick::AddFolder;
         let multiple = purpose == Pick::AddFiles;
-        run_picker(folder, multiple, move |paths| {
+        if !run_picker(folder, multiple, move |paths| {
             let _ = tx.send(Msg::Picked { purpose, paths });
-        });
+        }) {
+            self.picking = false;
+        }
     }
 
     fn set_up_in_bananasplit(&mut self) {
@@ -348,6 +372,76 @@ impl App {
         }) {
             eprintln!("bananasplit-soundboard: cannot start the setup thread: {e}");
         }
+    }
+
+    fn handle_rename(&mut self, request: trigger::Rename) {
+        if Instant::now() >= request.deadline {
+            return;
+        }
+        let result = (|| {
+            if trigger::panel_revision(&self.board) != request.revision {
+                return Err("board changed; reopen the pad editor".into());
+            }
+            let mut updated = self.board.clone();
+            let (i, new, replace) = if let Some(path) = request.sound {
+                if !path.is_file() {
+                    return Err("sound file is no longer available".into());
+                }
+                let slots = trigger::panel_slots(&updated);
+                if request.number > trigger::panel_banks(&slots) * 12 {
+                    return Err("no such pad slot".into());
+                }
+                // Freeze existing slot/art identities before changing the audio path.
+                let identities: Vec<_> = (0..updated.pads.len()).map(|i| trigger::pad_art_key(&updated, i)).collect();
+                for (&slot, &i) in &slots {
+                    updated.pads[i].panel_slot = Some(slot);
+                    updated.pads[i].panel_art = Some(identities[i].clone());
+                }
+                if let Some(&i) = slots.get(&request.number) {
+                    updated.pads[i].path = path;
+                    (i, false, true)
+                } else {
+                    let i = updated.pads.len();
+                    let mut pad = Pad::for_file(&path);
+                    pad.panel_slot = Some(request.number);
+                    pad.panel_art = Some(trigger::random_token()[..16].to_string());
+                    updated.pads.push(pad);
+                    (i, true, true)
+                }
+            } else {
+                let i = request.number - 1;
+                if i >= updated.pads.len() {
+                    return Err("no such pad".into());
+                }
+                (i, false, false)
+            };
+            updated.pads[i].name = request.name;
+            board::save(&self.path, &updated)?;
+            self.board = updated;
+            if new {
+                let id = self.new_id();
+                self.ids.push(id);
+                self.status.push(Status::Loading);
+            } else if replace {
+                let id = self.new_id();
+                self.ids[i] = id;
+            }
+            {
+                let mut board = lock(&self.shared.board);
+                let mut player = lock(&self.shared.player);
+                if replace {
+                    player.set_clip(i, None);
+                }
+                *board = self.board.clone();
+                player.sync(&board);
+            }
+            if replace {
+                self.load(i);
+            }
+            self.dirty_since = None;
+            Ok(serde_json::json!({"ok":true,"number":i+1,"art_key":trigger::pad_art_key(&self.board,i),"revision":trigger::panel_revision(&self.board)}).to_string())
+        })();
+        let _ = request.result.send(result);
     }
 
     fn handle_messages(&mut self) {
@@ -391,12 +485,13 @@ impl App {
                         Pick::Replace(id) => {
                             if let (Some(i), Some(p)) = (self.index_of(id), paths.into_iter().next()) {
                                 self.board.pads[i].path = p;
-                                self.changed();
                                 self.load(i);
+                                self.changed();
                             }
                         }
                     }
                 }
+                Msg::PanelPicked => self.picking = false,
                 Msg::SetUp(r) => match r {
                     Ok(lines) => {
                         self.setup_lines = lines;
@@ -418,6 +513,41 @@ impl App {
                 p.midi = m;
             }
             self.changed();
+        }
+        let requested = {
+            let mut pick = lock(&self.shared.panel_pick);
+            if let Some(p) = pick.as_mut().filter(|p| matches!(p.status, trigger::PickStatus::Requested)) {
+                p.status = if self.picking { trigger::PickStatus::Cancelled } else { trigger::PickStatus::Choosing };
+                if self.picking { None } else { Some(p.id.clone()) }
+            } else {
+                None
+            }
+        };
+        if let Some(id) = requested {
+            self.picking = true;
+            let shared = self.shared.clone();
+            let tx = self.tx.clone();
+            let started = run_picker(false, false, move |paths| {
+                if let Some(p) = lock(&shared.panel_pick).as_mut().filter(|p| p.id == id) {
+                    p.status = paths
+                        .into_iter()
+                        .next()
+                        .filter(|p| p.is_file())
+                        .map_or(trigger::PickStatus::Cancelled, trigger::PickStatus::Chosen);
+                }
+                let _ = tx.send(Msg::PanelPicked);
+                shared.repaint();
+            });
+            if !started {
+                self.picking = false;
+                if let Some(p) = lock(&self.shared.panel_pick).as_mut() {
+                    p.status = trigger::PickStatus::Cancelled;
+                }
+            }
+        }
+        let rename = lock(&self.shared.rename).take();
+        if let Some(request) = rename {
+            self.handle_rename(request);
         }
     }
 
@@ -940,13 +1070,14 @@ pub fn audio_files_in(dir: &Path) -> (Vec<PathBuf>, bool) {
 /// Show a file or folder picker and call `done` with what was chosen
 /// (nothing if cancelled). On Linux it runs `zenity` (GNOME) or `kdialog`
 /// (KDE) on a thread; on Windows and macOS the system's own dialog.
-fn run_picker(folder: bool, multiple: bool, done: impl FnOnce(Vec<PathBuf>) + Send + 'static) {
+fn run_picker(folder: bool, multiple: bool, done: impl FnOnce(Vec<PathBuf>) + Send + 'static) -> bool {
     #[cfg(target_os = "linux")]
     {
         if let Err(e) =
             std::thread::Builder::new().name("picker".into()).spawn(move || done(linux_pick(folder, multiple)))
         {
             eprintln!("bananasplit-soundboard: cannot start the picker thread: {e}");
+            return false;
         }
     }
     #[cfg(not(target_os = "linux"))]
@@ -960,6 +1091,7 @@ fn run_picker(folder: bool, multiple: bool, done: impl FnOnce(Vec<PathBuf>) + Se
         };
         done(paths);
     }
+    true
 }
 
 #[cfg(target_os = "linux")]
@@ -1045,6 +1177,10 @@ impl App {
     pub fn show(&mut self, ui: &mut egui::Ui) {
         self.handle_messages();
         let ctx = ui.ctx().clone();
+        if self.shared.show_window.swap(false, Ordering::SeqCst) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        }
 
         // Files dropped on the window.
         let dropped: Vec<PathBuf> = ctx.input(|i| {
@@ -1130,6 +1266,50 @@ pub fn setup(ctx: &egui::Context) {
 mod tests {
     use super::*;
     use bananasplit_core::scratch::Scratch;
+
+    #[test]
+    fn panel_assigns_exact_empty_slot_and_preserves_identity_on_replace() {
+        let scratch = Scratch::new("sb-panel-assign");
+        let d = scratch.path();
+        let a = d.join("original.wav");
+        let b = d.join("new.wav");
+        let c = d.join("replacement.wav");
+        for path in [&a, &b, &c] {
+            std::fs::write(path, b"test").unwrap();
+        }
+        let board_path = d.join("board.json");
+        let mut board = Board::default();
+        board.pads.push(Pad::for_file(&a));
+        let old_key = trigger::pad_art_key(&board, 0);
+        let mut app = App::offline(&egui::Context::default(), board, board_path.clone());
+        let assign = |app: &mut App, slot, path: PathBuf, name: &str| {
+            let (tx, rx) = std::sync::mpsc::sync_channel(1);
+            app.handle_rename(trigger::Rename {
+                number: slot,
+                revision: trigger::panel_revision(&app.board),
+                name: name.into(),
+                sound: Some(path),
+                result: tx,
+                deadline: Instant::now() + Duration::from_secs(1),
+            });
+            rx.recv().unwrap().unwrap()
+        };
+        assign(&mut app, 10, b.clone(), "Ten");
+        let saved = board::load(&board_path).unwrap();
+        assert_eq!(saved.pads.len(), 2);
+        assert_eq!(trigger::panel_slots(&saved).get(&10), Some(&1));
+        assert!(!trigger::panel_slots(&saved).contains_key(&2));
+        assert_eq!(trigger::pad_art_key(&saved, 0), old_key);
+        let key = trigger::pad_art_key(&saved, 1);
+        assign(&mut app, 10, c.clone(), "New name");
+        let saved = board::load(&board_path).unwrap();
+        assert_eq!(saved.pads.len(), 2);
+        assert_eq!(saved.pads[1].path, c);
+        assert_eq!(saved.pads[1].name, "New name");
+        assert_eq!(trigger::pad_art_key(&saved, 1), key);
+        assert_eq!(trigger::panel_slots(&saved).get(&10), Some(&1));
+        assert_eq!(saved.pads[0].path, a);
+    }
 
     #[test]
     fn a_folder_gives_its_sound_files_sorted() {

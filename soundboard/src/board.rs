@@ -103,6 +103,12 @@ pub struct Pad {
     pub name: String,
     /// The sound file.
     pub path: PathBuf,
+    /// Optional position in the integrated 12-pad banks (one-based).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub panel_slot: Option<usize>,
+    /// Stable artwork identity after a clip is replaced.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub panel_art: Option<String>,
     /// Volume in dB, [`MIN_DB`] to [`MAX_DB`].
     #[serde(default)]
     pub volume_db: f32,
@@ -134,6 +140,8 @@ impl Pad {
         Pad {
             name,
             path: path.to_path_buf(),
+            panel_slot: None,
+            panel_art: None,
             volume_db: 0.0,
             outputs: first_output(),
             retrigger: Retrigger::Stop,

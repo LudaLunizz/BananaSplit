@@ -29,6 +29,25 @@ BananaSplit ─► incoming stream ─► strip ─► its routes ─► buses (
 Pick a strip without a gate or noise suppressor for the soundboard: those
 would treat the sounds like a voice and may cut them.
 
+## Play pads from the mixer
+
+In the Linux mixer (and the browser control page), switch the right-hand
+panel from **Recorder** to **Soundboard**. Start the matching companion
+build on the same computer, add sounds and set up VBAN as above; the
+companion can then be minimized. The mixer shows twelve pads per bank,
+live playback progress, the current master level, and Stop all. Use
+**Manage pads…** to bring back the companion editor. The recorder and
+soundboard keep running when switching panels. No clip data or file
+paths pass through the mixer, and routing remains under your control.
+
+Right-click a pad (or select **Edit pads**, then a pad) to rename the pad or assign artwork. The pad name is saved to the companion board, without renaming the audio file. Choose an image, adjust the square crop by dragging or using the zoom and position sliders, then save. GIF and other supported animated images retain their original animation. Artwork is stored in the local browser/webview profile for this mixer address, not in the companion board file. Images are limited to 8 MiB and 32 megapixels (8192 pixels per side); formats depend on the browser decoder.
+
+Right-click an empty square (or click its Add sound label) to open the same editor. Choose a local sound with the native file dialog, optionally name it and add artwork, then save. Existing pads can change their sound while keeping their artwork and position. A new bank is available when the last slot is occupied. The original audio file is referenced, not copied or renamed.
+
+This first implementation uses the companion as the playback engine;
+the separate Windows/macOS native mixer window does not yet expose the
+panel. Install both builds from the same revision for this feature.
+
 ## Sound files
 
 | Read by | Formats |

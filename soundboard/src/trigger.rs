@@ -6,11 +6,33 @@
 
 use crate::board::{Board, MidiBind};
 use crate::mix::Player;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+/// Rename request handled by the companion's UI thread, which owns the saved board.
+pub(crate) struct Rename {
+    pub number: usize,
+    pub revision: String,
+    pub name: String,
+    pub sound: Option<PathBuf>,
+    pub result: std::sync::mpsc::SyncSender<Result<String, String>>,
+    pub deadline: std::time::Instant,
+}
+
+/// A native file picker is started on the window thread and polled over IPC.
+pub(crate) enum PickStatus {
+    Requested,
+    Choosing,
+    Chosen(PathBuf),
+    Cancelled,
+}
+pub(crate) struct PanelPick {
+    pub id: String,
+    pub status: PickStatus,
+}
 
 /// What the trigger threads share with the window.
 pub struct Shared {
@@ -24,6 +46,10 @@ pub struct Shared {
     pub last_midi: Mutex<Option<(MidiBind, String)>>,
     /// Set when a trigger thread changed the board (MIDI learn).
     pub board_changed: std::sync::atomic::AtomicBool,
+    pub(crate) rename: Mutex<Option<Rename>>,
+    pub(crate) panel_pick: Mutex<Option<PanelPick>>,
+    /// A remote controller asked to show the pad editor.
+    pub show_window: std::sync::atomic::AtomicBool,
     /// The window asks to be redrawn.
     pub repaint: Mutex<Option<Box<dyn Fn() + Send>>>,
 }
@@ -37,11 +63,14 @@ impl Shared {
             learn: Mutex::new(None),
             last_midi: Mutex::new(None),
             board_changed: Default::default(),
+            rename: Mutex::new(None),
+            panel_pick: Mutex::new(None),
+            show_window: Default::default(),
             repaint: Mutex::new(None),
         })
     }
 
-    fn repaint(&self) {
+    pub(crate) fn repaint(&self) {
         if let Some(f) = &*lock(&self.repaint) {
             f();
         }
@@ -322,8 +351,8 @@ pub fn serve(shared: Arc<Shared>) -> Result<(), String> {
             for conn in l.incoming().flatten() {
                 let _ = conn.set_read_timeout(Some(Duration::from_secs(2)));
                 let mut line = String::new();
-                let mut r = BufReader::new(&conn);
-                if r.read_line(&mut line).is_err() {
+                let mut r = BufReader::new((&conn).take(4096));
+                if r.read_line(&mut line).is_err() || !line.ends_with('\n') {
                     continue;
                 }
                 let answer = handle(&shared, &token, line.trim());
@@ -336,6 +365,62 @@ pub fn serve(shared: Arc<Shared>) -> Result<(), String> {
     Ok(())
 }
 
+// Reject a stale panel after the companion editor has changed pad ordering.
+pub(crate) fn pad_art_key(board: &Board, i: usize) -> String {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let p = &board.pads[i];
+    if let Some(key) = &p.panel_art {
+        return key.clone();
+    }
+    let mut h = DefaultHasher::new();
+    p.path.hash(&mut h);
+    // Distinguish duplicate clips while keeping unique clips stable on reorder.
+    board.pads[..i].iter().filter(|other| other.path == p.path).count().hash(&mut h);
+    format!("{:016x}", h.finish())
+}
+
+// Reserve explicit positions first, then fit legacy pads into free positions.
+pub(crate) fn panel_slots(board: &Board) -> std::collections::BTreeMap<usize, usize> {
+    let mut slots = std::collections::BTreeMap::new();
+    let mut unplaced = Vec::new();
+    let limit = board.pads.len().saturating_add(12).max(1200);
+    for (i, pad) in board.pads.iter().enumerate() {
+        if let Some(slot) = pad.panel_slot.filter(|s| *s > 0 && *s <= limit)
+            && let std::collections::btree_map::Entry::Vacant(e) = slots.entry(slot)
+        {
+            e.insert(i);
+        } else {
+            unplaced.push(i);
+        }
+    }
+    let mut slot = 1;
+    for i in unplaced {
+        while slots.contains_key(&slot) {
+            slot += 1;
+        }
+        slots.insert(slot, i);
+    }
+    slots
+}
+
+pub(crate) fn panel_banks(slots: &std::collections::BTreeMap<usize, usize>) -> usize {
+    let last = slots.last_key_value().map_or(0, |(s, _)| *s);
+    (last / 12 + 1).max(1)
+}
+
+pub(crate) fn panel_revision(board: &Board) -> String {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    board.pads.len().hash(&mut h);
+    for p in &board.pads {
+        p.name.hash(&mut h);
+        p.path.hash(&mut h);
+        p.panel_slot.hash(&mut h);
+        p.panel_art.hash(&mut h);
+    }
+    format!("{:016x}", h.finish())
+}
+
 fn handle(shared: &Shared, token: &str, line: &str) -> String {
     let Some((t, cmd)) = line.split_once(' ') else { return "error: bad request".into() };
     if !same(t, token) {
@@ -344,8 +429,127 @@ fn handle(shared: &Shared, token: &str, line: &str) -> String {
     if cmd == "ping" {
         return "ok".into();
     }
+    if cmd == "manage" {
+        shared.show_window.store(true, std::sync::atomic::Ordering::SeqCst);
+        shared.repaint();
+        return "ok".into();
+    }
+    if let Some(page) = cmd.strip_prefix("panel ") {
+        let Ok(page) = page.parse::<usize>() else { return "error: bad bank".into() };
+        let board = lock(&shared.board);
+        let player = lock(&shared.player);
+        let slots = panel_slots(&board);
+        let banks = panel_banks(&slots);
+        let bank = page.min(banks - 1);
+        let pads: Vec<_> = slots
+            .range((bank * 12 + 1)..=(bank * 12 + 12))
+            .map(|(&slot, &i)| {
+                let p = &board.pads[i];
+                serde_json::json!({
+                    "number": i + 1,
+                    "slot": slot,
+                    "file": p.path.file_name().map(|s| s.to_string_lossy()),
+                    "name": p.name,
+                    "art_key": pad_art_key(&board, i),
+                    "ready": player.has_clip(i),
+                    "progress": player.progress(i),
+                })
+            })
+            .collect();
+        return serde_json::json!({"bank": bank, "banks": banks, "pads": pads, "master_db": board.master_db, "revision": panel_revision(&board)})
+            .to_string();
+    }
+    if cmd == "choose" {
+        let mut pick = lock(&shared.panel_pick);
+        if pick.as_ref().is_some_and(|p| matches!(p.status, PickStatus::Requested | PickStatus::Choosing)) {
+            return "error: a sound picker is already open".into();
+        }
+        let id = random_token();
+        *pick = Some(PanelPick { id: id.clone(), status: PickStatus::Requested });
+        drop(pick);
+        shared.repaint();
+        return serde_json::json!({"id":id}).to_string();
+    }
+    if let Some(id) = cmd.strip_prefix("pickstatus ") {
+        let pick = lock(&shared.panel_pick);
+        let Some(p) = pick.as_ref().filter(|p| p.id == id) else { return "error: sound selection expired".into() };
+        return match &p.status {
+            PickStatus::Requested | PickStatus::Choosing => serde_json::json!({"status":"pending"}),
+            PickStatus::Cancelled => serde_json::json!({"status":"cancelled"}),
+            PickStatus::Chosen(path) => serde_json::json!({"status":"chosen","file":path.file_name().map(|s|s.to_string_lossy()),"name":path.file_stem().map(|s|s.to_string_lossy())}),
+        }.to_string();
+    }
     if cmd == "stop" {
         shared.stop_all();
+        return "ok".into();
+    }
+    if let Some((assign, what)) =
+        cmd.strip_prefix("rename ").map(|s| (false, s)).or_else(|| cmd.strip_prefix("assign ").map(|s| (true, s)))
+    {
+        let mut parts = what.splitn(if assign { 4 } else { 3 }, ' ');
+        let Some(number) = parts.next().and_then(|s| s.parse::<usize>().ok()).filter(|&n| n > 0) else {
+            return "error: bad pad".into();
+        };
+        let Some(revision) = parts.next() else { return "error: bad revision".into() };
+        let sound = if assign {
+            let Some(id) = parts.next() else { return "error: missing sound selection".into() };
+            let pick = lock(&shared.panel_pick);
+            match pick.as_ref().filter(|p| p.id == id).map(|p| &p.status) {
+                Some(PickStatus::Chosen(path)) => Some(path.clone()),
+                _ => return "error: choose a sound file first".into(),
+            }
+        } else {
+            None
+        };
+        let Some(name) = parts.next().and_then(|s| serde_json::from_str::<String>(s).ok()) else {
+            return "error: bad name".into();
+        };
+        let name = name.trim().to_string();
+        if name.is_empty() || name.chars().count() > 120 || name.chars().any(char::is_control) {
+            return "error: pad names must be 1–120 characters".into();
+        }
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let timeout = Duration::from_millis(750);
+        {
+            let mut pending = lock(&shared.rename);
+            if pending.is_some() {
+                return "error: editor busy; try again".into();
+            }
+            *pending = Some(Rename {
+                number,
+                revision: revision.into(),
+                name,
+                sound,
+                result: tx,
+                deadline: std::time::Instant::now() + timeout,
+            });
+        }
+        shared.repaint();
+        return match rx.recv_timeout(timeout) {
+            Ok(Ok(reply)) => reply,
+            Ok(Err(e)) => format!("error: {e}"),
+            Err(_) => {
+                lock(&shared.rename).take();
+                "error: editor unavailable; try again".into()
+            }
+        };
+    }
+    if let Some(what) = cmd.strip_prefix("pad ") {
+        let Some((number, revision)) = what.split_once(' ') else { return "error: bad pad".into() };
+        let Ok(number) = number.parse::<usize>() else { return "error: bad pad".into() };
+        let Some(i) = number.checked_sub(1) else { return "error: bad pad".into() };
+        {
+            let board = lock(&shared.board);
+            if panel_revision(&board) != revision {
+                return "error: board changed; try again".into();
+            }
+            let mut player = lock(&shared.player);
+            if !player.has_clip(i) {
+                return "error: pad not ready".into();
+            }
+            player.trigger(i);
+        }
+        shared.repaint();
         return "ok".into();
     }
     if let Some(what) = cmd.strip_prefix("play ") {
@@ -404,7 +608,7 @@ fn remove_stale(path: &std::path::Path) {
 }
 
 /// 32 random bytes as hex, from the system's random source.
-fn random_token() -> String {
+pub(crate) fn random_token() -> String {
     let mut bytes = [0u8; 32];
     fill_random(&mut bytes);
     bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -515,6 +719,68 @@ mod tests {
         assert_eq!(handle(&s, &t, &format!("{t} play 9")), "error: no pad \"9\"");
         assert_eq!(handle(&s, &t, &format!("{t} stop")), "ok");
         assert_eq!(handle(&s, &t, &format!("{t} dance")), "error: unknown command");
+    }
+
+    #[test]
+    fn panel_lists_banks_and_live_progress_without_file_paths() {
+        let s = shared(&["Air horn", "Boo"]);
+        let t = "ab".repeat(32);
+        assert_eq!(handle(&s, &t, "bad panel 0"), "error: wrong token");
+        let status = |bank| -> serde_json::Value {
+            serde_json::from_str(&handle(&s, &t, &format!("{t} panel {bank}"))).unwrap()
+        };
+        let j = status(999);
+        assert_eq!(j["bank"], 0);
+        assert_eq!(j["banks"], 1);
+        assert_eq!(j["pads"][0]["name"], "Air horn");
+        let key = j["pads"][0]["art_key"].as_str().unwrap().to_owned();
+        assert_eq!(key.len(), 16);
+        lock(&s.board).pads.swap(0, 1);
+        assert_eq!(status(0)["pads"][1]["art_key"], key);
+        lock(&s.board).pads.swap(0, 1);
+        assert_eq!(j["pads"][0]["ready"], true);
+        assert!(j["pads"][0].get("path").is_none());
+        assert!(j["pads"][0]["progress"].is_null());
+        let revision = j["revision"].as_str().unwrap();
+        assert_eq!(handle(&s, &t, &format!("{t} pad 1 {revision}")), "ok");
+        assert!(status(0)["pads"][0]["progress"].is_number());
+        assert_eq!(handle(&s, &t, &format!("{t} pad 99 {revision}")), "error: pad not ready");
+        assert_eq!(handle(&s, &t, &format!("{t} pad 1 stale")), "error: board changed; try again");
+        assert_eq!(handle(&s, &t, &format!("{t} pad 1 {revision}")), "ok");
+        assert!(status(0)["pads"][0]["progress"].is_null());
+        assert_eq!(handle(&s, &t, &format!("{t} pad 1 {revision}")), "ok");
+        assert_eq!(handle(&s, &t, &format!("{t} stop")), "ok");
+        assert!(status(0)["pads"][0]["progress"].is_null());
+        assert_eq!(handle(&s, &t, &format!("{t} manage")), "ok");
+        assert!(s.show_window.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    #[test]
+    fn sound_picker_is_authenticated_and_does_not_expose_paths() {
+        let s = shared(&["one"]);
+        let t = "ab".repeat(32);
+        assert_eq!(handle(&s, &t, "bad choose"), "error: wrong token");
+        let j: serde_json::Value = serde_json::from_str(&handle(&s, &t, &format!("{t} choose"))).unwrap();
+        let id = j["id"].as_str().unwrap();
+        assert_eq!(id.len(), 64);
+        assert_eq!(handle(&s, &t, &format!("{t} choose")), "error: a sound picker is already open");
+        lock(&s.panel_pick).as_mut().unwrap().status = PickStatus::Chosen(PathBuf::from("/private/test.wav"));
+        let j: serde_json::Value = serde_json::from_str(&handle(&s, &t, &format!("{t} pickstatus {id}"))).unwrap();
+        assert_eq!(j["file"], "test.wav");
+        assert_eq!(j["name"], "test");
+        assert!(!j.to_string().contains("/private/"));
+        assert_eq!(handle(&s, &t, &format!("{t} pickstatus wrong")), "error: sound selection expired");
+    }
+
+    #[test]
+    fn panel_paginates_and_clamps() {
+        let s = shared(&["x"; 13]);
+        let t = "ab".repeat(32);
+        let j: serde_json::Value = serde_json::from_str(&handle(&s, &t, &format!("{t} panel 8"))).unwrap();
+        assert_eq!(j["bank"], 1);
+        assert_eq!(j["banks"], 2);
+        assert_eq!(j["pads"].as_array().unwrap().len(), 1);
+        assert_eq!(j["pads"][0]["number"], 13);
     }
 
     #[test]
