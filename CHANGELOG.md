@@ -9,7 +9,7 @@ The text of each release is the "What's new" note of that release, kept in
 tag could not be found. Each release's files, checksums and signature are on
 the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
-## [Unreleased]
+## [2.9.35] - 2026-12-07
 
 * **Start and play the Soundboard from the mixer** (#364). MENU ▸ **Soundboard…** opens the companion app (or its download page when it is not installed), and the new **Soundboard** button in the top bar swaps the recorder card for 9 pads that play pads 1-9 of the board. Hovering a route button or a bus's From button now names both ends, for example "Send Mic (1) to Music (V1)".
 * **Soundboard pads get icons, and the mixer's pads can load sounds.** A pad has an icon (an emoji or a few characters) shown above its name: set it in the pad's editor, with `bananasplit-soundboard --icon N [TEXT]`, or from the mixer. New: `--load N` (file picker for pad N), `--set N FILE`. In the mixer, the 9 pads in the recorder card show the board's names and icons (`GET /api/soundboard`), right-click a pad to load a sound or set an icon, and an empty pad loads a sound when clicked.

@@ -659,6 +659,13 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### What's new in 2.9.35
+
+* **Start and play the Soundboard from the mixer** (#364, PR #365). MENU ▸ **Soundboard…** opens it (or its download page), and the **Soundboard** button in the top bar swaps the recorder card for 9 pads that play pads 1-9 of the board. Right-click a pad to load a sound or set its icon; an empty pad loads a sound when clicked. Pads have icons (`--icon N [TEXT]`; also new `--load N`, `--set N FILE`), and the Soundboard window follows the mixer's theme. Route and From buttons name both ends on hover. Fix: pads and strips no longer jump when a short status message replaces a long one. For scripts: `op=soundboard` (`pad`, `load`, `icon`) and `GET /api/soundboard`.
+* **True-peak bus limiter** (#362). It reads between the samples (8x) and turns the gain down 1 ms before a peak, so -1 dB means -1 dBTP; the bus is about 1.2 ms late while it is on.
+* **Cleaner compressor, dithered 16-bit WAV, steadier macOS drift** (#361). The compressor's detector holds peaks for 20 ms (60 Hz distortion -44 → -57 dB); 16-bit WAV recordings get TPDF dither; on macOS same-rate rings use the sinc resampler.
+* **A fourth theme, STINKY.WAY, and themes as files** (#356, #357; PR #355 by [StinkWind](https://github.com/StinkWind)). Anyone can make a theme: one CSS file in `gui/themes/` ([how](../gui/themes/README.md)).
+
 ### What's new in 2.9.34
 
 * **Up to 8 inputs and 8 buses** (#346, PR #347). Room for 8 input strips and the buses V1-V5 and B1-B3: the **+** and **−** next to *Inputs*, *Virtual* and *Outputs* set how many are in use. It starts as before (6 inputs, V1-V3, B1, B2), so nothing changes until you press **+**. A strip or bus taken away goes quiet, leaves the window, the deck and the terminal view, and lets go of its devices and its virtual cable; its settings are kept for when it comes back. The config and scenes only get new keys while you use more than before, so 2.9.33 still reads them as long as you don't. A scene no longer resets a channel it has no section for. For scripts: `op=layout` and the state's `layout`; the channel numbers of `/api/cmd` and the state changed (strips `0`-`7`, buses `8`-`15`; API v1 is unchanged). On Windows, Splitter has cables for the first 6 strips and V1-V3, B1, B2 only.
