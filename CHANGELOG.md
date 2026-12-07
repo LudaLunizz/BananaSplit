@@ -9,6 +9,11 @@ The text of each release is the "What's new" note of that release, kept in
 tag could not be found. Each release's files, checksums and signature are on
 the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
+## [Unreleased]
+
+* **A fourth theme, STINKY.WAY** (#356, PR #355 by [StinkWind](https://github.com/StinkWind)): MENU ▸ Theme ▸ **STINKY.WAY**, a black and green terminal look over Console with a pixel skull and title. Milky Way stays. While the EQ window is open in this theme, the mixer behind it is not drawn, which saves repainting.
+* **Themes are files now, and anyone can make one** (#357). A theme is one CSS file in `gui/themes/` with its name, maker and base look in a header ([how](gui/themes/README.md)). The menu and the config file pick it up by themselves. Every build, and a new CI job, check each file: CSS only, nothing loaded from outside, images only written into the file. New: a "Share a theme" issue form, and a Themes section in the README. For scripts: `op=look` and the config's `look` also take a theme file's name.
+
 ## [2.9.34] - 2026-12-06
 
 * **Up to 8 inputs and 8 buses, Voicemeeter Potato size** (#346, PR #347). The mixer now has room for 8 input strips and the buses V1-V5 and B1-B3, and you choose how many are in use with the **+** and **−** next to *Inputs*, *Virtual* and *Outputs*. It starts as before (6 inputs, V1-V3, B1, B2), so nothing changes until you press **+**. A strip or bus taken away goes quiet, disappears from the window, the deck and the terminal view, and lets go of its devices and its virtual cable; its settings are kept for when it comes back. The config file and scenes only get the new keys and sections while you use more than before, so 2.9.33 still reads them as long as you don't. Loading a scene no longer resets a channel the scene has no section for. For scripts: `POST /api/cmd` `op=layout` (`strips`, `v`, `b`), the state's new `layout`, and the channel numbers of `/api/cmd` and the state changed: strips are `0` to `7`, the buses `8` to `15` (V1 is `8`, B1 `13`, B2 `14`), and bus bits are V1 = bit 0 ... V5 = bit 4, B1 = bit 5, B2 = bit 6, B3 = bit 7 (API v1 names channels and is unchanged). On Windows, Splitter has cables for the first 6 strips and V1-V3, B1, B2 only.

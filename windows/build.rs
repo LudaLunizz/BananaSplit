@@ -5,6 +5,9 @@
 //! Written as a `.res` file by hand (the format is simple), so the build
 //! needs neither `rc.exe` nor an extra crate, and linked into the program:
 //! the MSVC linker takes `.res` files as input.
+//!
+//! Also the theme files of `gui/themes/`, checked and built into the page
+//! (`gui/theme_check.rs`), for every target.
 
 use std::env;
 use std::fs;
@@ -17,7 +20,11 @@ const RT_MANIFEST: u16 = 24;
 /// English (United States).
 const LANG: u16 = 0x0409;
 
+#[path = "../gui/theme_check.rs"]
+mod theme_check;
+
 fn main() {
+    theme_check::build();
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=assets/icons/bananasplit.ico");
     println!("cargo:rerun-if-changed=Cargo.toml");
