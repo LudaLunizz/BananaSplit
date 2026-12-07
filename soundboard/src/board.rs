@@ -101,6 +101,9 @@ pub enum Retrigger {
 pub struct Pad {
     /// The name on the pad.
     pub name: String,
+    /// A short icon shown on the pad: an emoji or a few characters (empty = none).
+    #[serde(default)]
+    pub icon: String,
     /// The sound file.
     pub path: PathBuf,
     /// Volume in dB, [`MIN_DB`] to [`MAX_DB`].
@@ -133,6 +136,7 @@ impl Pad {
         let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Sound".into());
         Pad {
             name,
+            icon: String::new(),
             path: path.to_path_buf(),
             volume_db: 0.0,
             outputs: first_output(),
@@ -167,6 +171,14 @@ impl Default for Board {
     fn default() -> Board {
         Board { outputs: vec![Output::local("Soundboard", 6)], pads: Vec::new(), master_db: 0.0, columns: 6 }
     }
+}
+
+/// Most characters an icon can have (one emoji can be several).
+pub const MAX_ICON_CHARS: usize = 8;
+
+/// An icon text trimmed, without control characters, cut to [`MAX_ICON_CHARS`].
+pub fn clean_icon(text: &str) -> String {
+    text.trim().chars().filter(|c| !c.is_control()).take(MAX_ICON_CHARS).collect()
 }
 
 /// dB to a linear gain; [`MIN_DB`] and below is 0.
@@ -214,6 +226,7 @@ impl Board {
             p.outputs.sort_unstable();
             p.outputs.dedup();
             p.volume_db = clamp_db(p.volume_db);
+            p.icon = clean_icon(&p.icon);
             if p.hotkey.as_deref().is_some_and(|h| h.trim().is_empty()) {
                 p.hotkey = None;
             }
@@ -330,6 +343,7 @@ mod tests {
         b.pads.push(Pad::for_file(Path::new("/x/Air horn.flac")));
         b.pads[0].midi = Some(MidiBind::Cc { channel: 1, cc: 7 });
         b.pads[0].hotkey = Some("ctrl+alt+F1".into());
+        b.pads[0].icon = "🎺".into();
         let back = Board::from_json(&b.to_json()).unwrap();
         assert_eq!(back, b);
         assert_eq!(back.pads[0].name, "Air horn");
@@ -343,6 +357,8 @@ mod tests {
         assert_eq!(b.pads[0].outputs, vec![0]);
         assert_eq!(b.pads[0].volume_db, MAX_DB);
         assert_eq!(b.pads[0].hotkey, None);
+        assert_eq!(clean_icon("  🎺\n"), "🎺");
+        assert_eq!(clean_icon("123456789"), "12345678", "cut to {MAX_ICON_CHARS}");
         assert_eq!(b.columns, 1);
         assert!(Board::from_json("{").is_err());
     }

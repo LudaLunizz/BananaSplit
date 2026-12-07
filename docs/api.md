@@ -107,7 +107,7 @@ page). Everything else works without it.
 
 | API | What |
 |---|---|
-| `POST /api/cmd` | `quit`, `update` (every `a`), `install`, `autoupdate`, `autostart`, `openfolder`, `deck`, `source`, `rec`, `recset` with a `folder`, `vban`, `vbanport`, `vbanin`, `vbanout`, `midibind` with a protected API v1 path as its `target` (from 2.9.22: a MIDI control would do it later without asking); on Windows and macOS `cables` with `a` = `page`, `splitter`, `sound` or `midi`; on Linux `vst3` (every `a`: it loads and runs plug-in code) |
+| `POST /api/cmd` | `quit`, `update` (every `a`), `install`, `autoupdate`, `autostart`, `openfolder`, `deck`, `source`, `soundboard` (from 2.9.35; with `pad` = 1-9 it presses that pad of the running Soundboard; with `pad` and `load=1` it opens the Soundboard's file picker for that pad, with `pad` and `icon` = text (up to 16 characters, empty clears) it sets the pad's icon), `rec`, `recset` with a `folder`, `vban`, `vbanport`, `vbanin`, `vbanout`, `midibind` with a protected API v1 path as its `target` (from 2.9.22: a MIDI control would do it later without asking); on Windows and macOS `cables` with `a` = `page`, `splitter`, `sound` or `midi`; on Linux `vst3` (every `a`: it loads and runs plug-in code) |
 | API v1 paths | `/recorder/recording` and everything under `/vban/`: `on`, `port`, `in/<n>/...` and `out/<n>/...` (every setting of an incoming or outgoing stream) |
 | API v1 shortcuts | `POST /api/v1/recorder/start`, `POST /api/v1/recorder/stop` |
 
@@ -155,6 +155,7 @@ header after each BananaSplit start, or run a small script that reads the file.
 | `GET /api/state` | The latest [state](#the-state), once (JSON). |
 | `GET /api/events` | The state as it changes: a server-sent event stream. |
 | `GET /api/takes` | The recordings in the recorder's folder (JSON). |
+| `GET /api/soundboard` | The first 9 pads of the Soundboard's board on this computer: `{"pads":[{"name","icon"}]}` (empty when there is none; from 2.9.35). |
 | `GET /api/wave?key=K&n=N` | One recording's waveform overview (JSON). |
 | `GET /api/devices` | What each channel can be connected to: the lists behind the channel menus (JSON). |
 | `GET /api/update` | The updater's release page and notes (JSON). |

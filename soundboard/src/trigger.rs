@@ -12,6 +12,17 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+/// A change the command line asks of the window (it owns the loading queue).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Edit {
+    /// Open the file picker for pad `n` (0-based; past the last pad = a new pad).
+    Pick(usize),
+    /// Load this file into pad `n` (0-based; past the last pad = a new pad).
+    File(usize, PathBuf),
+    /// Set the icon of pad `n` (0-based, an existing pad).
+    Icon(usize, String),
+}
+
 /// What the trigger threads share with the window.
 pub struct Shared {
     /// The board as the window last saved it.
@@ -24,6 +35,8 @@ pub struct Shared {
     pub last_midi: Mutex<Option<(MidiBind, String)>>,
     /// Set when a trigger thread changed the board (MIDI learn).
     pub board_changed: std::sync::atomic::AtomicBool,
+    /// Changes from the command line, taken by the window.
+    pub edits: Mutex<Vec<Edit>>,
     /// The window asks to be redrawn.
     pub repaint: Mutex<Option<Box<dyn Fn() + Send>>>,
 }
@@ -37,6 +50,7 @@ impl Shared {
             learn: Mutex::new(None),
             last_midi: Mutex::new(None),
             board_changed: Default::default(),
+            edits: Mutex::new(Vec::new()),
             repaint: Mutex::new(None),
         })
     }
@@ -282,6 +296,12 @@ pub enum Remote {
     Stop,
     /// Is a board running?
     Ping,
+    /// Open the file picker for pad N (1 = first; past the last = a new pad).
+    Load(usize),
+    /// Load this file into pad N (1 = first; past the last = a new pad).
+    Set(usize, String),
+    /// Set the icon of pad N (empty text clears it).
+    Icon(usize, String),
 }
 
 impl Remote {
@@ -290,6 +310,9 @@ impl Remote {
             Remote::Play(p) => format!("play {p}"),
             Remote::Stop => "stop".into(),
             Remote::Ping => "ping".into(),
+            Remote::Load(n) => format!("load {n}"),
+            Remote::Set(n, f) => format!("set {n} {f}"),
+            Remote::Icon(n, t) => format!("icon {n} {t}"),
         }
     }
 }
@@ -358,7 +381,41 @@ fn handle(shared: &Shared, token: &str, line: &str) -> String {
             None => format!("error: no pad {what:?}"),
         };
     }
+    if let Some(rest) = cmd.strip_prefix("load ") {
+        return match pad_number(rest) {
+            Some(n) => queue(shared, Edit::Pick(n - 1)),
+            None => format!("error: no pad {rest:?}"),
+        };
+    }
+    if let Some(rest) = cmd.strip_prefix("set ") {
+        let (n, file) = rest.split_once(' ').unwrap_or((rest, ""));
+        let Some(n) = pad_number(n) else { return format!("error: no pad {n:?}") };
+        let file = PathBuf::from(file.trim());
+        if !file.is_file() {
+            return format!("error: {} is not a file", file.display());
+        }
+        return queue(shared, Edit::File(n - 1, file));
+    }
+    if let Some(rest) = cmd.strip_prefix("icon ") {
+        let (n, text) = rest.split_once(' ').unwrap_or((rest, ""));
+        return match pad_number(n) {
+            Some(n) if n <= lock(&shared.board).pads.len() => queue(shared, Edit::Icon(n - 1, text.to_string())),
+            _ => format!("error: no pad {n:?}"),
+        };
+    }
     "error: unknown command".into()
+}
+
+/// A pad number from 1 (not a name).
+fn pad_number(text: &str) -> Option<usize> {
+    text.trim().parse::<usize>().ok().filter(|&n| n >= 1)
+}
+
+/// Hand `edit` to the window.
+fn queue(shared: &Shared, edit: Edit) -> String {
+    lock(&shared.edits).push(edit);
+    shared.repaint();
+    "ok".into()
 }
 
 /// Compare two tokens in time that does not depend on where they differ.
@@ -515,6 +572,24 @@ mod tests {
         assert_eq!(handle(&s, &t, &format!("{t} play 9")), "error: no pad \"9\"");
         assert_eq!(handle(&s, &t, &format!("{t} stop")), "ok");
         assert_eq!(handle(&s, &t, &format!("{t} dance")), "error: unknown command");
+    }
+
+    #[test]
+    fn load_set_and_icon_go_to_the_window() {
+        let s = shared(&["a", "b"]);
+        let t = "ab".repeat(32);
+        let me = std::env::current_exe().unwrap();
+        assert_eq!(handle(&s, &t, &format!("{t} load 5")), "ok", "past the end = a new pad");
+        assert_eq!(handle(&s, &t, &format!("{t} load 0")), "error: no pad \"0\"");
+        assert_eq!(handle(&s, &t, &format!("{t} set 2 {}", me.display())), "ok");
+        assert!(handle(&s, &t, &format!("{t} set 2 /nope/none.wav")).contains("is not a file"));
+        assert_eq!(handle(&s, &t, &format!("{t} icon 1 🎺")), "ok");
+        assert_eq!(handle(&s, &t, &format!("{t} icon 1")), "ok", "clears it");
+        assert_eq!(handle(&s, &t, &format!("{t} icon 3 x")), "error: no pad \"3\"", "an icon needs a pad");
+        assert_eq!(
+            *lock(&s.edits),
+            vec![Edit::Pick(4), Edit::File(1, me), Edit::Icon(0, "🎺".into()), Edit::Icon(0, String::new())]
+        );
     }
 
     #[test]

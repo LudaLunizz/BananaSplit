@@ -435,8 +435,10 @@ button { cursor: pointer; }
 .session p { margin: 10px 0 0; color: var(--muted); font-size: 10px; line-height: 1.45; overflow-wrap: anywhere; }
 .session p.err { color: var(--red); }
 /* a long status (every connection that failed, say) keeps to three lines,
-   so the bottom bar never grows into the strips; all of it is in its tooltip */
-.session #status { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+   so the bottom bar never grows into the strips; all of it is in its tooltip.
+   It always takes the three lines, so a short message (a pad's toast) does not
+   shrink the bottom bar and stretch the mixer above it. */
+.session #status { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; min-height: 4.35em; }
 .session .stats { font-size: 9px; letter-spacing: .04em; }
 .session .stats b { color: var(--text); font-weight: 600; }
 .session .stats .bad { color: var(--red); }
@@ -1043,8 +1045,10 @@ button { cursor: pointer; }
 .session p { margin: 8px 0 0; color: var(--muted); font-size: 10px; line-height: 1.45; overflow-wrap: anywhere; }
 .session p.err { color: var(--red); }
 /* a long status (every connection that failed, say) keeps to three lines,
-   so the bottom bar never grows into the strips; all of it is in its tooltip */
-.session #status { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+   so the bottom bar never grows into the strips; all of it is in its tooltip.
+   It always takes the three lines, so a short message (a pad's toast) does not
+   shrink the bottom bar and stretch the mixer above it. */
+.session #status { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; min-height: 4.35em; }
 .session .stats { font-size: 9.5px; }
 .session .stats b { color: var(--text); font-weight: 600; }
 .session .stats .bad { color: var(--red); }
@@ -1328,6 +1332,24 @@ html.sky-none[data-look="milkyway"] {
 <!-- The flashbang of the Light switch (see the credit above `flashbang` in the
      script below). Its three rules are Silvertree2010's, from ApolloOffice,
      AGPL-3.0; the filter on `.fbg` and the stacking are unchanged. -->
+<!-- The Soundboard pads in the recorder card (every look): the header's
+     Soundboard button shows them and hides the multitrack controls; the
+     recorder's state, time and transport stay. -->
+<style id="soundboard-css">
+.sbpads { display: none; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(44px, 1fr); gap: 8px; margin-top: 16px; flex: 1 1 auto; min-height: 150px; }
+.recorder.sb .sbpads { display: grid; }
+.recorder.sb :is(.wave, .sect, .armed, .folder, .warnline, .disk) { display: none; }
+.sbpads button { border-radius: 9px; border: 1px solid var(--raised-edge); background: var(--raised); color: var(--text); font-size: 15px; font-weight: 700; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 2px 6px; min-width: 0; }
+.sbpads .sbi { font-size: 26px; line-height: 1; }
+.sbpads .sbn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sbpads .sbn.sbtn { font-size: 12px; }
+.sbpads button.sbempty { color: var(--muted); border-style: dashed; }
+#sbmenu { width: 230px; }
+#sbicon { flex: 1; min-width: 0; background: var(--raised); color: var(--text); border: 1px solid var(--raised-edge); border-radius: 6px; padding: 4px 6px; }
+.sbpads button:hover { border-color: var(--teal); }
+.sbpads button:active { background: color-mix(in srgb, var(--teal) 24%, var(--raised)); }
+#sbbtn[aria-pressed="true"] { border-color: var(--teal); color: var(--teal); }
+</style>
 <style id="flashbang-css">
 .fb { position: fixed; inset: 0; z-index: 100; pointer-events: none; overflow: hidden; }
 .fbg { position: absolute; left: 0; top: 0; width: 56px; height: 104px; margin: -52px 0 0 -28px; image-rendering: pixelated; filter: drop-shadow(0 6px 6px rgba(0,0,0,.45)); }
@@ -1376,6 +1398,7 @@ useLook(document.documentElement.dataset.look || "classic");
     <div class="fmt num" id="fmt" title="Sample rate and period of the audio server">– kHz</div>
     <button class="hbtn" id="skybtn" aria-pressed="false" aria-label="Pause the moving sky" title="Pause the moving sky"><i class="ic pause"></i></button>
     <button class="hbtn" id="vbanbtn" title="Network audio (VBAN, Voicemeeter-compatible)"><i class="dot" id="vbandot"></i>VBAN<span class="vbip" id="vbanip"></span></button>
+    <button class="hbtn" id="sbbtn" aria-pressed="false" aria-controls="sbpads" title="Soundboard pads in the recorder card (instead of the multitrack controls)">Soundboard</button>
     <div class="menuwrap">
       <button class="hbtn" id="scenebtn" aria-haspopup="menu" aria-expanded="false">Scene &nbsp;/&nbsp; <span id="scenename">None</span> <span class="caret">▼</span></button>
       <div class="menu" id="scenemenu" role="menu" hidden></div>
@@ -1387,6 +1410,7 @@ useLook(document.documentElement.dataset.look || "classic");
         <button class="mi" role="menuitem" data-op="reconnect"><span class="chk"></span>Reconnect devices</button>
         <button class="mi" role="menuitem" data-op="openfolder"><span class="chk"></span>Open the recordings folder</button>
         <button class="mi" role="menuitem" data-op="deck"><span class="chk"></span>Open the touch deck</button>
+        <button class="mi" role="menuitem" data-op="soundboard"><span class="chk"></span>Soundboard…</button>
         <button class="mi" role="menuitem" data-op="source"><span class="chk"></span>Source and credits…</button>
         <div class="msep"></div>
         <div class="mrow caps">Theme <span class="segs" id="lookseg"><button data-look-v="classic">Classic</button><button data-look-v="console">Console</button><button data-look-v="milkyway">Milky Way</button><!-- THEME BUTTONS --></span></div>
@@ -1429,6 +1453,7 @@ useLook(document.documentElement.dataset.look || "classic");
         <button class="t-rec" id="recbtn"><i class="ic rec"></i><span>REC</span></button>
         <button class="t-stop" id="stopbtn"><i class="ic stop"></i><span>STOP</span></button>
       </div>
+      <div class="sbpads" id="sbpads" role="group" aria-label="Soundboard pads 1 to 9"></div>
       <div class="lbl sect"><span class="caps" title="Where recordings are played back. This does not change what is recorded: that is Armed tracks.">Play back on</span><div class="playto" id="playto" role="group" aria-label="Buses playback goes to (not what is recorded)"></div></div>
       <div class="lbl sect"><span class="caps" id="l-armed" title="The channels that are recorded: click one to arm it (red dot).">Armed tracks · recorded</span><span class="segs" id="modeseg"><button data-mode="mix" title="All armed channels into one stereo file">Mix</button><button data-mode="multi" title="One stereo file per armed channel, sample-aligned">Multi</button></span></div>
       <div class="armed" id="armed" role="group" aria-labelledby="l-armed"></div>
@@ -1440,6 +1465,12 @@ useLook(document.documentElement.dataset.look || "classic");
   </section>
 </main>
 <div class="cmenu" id="cmenu" role="menu" hidden></div>
+<div class="cmenu" id="sbmenu" role="menu" hidden>
+  <h4 id="sbmenuh"></h4>
+  <button class="ci" id="sbload" role="menuitem"><span class="cl"><b>Load a sound…</b><small>opens the Soundboard's file picker</small></span></button>
+  <label class="cs" for="sbicon">Icon: an emoji or a few letters</label>
+  <form id="sbiconf" style="display:flex;gap:6px;margin:0 6px 4px"><input id="sbicon" maxlength="16" autocomplete="off"><button class="hbtn">Set</button></form>
+</div>
 
 <footer class="bottom">
   <div class="qm-t"><div class="caps">Quick mix</div><div class="big">Input activity &amp; routing</div></div>
@@ -2831,6 +2862,61 @@ $("scenebtn").addEventListener("click", (e) => { e.stopPropagation(); toggleMenu
 $("menubtn").addEventListener("click", (e) => { e.stopPropagation(); toggleMenu("menubtn", "mainmenu"); });
 document.addEventListener("click", (e) => { if (!e.target.closest(".menuwrap")) closeMenus(); if (!e.target.closest(".cmenu, .devb")) closeChanMenu(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeMenus(); closeChanMenu(); } });
+// the Soundboard pads in the recorder card: pad n = `--play n` in the running Soundboard;
+// their names and icons come from its board (GET /api/soundboard), and an empty pad loads a sound
+let sbPads = [], sbTimer = 0, sbMenuPad = 0;
+for (let n = 1; n <= 9; n++) {
+  const b = el("button", "", String(n));
+  b.addEventListener("click", () => {
+    const p = n <= sbPads.length;
+    send(p ? { op: "soundboard", pad: n } : { op: "soundboard", pad: n, load: 1 }, p);
+    if (!p) sbRefreshSoon();
+  });
+  b.addEventListener("contextmenu", (e) => { e.preventDefault(); openSbMenu(n, b); });
+  $("sbpads").append(b);
+}
+async function loadSbPads() {
+  try {
+    const r = await fetch("/api/soundboard", { headers: { "Accept": "application/json" } });
+    if (r.ok) sbPads = (await r.json()).pads || [];
+  } catch (e) { /* the pads keep what they showed */ }
+  document.querySelectorAll("#sbpads button").forEach((b, i) => {
+    const p = sbPads[i];
+    b.replaceChildren();
+    if (p && p.icon) b.append(el("span", "sbi", p.icon));
+    b.append(el("span", "sbn" + (p && p.icon ? " sbtn" : ""), p ? p.name : String(i + 1)));
+    b.classList.toggle("sbempty", !p);
+    b.title = p ? "Play " + p.name + " · right-click: load a sound or set an icon"
+                : "Pad " + (i + 1) + " is empty: click to load a sound";
+  });
+}
+// the Soundboard saves its board about a second after a change
+function sbRefreshSoon() { setTimeout(loadSbPads, 1500); setTimeout(loadSbPads, 4000); }
+function openSbMenu(n, btn) {
+  sbMenuPad = n;
+  const m = $("sbmenu"), r = btn.getBoundingClientRect();
+  $("sbmenuh").textContent = "Pad " + n + (sbPads[n - 1] ? " · " + sbPads[n - 1].name : " (empty)");
+  $("sbicon").value = sbPads[n - 1] ? sbPads[n - 1].icon : "";
+  m.hidden = false;
+  m.style.left = Math.max(4, Math.min(r.left + window.scrollX, window.innerWidth - 240)) + "px";
+  m.style.top = r.bottom + window.scrollY + 4 + "px";
+  $("sbload").focus();
+}
+$("sbload").addEventListener("click", () => { $("sbmenu").hidden = true; send({ op: "soundboard", pad: sbMenuPad, load: 1 }, true); sbRefreshSoon(); });
+$("sbiconf").addEventListener("submit", (e) => {
+  e.preventDefault();
+  $("sbmenu").hidden = true;
+  send({ op: "soundboard", pad: sbMenuPad, icon: $("sbicon").value }, true).then((ok) => { if (ok) sbRefreshSoon(); });
+});
+document.addEventListener("click", (e) => { if (!e.target.closest("#sbmenu")) $("sbmenu").hidden = true; });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("sbmenu").hidden = true; });
+function showPads(on) {
+  $("recorder").classList.toggle("sb", on);
+  setPressed($("sbbtn"), on);
+  clearInterval(sbTimer);
+  if (on) { loadSbPads(); sbTimer = setInterval(loadSbPads, 3000); }
+}
+$("sbbtn").addEventListener("click", () => showPads(!$("recorder").classList.contains("sb")));
 document.querySelectorAll("#mainmenu [data-op]").forEach((b) => b.addEventListener("click", () => { closeMenus(); send({ op: b.dataset.op }, false); }));
 
 // the first click on Delete arms it for 3 s, for that scene in this opening
@@ -3750,6 +3836,8 @@ function setLayout(l) {
 // and the panels 10 times a second, which costs WebKit far less CPU.
 const SLOW_MS = 100;
 let slowAt = -Infinity;
+// "Music (V1)": a channel's name with its number after it, or the number alone
+const nameOf = (S, ch) => { const n = S.ch[ch].name; return n && n !== IDS[ch] ? n + " (" + IDS[ch] + ")" : IDS[ch]; };
 function render(S) {
   last = S;
   const now = performance.now();
@@ -3816,6 +3904,7 @@ function render(S) {
       }
       u.routes.forEach((k, b) => { if (!held("route" + ch + b)) setPressed(k, (c.routes >> b) & 1); });
       if (c.strip) {
+        u.routes.forEach((k, b) => setTitle(k, "Send " + nameOf(S, ch) + " to " + nameOf(S, NUM_STRIPS + b)));
         if (!held("solo" + ch)) setPressed(u.solo, c.solo);
         setClass(u.soloLed, c.solo ? "s" : "");
         u.root.classList.toggle("dim", S.anySolo && !c.solo);
@@ -3837,7 +3926,7 @@ function render(S) {
           const loop = s >= NUM_STRIPS && (mine >> (s - NUM_STRIPS)) & 1;
           k.classList.toggle("loop", !!loop);
           k.classList.toggle("live", !!(direct || via) && liveInto(S, s, me));
-          const from = IDS[s], to = IDS[ch];
+          const from = nameOf(S, s), to = nameOf(S, ch);
           setTitle(k, loop ? to + " already feeds " + from + ", so " + from + " can't feed " + to
             : (direct ? from + " goes straight into " + to : via ? from + " reaches " + to + " through another bus" : from + " does not reach " + to)
               + ". Click (or key " + srcKey(u, k) + ") to " + (direct ? "stop sending " : "send ") + from + " straight into " + to);

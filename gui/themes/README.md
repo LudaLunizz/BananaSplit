@@ -80,6 +80,10 @@ Then check the file by itself:
 rustc --edition 2024 --test gui/theme_check.rs -o /tmp/theme-check && /tmp/theme-check
 ```
 
+The Soundboard (a separate egui window) cannot read CSS: it shows a theme in
+its own colours only when `soundboard/src/look.rs` has a row for it, and
+Classic otherwise. Adding that row is optional; we can do it when we merge.
+
 ## Share it
 
 Open a pull request that adds only your `.css` file, with a screenshot in Dark

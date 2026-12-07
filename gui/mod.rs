@@ -1398,6 +1398,93 @@ fn fail(s: &mut TcpStream, req: Option<&Req>, e: &ApiError, extra: &str) {
 /// source, section 13, for the flashbang of the Light switch).
 pub(crate) const SOURCE_PAGE: &str = "https://github.com/LudaLunizz/BananaSplit/blob/main/NOTICE";
 
+/// Where "Soundboard…" sends you when the Soundboard is not installed.
+pub(crate) const SOUNDBOARD_PAGE: &str = "https://github.com/LudaLunizz/BananaSplit/releases/latest";
+
+/// Start BananaSplit Soundboard (a separate download) with `args`: next
+/// to this program (the .deb, an unpacked zip or tarball), in Applications
+/// on a Mac, or on the PATH. None when none of them starts. `keep_err`
+/// pipes its error output to the caller (who must then wait for it).
+pub(crate) fn spawn_soundboard(args: &[&str], keep_err: bool) -> Option<std::process::Child> {
+    use std::process::{Command, Stdio};
+    let name = format!("bananasplit-soundboard{}", std::env::consts::EXE_SUFFIX);
+    let mut tries: Vec<std::path::PathBuf> = Vec::new();
+    if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.to_path_buf())) {
+        tries.push(dir.join(&name));
+    }
+    if cfg!(target_os = "macos") {
+        tries.push("/Applications/BananaSplit Soundboard.app/Contents/MacOS/bananasplit-soundboard".into());
+    }
+    tries.push(name.into());
+    crate::sys::cloexec_all();
+    tries.into_iter().find_map(|p| {
+        let mut c = Command::new(p);
+        c.args(args).stdin(Stdio::null()).stdout(Stdio::null());
+        c.stderr(if keep_err { Stdio::piped() } else { Stdio::null() });
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut c, 0); // not stopped by a terminal's Ctrl-C
+        c.spawn().ok()
+    })
+}
+
+/// Open the Soundboard window. False when it is not installed.
+pub(crate) fn start_soundboard() -> bool {
+    spawn_soundboard(&[], false)
+        .map(|mut child| {
+            std::thread::spawn(move || child.wait()); // reap it
+        })
+        .is_some()
+}
+
+/// Press pad `n` (1 = first) of the running Soundboard (its `--play`), or
+/// ask it to load a sound (`--load`) or set an icon (`--icon`) for the pad.
+pub(crate) fn soundboard_pad(n: u8, act: &cmd::SbAct) -> Result<(), String> {
+    let n = n.to_string();
+    let args: Vec<&str> = match act {
+        cmd::SbAct::Play => vec!["--play", &n],
+        cmd::SbAct::Load => vec!["--load", &n],
+        cmd::SbAct::Icon(t) => vec!["--icon", &n, t],
+    };
+    let child = spawn_soundboard(&args, true)
+        .ok_or("the Soundboard is not installed: Menu → Soundboard… opens its download page")?;
+    // lint-allow(flattened-error): the String is shown to the user as the toast
+    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let msg = String::from_utf8_lossy(&out.stderr);
+    let msg = msg.trim().trim_start_matches("bananasplit-soundboard: ");
+    Err(if msg.is_empty() { "the Soundboard did not take the pad".into() } else { msg.to_string() })
+}
+
+/// The names and icons of the Soundboard's first 9 pads, read from its
+/// board (`soundboard.json` next to the config): `{"pads":[{"name":"Air horn","icon":"📣"},...]}`.
+/// No pads when there is no board (not installed, or on another computer).
+fn soundboard_pads_json() -> String {
+    let path = Config::default_path().with_file_name("soundboard.json");
+    let text =
+        std::fs::metadata(&path).ok().filter(|m| m.len() <= 4 << 20).and_then(|_| std::fs::read_to_string(&path).ok());
+    pads_json(text.as_deref())
+}
+
+/// [`soundboard_pads_json`] from the board's text.
+fn pads_json(board: Option<&str>) -> String {
+    let board = board.and_then(|t| json::parse(t).ok());
+    let mut o = String::from("{\"pads\":[");
+    if let Some(json::Value::Arr(pads)) = board.as_ref().and_then(|b| b.get("pads")) {
+        for (i, p) in pads.iter().take(9).enumerate() {
+            let text = |k| p.get(k).and_then(json::Value::as_str).unwrap_or("");
+            o.push_str(if i == 0 { "{\"name\":" } else { ",{\"name\":" });
+            jstr(&mut o, text("name"));
+            o.push_str(",\"icon\":");
+            jstr(&mut o, text("icon"));
+            o.push('}');
+        }
+    }
+    o.push_str("]}");
+    o
+}
+
 const PAGE_HEADERS: &str = "Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; \
 style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; \
 frame-ancestors 'none'\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\n";
@@ -1455,6 +1542,7 @@ fn handle(mut s: TcpStream, hub: &Hub, port: u16) {
             Ok(u) => respond(&mut s, 200, "application/json", u.details_json().as_bytes(), ""),
             Err(e) => fail(&mut s, Some(&req), &ApiError::new(404, e), ""),
         },
+        ("GET", "/api/soundboard") => respond(&mut s, 200, "application/json", soundboard_pads_json().as_bytes(), ""),
         ("GET", "/api/takes") => respond(&mut s, 200, "application/json", hub.takes.list_json().as_bytes(), ""),
         ("GET", "/api/devices") => match hub.ask(DevOp::List) {
             Ok(j) => respond(&mut s, 200, "application/json", j.as_bytes(), ""),
@@ -2160,6 +2248,19 @@ mod tests {
     }
 
     #[test]
+    fn the_soundboard_pads_are_listed_from_its_board() {
+        assert_eq!(pads_json(None), r#"{"pads":[]}"#, "no board");
+        assert_eq!(pads_json(Some("not json")), r#"{"pads":[]}"#);
+        let board = r#"{"pads":[{"name":"Air \"horn\"","icon":"🎺","path":"/x.wav"},{"name":"Boo"}]}"#;
+        assert_eq!(
+            pads_json(Some(board)),
+            r#"{"pads":[{"name":"Air \"horn\"","icon":"🎺"},{"name":"Boo","icon":""}]}"#
+        );
+        let many = format!(r#"{{"pads":[{}]}}"#, [r#"{"name":"a"}"#; 12].join(","));
+        assert_eq!(pads_json(Some(&many)).matches("name").count(), 9, "the first 9");
+    }
+
+    #[test]
     fn json_is_well_formed_and_escaped() {
         let h = hub();
         let mut cfg = Config::default();
@@ -2645,6 +2746,7 @@ mod tests {
             "playto",
             "openfolder",
             "source",
+            "soundboard",
             "scene",
             "theme",
             "look",

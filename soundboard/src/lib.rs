@@ -9,6 +9,7 @@ pub mod decode;
 /// The system's fonts (the window builds none in): the same file as the mixer's window.
 #[path = "../../ui/src/fonts.rs"]
 pub mod fonts;
+pub mod look;
 pub mod mix;
 pub mod send;
 pub mod trigger;

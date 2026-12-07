@@ -29,6 +29,10 @@ BananaSplit ─► incoming stream ─► strip ─► its routes ─► buses (
 Pick a strip without a gate or noise suppressor for the soundboard: those
 would treat the sounds like a voice and may cut them.
 
+The window takes the theme of the running mixer (MENU ▸ Theme: Classic,
+Console, Milky Way, STINKY.WAY, in dark or light) and follows a change within
+a few seconds.
+
 ## Sound files
 
 | Read by | Formats |
@@ -46,6 +50,7 @@ plays at once. A clip can be up to 10 minutes long.
 
 Right-click a pad and choose **Edit…** for its settings:
 
+- **Icon**: an emoji or a few characters (up to 8) shown above the name.
 - **Volume**, from -60 dB (silent) to +12 dB, on top of the **Master** volume.
 - **Plays into**: one or more outputs. Each output is a VBAN stream that
   BananaSplit plays into one strip, so outputs on strips with different
@@ -71,11 +76,19 @@ bananasplit-soundboard              # open the soundboard
 bananasplit-soundboard --play 3     # press pad 3 in the running soundboard
 bananasplit-soundboard --play "Air horn"
 bananasplit-soundboard --stop       # stop every pad
+bananasplit-soundboard --load 4     # open the file picker for pad 4 (past the last pad: a new pad)
+bananasplit-soundboard --set 4 ~/air-horn.wav   # load that file into pad 4
+bananasplit-soundboard --icon 4 🎺  # the icon of pad 4 (no text clears it)
 ```
 
-`--play` and `--stop` talk to the running soundboard on 127.0.0.1 with a
+`--play`, `--stop`, `--load`, `--set` and `--icon` talk to the running soundboard on 127.0.0.1 with a
 token it writes at start to `bananasplit/soundboard.remote` in the user's
 runtime folder (readable by that user only), like the mixer's own token.
+
+BananaSplit's mixer uses `--load` and `--icon` for its 9 pads (header
+**Soundboard** button): right-click a pad there to load a sound or set an icon,
+click an empty pad to load a sound. The mixer reads the pads' names and icons
+from the board file, so this works with a soundboard on the same computer.
 
 The board is saved in BananaSplit's config folder as `soundboard.json`.
 

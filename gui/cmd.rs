@@ -59,6 +59,17 @@ pub fn parse_form(body: &str) -> Result<Vec<(String, String)>, String> {
         .collect()
 }
 
+/// What `op=soundboard` with a `pad` does there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SbAct {
+    /// Press the pad.
+    Play,
+    /// Open the Soundboard's file picker for the pad (`load=1`).
+    Load,
+    /// Set the pad's icon (`icon=` the text; empty clears it).
+    Icon(String),
+}
+
 /// The fields of one `POST /api/cmd`. `get` and `req` are also what a
 /// `gui_platform::command` reads its own fields with.
 #[derive(Debug, PartialEq)]
@@ -396,6 +407,14 @@ pub enum Cmd {
     /// Open the page about BananaSplit's source and credits in the browser
     /// (a fixed address, [`super::SOURCE_PAGE`]; the menu item "Source and credits…").
     Source,
+    /// Without a pad: start BananaSplit Soundboard, or open its download
+    /// page when it is not installed (the menu item "Soundboard…"). With
+    /// `pad` (1-9): press that pad of the running Soundboard (the pads in
+    /// the recorder card), or with `act` ask it to load a sound or set an icon.
+    Soundboard {
+        pad: Option<u8>,
+        act: SbAct,
+    },
     /// An op only one system has (`gui_platform::command` knows it, or nobody does).
     Platform {
         op: String,
@@ -639,6 +658,22 @@ impl Cmd {
             "midiunbind" => Cmd::MidiUnbind(super::midi::Src::parse(f.req("src")?)?),
             "deck" => Cmd::Deck,
             "source" => Cmd::Source,
+            "soundboard" => {
+                let pad = f
+                    .get("pad")
+                    .map(|v| v.parse::<u8>().ok().filter(|n| (1..=9).contains(n)).ok_or("pad must be 1 to 9"))
+                    .transpose()?;
+                let act = match (f.get("load"), f.get("icon")) {
+                    (Some(_), _) => SbAct::Load,
+                    (None, Some(t)) if t.chars().count() <= 16 => SbAct::Icon(t.to_string()),
+                    (None, Some(_)) => return Err("icon is at most 16 characters".into()),
+                    (None, None) => SbAct::Play,
+                };
+                if pad.is_none() && act != SbAct::Play {
+                    return Err("load and icon need a pad".into());
+                }
+                Cmd::Soundboard { pad, act }
+            }
             op => Cmd::Platform { op: op.to_string(), form: f },
         })
     }
@@ -661,6 +696,7 @@ impl Cmd {
             | Cmd::OpenFolder
             | Cmd::Deck
             | Cmd::Source
+            | Cmd::Soundboard { .. }
             | Cmd::Rec { .. }
             | Cmd::Vban { .. }
             | Cmd::VbanPort { .. }
@@ -762,6 +798,21 @@ mod tests {
     }
 
     /// What each field may be, and what is said when it is not.
+    #[test]
+    fn a_soundboard_pad_is_1_to_9() {
+        let sb = |pad, act| Ok(Cmd::Soundboard { pad, act });
+        assert_eq!(p("op=soundboard"), sb(None, SbAct::Play), "no pad: open the Soundboard");
+        assert_eq!(p("op=soundboard&pad=9"), sb(Some(9), SbAct::Play));
+        assert_eq!(p("op=soundboard&pad=2&load=1"), sb(Some(2), SbAct::Load));
+        assert_eq!(p("op=soundboard&pad=2&icon=%F0%9F%8E%BA"), sb(Some(2), SbAct::Icon("🎺".into())));
+        assert_eq!(p("op=soundboard&pad=2&icon="), sb(Some(2), SbAct::Icon(String::new())), "clears it");
+        assert!(p("op=soundboard&load=1").is_err() && p("op=soundboard&icon=x").is_err(), "they need a pad");
+        assert!(p(&format!("op=soundboard&pad=1&icon={}", "x".repeat(17))).is_err());
+        for bad in ["0", "10", "x", ""] {
+            assert!(p(&format!("op=soundboard&pad={bad}")).is_err(), "pad {bad:?}");
+        }
+    }
+
     #[test]
     fn what_is_wrong_is_said() {
         assert_eq!(refused(""), "missing \"op\"");
