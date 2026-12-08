@@ -659,6 +659,18 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### What's new in 2.9.36
+
+Fixes from a full code review (#368, PR #369). No new feature.
+
+* **Sound and mixer**: a strip no longer lets the hum through for a quarter of a second when it is unmuted (hum remover on, noise suppressor off); two saves of one scene at the same moment both work; setting one EQ band field no longer writes back the others; two changes of the player's "play to" buses are both kept.
+* **MIDI and page**: a 14-bit or NRPN fader on an on/off target switches it at once; Ctrl on a LIM box moves only the buses in use; with more than ten sources the From hints name the right key.
+* **Windows and macOS**: closing the MIDI dialog stops learning; the take box no longer sticks on "No recordings yet"; Save scene says which characters are allowed; a device Windows takes away is opened again; the Windows window fits at a display scale above 100 %; macOS follows a sample-rate change at once.
+* **Linux**: trying a VST 3 plug-in can no longer hang for good, and a hung helper no longer keeps JACK open.
+* **Soundboard**: a shortcut or MIDI learn stays with its pad when pads move; a pad given another file plays the new one; the FFmpeg fallback no longer hangs; `--play` reads at most 4 KB.
+* **Themes**: the theme check reads CSS strings and comments as a browser does, so a `url(` inside one can't hide the CSS after it.
+* **Docs**: `docs/api.md` and `docs/midi.md` give the larger mixer's channel numbers and ranges; 411 answers a chunked request.
+
 ### What's new in 2.9.35
 
 * **Start and play the Soundboard from the mixer** (#364, PR #365). MENU ▸ **Soundboard…** opens it (or its download page), and the **Soundboard** button in the top bar swaps the recorder card for 9 pads that play pads 1-9 of the board. Right-click a pad to load a sound or set its icon; an empty pad loads a sound when clicked. Pads have icons (`--icon N [TEXT]`; also new `--load N`, `--set N FILE`), and the Soundboard window follows the mixer's theme. Route and From buttons name both ends on hover. Fix: pads and strips no longer jump when a short status message replaces a long one. For scripts: `op=soundboard` (`pad`, `load`, `icon`) and `GET /api/soundboard`.

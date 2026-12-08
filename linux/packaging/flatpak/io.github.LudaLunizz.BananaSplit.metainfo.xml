@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.36" date="2026-12-08">
+      <description>
+        <p>Fixes from a full code review: no hum burst when a strip is unmuted, safer scene saves, MIDI and soundboard fixes, a stricter theme check, and fixes for Windows and macOS.</p>
+      </description>
+    </release>
     <release version="2.9.35" date="2026-12-07">
       <description>
         <p>Start and play the Soundboard from the mixer (menu item and 9 pads), a true-peak bus limiter, a cleaner compressor, dithered 16-bit WAV recordings, and a fourth theme, STINKY.WAY; themes are now files anyone can make.</p>
