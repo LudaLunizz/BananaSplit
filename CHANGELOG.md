@@ -9,7 +9,7 @@ The text of each release is the "What's new" note of that release, kept in
 tag could not be found. Each release's files, checksums and signature are on
 the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
-## [Unreleased]
+## [2.9.36] - 2026-12-08
 
 * **Fixes from a full code review** (#368). No new feature.
   * **Sound**: with the hum remover on and the noise suppressor off, a strip no longer lets the hum through for about a quarter of a second each time it is unmuted (or another strip's solo ends): the hum notches keep running while the strip is silent.
