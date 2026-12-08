@@ -280,7 +280,7 @@ $cab = $null
 Check (Until { $script:cab = Get-Http '/api/cables' | ConvertFrom-Json; $null -ne $script:cab } 10) "it reports the virtual cables (valid JSON)"
 if ($cab) { Annotate 'notice' 'Virtual cables' ($cab | ConvertTo-Json -Compress) }
 Check ((Get-Http '/api/state' | ConvertFrom-Json).app.welcome -eq $true -and @($cab.pairs).Count -eq 0) "the first start without cables asks the page for the Virtual cables window"
-Check ($cab.splitter.found -eq $false -and @($cab.splitter.cables).Count -eq 0 -and @($cab.splitter.missing).Count -eq 11) "it reports Splitter as not installed, all 11 cables missing"
+Check ($cab.splitter.found -eq $false -and @($cab.splitter.cables).Count -eq 0 -and @($cab.splitter.missing).Count -eq 16) "it reports Splitter as not installed, all 16 cables missing"
 Start-Sleep -Seconds 2
 Check ([BsSmoke.Win]::Dialogs([uint32]$p.Id).Count -eq 0) "and shows no message box"
 try { [void](Post-Cmd 'op=cables&a=seen') } catch { }
