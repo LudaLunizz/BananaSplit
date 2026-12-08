@@ -11,6 +11,8 @@ the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
 ## [Unreleased]
 
+## [2.9.37] - 2026-12-08
+
 * **Windows: Splitter cables for all 16 channels.** Splitter 0.3.0 adds `Splitter 7`, `Splitter 8`, `Splitter A4`, `Splitter A5` and `Splitter B3`, so strips 7 and 8 and buses V4, V5 and B3 (the + buttons of 2.9.34) get cables of their own too. Menu ▸ Virtual cables… lists all 16, and says when the installed Splitter is older than 0.3.0 instead of calling its five cables "switched off or renamed".
 
 ## [2.9.36] - 2026-12-08

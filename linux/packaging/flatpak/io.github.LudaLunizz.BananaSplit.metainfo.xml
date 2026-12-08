@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.37" date="2026-12-08">
+      <description>
+        <p>Windows: Splitter cables for all 16 channels (needs Splitter 0.3.0); the cables window says when the installed Splitter is older.</p>
+      </description>
+    </release>
     <release version="2.9.36" date="2026-12-08">
       <description>
         <p>Fixes from a full code review: no hum burst when a strip is unmuted, safer scene saves, MIDI and soundboard fixes, a stricter theme check, and fixes for Windows and macOS.</p>
