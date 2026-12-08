@@ -1,4 +1,4 @@
-# BananaSplit bundled starter pack — private distribution draft
+# BananaSplit bundled starter pack — CC0 assets
 
 Creative direction and artwork: STINKWIND / CUTLER.INK.
 Original spoken ident: STINKWIND, with original synthesized transitions and CC0 effects.
@@ -28,4 +28,8 @@ All listed third-party effects are recorded as CC0 1.0 in the source records and
 
 On 8 December 2026, STINKWIND dedicated the finished `01-BananaShplit.wav` ident ("SHPLIT YOUR SOUND. NOT YOUR PANTS.") to the public domain under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/), to the extent of rights held by the contributor. Recorded in the contributor's own voice and produced with AI assistance. Copy, modify, redistribute and use the finished clip, commercially or otherwise, without permission or required attribution.
 
-This dedication concerns the finished audio clip; it does not change the software licenses, third-party rights, trademarks, or the licensing of the original pad artwork. Artwork redistribution terms remain to be confirmed separately.
+## Original pad artwork
+
+On 8 December 2026, STINKWIND also approved the dedication of all twelve custom starter-pack PNG pad icons to the public domain under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/), to the extent of rights held by the contributor. They may be copied, modified, redistributed and used commercially or otherwise without required attribution.
+
+These dedications apply to the finished audio ident and the twelve original starter-pack icons. They do not change the software licenses, third-party rights, trademarks, or the terms of other project artwork.
