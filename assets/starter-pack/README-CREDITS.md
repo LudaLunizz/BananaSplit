@@ -5,7 +5,9 @@ Original spoken ident: STINKWIND, with original synthesized transitions and CC0 
 
 The bundled Linux launcher seeds the twelve numbered sounds and images on a fresh configuration. Existing settings are not overwritten. The files can also be imported manually. Adjust the master volume to a comfortable level before playing the pads.
 
-Source credits (as recorded in the local audition and production notes; verify original licenses and approve artwork/voice distribution before publication):
+## Sound credits — CC0 1.0 Universal
+
+All third-party sound effects are sourced under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Source URLs and creators are listed below as a courtesy.
 
 - 01-BananaShplit.wav: original voice and production; zipper Rudmer_Rotteveel (https://freesound.org/people/Rudmer_Rotteveel/sounds/536235/), record scratch and fart sources below; recorded CC0.
 - 02-Fart.mp3: Breviceps — https://freesound.org/people/Breviceps/sounds/445999/
@@ -20,6 +22,10 @@ Source credits (as recorded in the local audition and production notes; verify o
 - 11-Monkey-Scream.mp3: saraonsins — https://freesound.org/people/saraonsins/sounds/219816/
 - 12-Censored-Bleep.mp3: Sadiquecat — https://freesound.org/people/Sadiquecat/sounds/862322/
 
-All listed third-party effects are recorded as CC0 1.0 in project notes. Freesound MP3s are public HQ previews rather than lossless originals. No rejected audition versions, raw voice takes or personal configuration included.
+All listed third-party effects are recorded as CC0 1.0 in the source records and were checked against their source pages during release preparation. Freesound MP3s are public HQ previews rather than lossless originals. No rejected audition versions, raw voice takes or personal configuration included.
 
-No blanket license is assigned to original artwork or voice assets pending contributor approval.
+## Original BananaShplit ident
+
+On 8 December 2026, STINKWIND dedicated the finished `01-BananaShplit.wav` ident ("SHPLIT YOUR SOUND. NOT YOUR PANTS.") to the public domain under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/), to the extent of rights held by the contributor. Recorded in the contributor's own voice and produced with AI assistance. Copy, modify, redistribute and use the finished clip, commercially or otherwise, without permission or required attribution.
+
+This dedication concerns the finished audio clip; it does not change the software licenses, third-party rights, trademarks, or the licensing of the original pad artwork. Artwork redistribution terms remain to be confirmed separately.

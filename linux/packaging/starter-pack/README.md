@@ -38,4 +38,5 @@ copy their release executables alongside the launcher and initializer, and
 copy assets/starter-pack as starter-pack.
 The original LICENSE, LICENSE-AGPL-3.0 and NOTICE apply; separate asset
 credits and distribution terms are in starter-pack/README-CREDITS.md.
-Do not publish the draft before the contributor has approved asset rights.
+All bundled sounds, including the finished original ident, are CC0. See the
+asset credits for the scope of the dedication and outstanding artwork terms.
