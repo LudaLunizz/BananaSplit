@@ -1,6 +1,6 @@
 [package]
 name = "bananasplit-soundboard"
-version = "2.9.36"
+version = "2.9.37"
 edition = "2024"
 description = "BananaSplit Soundboard: a pad grid that plays audio clips into BananaSplit over VBAN"
 license = "GPL-3.0-or-later"

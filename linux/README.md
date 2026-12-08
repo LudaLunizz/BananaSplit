@@ -659,6 +659,10 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### What's new in 2.9.37
+
+* **Windows: Splitter cables for all 16 channels** (#372, PR #373). Splitter 0.3.0 adds `Splitter 7`, `Splitter 8`, `Splitter A4`, `Splitter A5` and `Splitter B3`, so strips 7 and 8 and buses V4, V5 and B3 get cables of their own too. Menu ▸ Virtual cables… lists all 16, and says when the installed Splitter is older than 0.3.0 instead of calling its five cables "switched off or renamed". Linux and macOS already gave every channel its own cable; tests now cover the largest layout there too.
+
 ### What's new in 2.9.36
 
 Fixes from a full code review (#368, PR #369). No new feature.
