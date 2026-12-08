@@ -500,8 +500,8 @@ mod tests {
     /// Every Splitter endpoint, minus the ones named in `without`.
     fn splitter(without: &[&str]) -> (Vec<DevInfo>, Vec<DevInfo>) {
         let (mut caps, mut rens) = (Vec::new(), Vec::new());
-        // the Splitter driver makes the classic 11 channels' cables only
-        for ch in (0..NUM_STRIPS + NUM_BUSES).filter(|&ch| bananasplit::engine::Layout::CLASSIC.has(ch)) {
+        // Splitter 0.3.0 makes all 16 channels' cables
+        for ch in 0..NUM_STRIPS + NUM_BUSES {
             let n = route::splitter_name(ch);
             let (input, output) =
                 if ch < NUM_STRIPS { (n.clone(), format!("{n} Output")) } else { (format!("{n} Input"), n) };
@@ -522,14 +522,15 @@ mod tests {
 
     #[test]
     fn splitter_gives_every_channel_its_own_cable() {
-        let mut cfg = Config::default();
+        // the largest layout: 8 strips, V1-V5, B1-B3
+        let mut cfg = Config { layout: bananasplit::engine::Layout::MAX, ..Config::default() };
         for b in &mut cfg.buses {
             b.cable = true;
         }
         let (caps, rens) = splitter(&[]);
         let p = build_plan_info(&cfg, &caps, &rens);
         assert!(p.ok && p.splitter && p.why.is_empty());
-        for s in (0..NUM_STRIPS).filter(|&s| bananasplit::engine::Layout::CLASSIC.has(s)) {
+        for s in 0..NUM_STRIPS {
             assert_eq!(
                 p.strip_cable[s].as_deref(),
                 Some(format!("Splitter {} Output (Splitter Cables)", s + 1).as_str())
@@ -539,11 +540,7 @@ mod tests {
                 Some(format!("Splitter {} (Splitter Cables)", s + 1).as_str())
             );
         }
-        for (b, id) in bananasplit::engine::LEGACY_BUS_IDS
-            .iter()
-            .enumerate()
-            .filter(|&(b, _)| bananasplit::engine::Layout::CLASSIC.has(NUM_STRIPS + b))
-        {
+        for (b, id) in bananasplit::engine::LEGACY_BUS_IDS.iter().enumerate() {
             assert_eq!(p.bus_cable[b].as_deref(), Some(format!("Splitter {id} Input (Splitter Cables)").as_str()));
             assert_eq!(p.bus_cable_label[b].as_deref(), Some(format!("Splitter {id} (Splitter Cables)").as_str()));
         }
@@ -605,8 +602,8 @@ mod tests {
 
     #[test]
     fn splitter_wins_over_vb_audio() {
-        // both installed, every cable on: VB-Audio's pairs stay free
-        let mut cfg = Config::default();
+        // both installed, the largest layout, every cable on: VB-Audio's pairs stay free
+        let mut cfg = Config { layout: bananasplit::engine::Layout::MAX, ..Config::default() };
         for b in &mut cfg.buses {
             b.cable = true;
         }
@@ -620,15 +617,8 @@ mod tests {
             d
         }));
         let p = build_plan_info(&cfg, &caps, &rens);
-        let all: Vec<&str> = p
-            .strip_cable
-            .iter()
-            .chain(&p.bus_cable)
-            .enumerate()
-            .filter(|&(ch, _)| bananasplit::engine::Layout::CLASSIC.has(ch))
-            .map(|(_, c)| c.as_deref().unwrap())
-            .collect();
-        assert_eq!(all.len(), 11);
+        let all: Vec<&str> = p.strip_cable.iter().chain(&p.bus_cable).map(|c| c.as_deref().unwrap()).collect();
+        assert_eq!(all.len(), 16);
         assert!(all.iter().all(|c| c.ends_with("(Splitter Cables)")), "{all:?}");
     }
 
