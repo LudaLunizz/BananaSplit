@@ -9,6 +9,8 @@ BananaSplit Soundboard: pads that play sound files into BananaSplit over VBAN.
 
 Usage:
   bananasplit-soundboard              open the soundboard
+  bananasplit-soundboard --headless   run the engine without a window (BananaSplit
+                                      starts this itself)
   bananasplit-soundboard --play N     press pad N (1 = first) or the pad named N
                                       in the running soundboard
   bananasplit-soundboard --stop       stop every pad
@@ -27,6 +29,10 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let remote = match args.first().map(String::as_str) {
         None => None,
+        Some("--headless") => {
+            headless();
+            return;
+        }
         Some("--play") => {
             let what = args[1..].join(" ");
             if what.trim().is_empty() {
@@ -107,6 +113,63 @@ fn pad_arg(args: &[String]) -> usize {
         .and_then(|n| n.parse::<usize>().ok())
         .filter(|&n| n >= 1)
         .unwrap_or_else(|| exit_with(&format!("{opt} needs a pad number (1 = first)"), 2))
+}
+
+/// The engine without a window, for BananaSplit's integrated panel.
+///
+/// The parent keeps our stdin open; when it goes away (a quit, a crash or a
+/// kill), the read ends and the engine stops. That is the only lifecycle the
+/// user has to know about: there is no second window.
+fn headless() {
+    if trigger::send_remote(&trigger::Remote::Ping).is_ok() {
+        exit_with("the soundboard is already open", 1);
+    }
+    let path = board::board_path();
+    let (b, load_error) = match board::load(&path) {
+        Ok(b) => (b, None),
+        Err(e) => {
+            if let Err(e) = std::fs::copy(&path, path.with_extension("json.unreadable")) {
+                eprintln!("bananasplit-soundboard: cannot keep the unreadable board: {e}");
+            }
+            (board::Board::default(), Some(e))
+        }
+    };
+    let ctx = eframe::egui::Context::default();
+    let mut app = app::App::new_headless(&ctx, b, path, load_error);
+    let serve_error = match app.served() {
+        Ok(()) => None,
+        Err(why) => Some(why.to_string()),
+    };
+    if let Some(why) = serve_error {
+        app.flush();
+        trigger::remove_note();
+        exit_with(&why, 1);
+    }
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    // The mixer sets BANANASPLIT_HEADLESS_STDIN and holds a pipe: the engine
+    // lives exactly as long as its parent. A manually started `--headless`
+    // keeps running until SIGINT/SIGTERM (the same as `--headless` did before
+    // integrated mode), so existing scripts and the e2e suite are not tied
+    // to whatever stdin they happen to have.
+    if std::env::var_os("BANANASPLIT_HEADLESS_STDIN").is_some() {
+        let stop = stop.clone();
+        std::thread::Builder::new()
+            .name("parent-watch".into())
+            .spawn(move || {
+                use std::io::Read;
+                let mut buf = [0u8; 64];
+                let mut stdin = std::io::stdin();
+                while stdin.read(&mut buf).is_ok_and(|n| n > 0) {}
+                stop.store(true, std::sync::atomic::Ordering::SeqCst);
+            })
+            .ok();
+    }
+    while !stop.load(std::sync::atomic::Ordering::SeqCst) && !app.quit_requested() {
+        app.tick();
+        std::thread::sleep(std::time::Duration::from_millis(8));
+    }
+    app.flush();
+    trigger::remove_note();
 }
 
 fn exit_with(msg: &str, code: i32) -> ! {

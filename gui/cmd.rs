@@ -7,7 +7,9 @@
 
 use super::MAX_NAME;
 use super::api::ApiError;
-use bananasplit::config::{Look, Theme, check_connect, parse_listen, parse_pan, parse_trim, parse_zoom};
+use bananasplit::config::{
+    Look, Theme, check_connect, parse_listen, parse_pan, parse_trim, parse_zoom, valid_buffer_size,
+};
 use bananasplit::dynamics::{COMP, DENOISE, DUCK, GATE, GUARD, K_KEY};
 use bananasplit::engine::{Layout, NUM_BUSES, NUM_STRIPS, clamp_db};
 use bananasplit::eq::{self, BANDS, Kind};
@@ -389,7 +391,11 @@ pub enum Cmd {
     Show {
         token: String,
     },
-    Save,
+    /// Save the settings now. `buffer` also sets the requested audio period
+    /// (frames, 0 = automatic); it is applied at the next audio start.
+    Save {
+        buffer: Option<u32>,
+    },
     Reconnect,
     Quit,
     // ---- MIDI ----
@@ -628,7 +634,22 @@ impl Cmd {
             "show" => Cmd::Show {
                 token: f.get("token").unwrap_or("").chars().filter(|c| c.is_ascii_graphic()).take(256).collect(),
             },
-            "save" => Cmd::Save,
+            "save" => {
+                let buffer = match f.get("buffer") {
+                    Some(v) => {
+                        if crate::gui_platform::PLATFORM != "linux" {
+                            return Err("audio buffer size is a Linux setting".into());
+                        }
+                        let n: u32 = v.parse().map_err(|_| "buffer size must be a number")?;
+                        if !valid_buffer_size(n) {
+                            return Err("buffer size must be 0 or a power of two in 16..=8192".into());
+                        }
+                        Some(n)
+                    }
+                    None => None,
+                };
+                Cmd::Save { buffer }
+            }
             "reconnect" => Cmd::Reconnect,
             "quit" => Cmd::Quit,
             "midi" => match f.req("a")? {
@@ -743,6 +764,18 @@ mod tests {
             Ok(Cmd::DynSet { strip: 0, setting: DynSetting::Duck(K_KEY), value: 3.0 })
         );
         assert_eq!(refused(&format!("op=duck&ch={V2}&v=1")), "this is on the input strips only");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_audio_period_is_a_valid_power_of_two_or_automatic() {
+        assert_eq!(p("op=save&buffer=0"), Ok(Cmd::Save { buffer: Some(0) }));
+        for n in [128, 256, 512, 1024, 2048, 8192] {
+            assert_eq!(p(&format!("op=save&buffer={n}")), Ok(Cmd::Save { buffer: Some(n) }));
+        }
+        for bad in ["100", "16384", "-1", "x", "12.5"] {
+            assert!(p(&format!("op=save&buffer={bad}")).is_err(), "{bad}");
+        }
     }
 
     #[test]

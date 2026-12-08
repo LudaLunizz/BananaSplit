@@ -498,6 +498,12 @@ pub fn apply(hub: &Hub, cmd: Cmd) -> Result<String, ApiError> {
             Ok(format!("Soundboard pad {n}"))
         }
         Cmd::Soundboard { pad: None, .. } => {
+            // On Linux the mixer owns a headless engine; the panel and the
+            // top-bar pads use it. Elsewhere this is false and the companion
+            // window is started as before.
+            if super::soundboard::ensure_running() {
+                return Ok("the Soundboard is running in the mixer's panel".into());
+            }
             if super::start_soundboard() {
                 return Ok("starting the Soundboard".into());
             }
@@ -508,8 +514,12 @@ pub fn apply(hub: &Hub, cmd: Cmd) -> Result<String, ApiError> {
             hub.request(Request::Show(token));
             ok()
         }
-        Cmd::Save => {
-            hub.request(Request::Save);
+        Cmd::Save { buffer } => {
+            if let Some(n) = buffer {
+                hub.request(Request::BufferSize(n));
+            } else {
+                hub.request(Request::Save);
+            }
             Ok("saving".into())
         }
         Cmd::Reconnect => {

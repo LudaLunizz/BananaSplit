@@ -1330,6 +1330,7 @@ fn run_gui(
     opts: &GuiOpts,
 ) -> Result<(), String> {
     let (backend, path, shared, vban) = (ctx.backend, ctx.path, ctx.shared, ctx.vban);
+    let start_buffer_size = cfg.buffer_size;
     let rec_folder = |r: &Recorder| recorder::expand_home(&r.settings().folder);
     let takes = gui::Takes::start(rec_folder(rec));
     let scenes = SceneStore::for_config(path);
@@ -1348,6 +1349,7 @@ fn run_gui(
     hub.set_updater(updater.clone());
     let port = gui::start(hub.clone(), opts.port, opts.explicit)?;
     gui::start_midi(&hub, midi::io());
+    gui::soundboard::start_managed(&hub.client());
     let url = gui::url(port);
     gui::note_port(&hub, &backend.client_name, port);
     // the window and a browser it opens get the token (never printed)
@@ -1427,6 +1429,22 @@ fn run_gui(
                     status = match cfg.save(path) {
                         Ok(()) => format!("saved {}", path.display()),
                         Err(e) => format!("save failed: {e}"),
+                    };
+                }
+                gui::Request::BufferSize(n) => {
+                    let old = cfg.buffer_size;
+                    cfg.buffer_size = n;
+                    capture_all(cfg, shared, rec, vban);
+                    cfg.recorder.play_to = player.routes();
+                    status = match cfg.save(path) {
+                        Ok(()) if n == start_buffer_size => {
+                            format!("audio: requested {n} samples; no restart needed")
+                        }
+                        Ok(()) => format!("audio: requested {n} samples; restart BananaSplit to apply it"),
+                        Err(e) => {
+                            cfg.buffer_size = old;
+                            format!("audio: save failed: {e}")
+                        }
                     };
                 }
                 gui::Request::Rename(ch, name) => {
@@ -1702,6 +1720,7 @@ fn run_gui(
             &gui::Frame {
                 info: &info,
                 cfg,
+                start_buffer_size,
                 meters: view.meters(),
                 in_meters: view.in_meters(),
                 conn: &conn_all,

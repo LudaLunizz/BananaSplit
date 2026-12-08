@@ -15,6 +15,17 @@ pub const DEFAULT_PORT: u16 = 8790;
 /// Incoming streams BananaSplit has.
 pub const SLOTS: usize = 8;
 
+/// The mixer's note/token name: the integrated panel passes its JACK client
+/// name; a standalone soundboard uses BananaSplit's default.
+fn mixer_name() -> String {
+    mixer_name_from(std::env::var("BANANASPLIT_MIXER_CLIENT").ok().as_deref())
+}
+
+fn mixer_name_from(given: Option<&str>) -> String {
+    let name = given.map(str::trim).filter(|n| !n.is_empty()).unwrap_or("BananaSplit");
+    name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect()
+}
+
 /// Where BananaSplit leaves its port note and token.
 fn note_dir() -> PathBuf {
     #[cfg(not(any(windows, target_os = "macos")))]
@@ -49,7 +60,8 @@ impl Mixer {
     /// Its token file is missing (it is not running).
     pub fn find() -> Result<Mixer, String> {
         let dir = note_dir();
-        let port = match std::fs::read_to_string(dir.join("BananaSplit.port")) {
+        let client = mixer_name();
+        let port = match std::fs::read_to_string(dir.join(format!("{client}.port"))) {
             Ok(t) => t.trim().parse().unwrap_or_else(|e| {
                 eprintln!("bananasplit-soundboard: BananaSplit's port file is damaged: {e}");
                 DEFAULT_PORT
@@ -61,7 +73,7 @@ impl Mixer {
                 DEFAULT_PORT
             }
         };
-        let token = std::fs::read_to_string(dir.join("BananaSplit.token"))
+        let token = std::fs::read_to_string(dir.join(format!("{client}.token")))
             .map_err(|_| "BananaSplit is not running (no token file)".to_string())?
             .trim()
             .to_string();
@@ -228,6 +240,14 @@ mod tests {
         let full = vban(&[("A", true), ("B", true)]);
         assert!(plan(&full, &outs).is_err());
         assert_eq!(plan(&vban(&[("Me", true), ("x", false)]), &outs).unwrap(), vec![1, 0]);
+    }
+
+    #[test]
+    fn the_mixer_name_is_sanitized_for_its_files() {
+        assert_eq!(mixer_name_from(None), "BananaSplit");
+        assert_eq!(mixer_name_from(Some("  ")), "BananaSplit");
+        assert_eq!(mixer_name_from(Some("BananaSplit Demo/2")), "BananaSplit_Demo_2");
+        assert_eq!(mixer_name_from(Some("BananaSplitDemo")), "BananaSplitDemo");
     }
 
     #[test]

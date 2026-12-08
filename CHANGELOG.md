@@ -11,6 +11,8 @@ the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
 ## [Unreleased]
 
+* **An integrated soundboard panel, and Linux Audio Performance.** The browser control page has a Recorder/Soundboard switch and a full pad editor (sounds, artwork/crop, per-pad and master volume, retrigger, loop, outputs, MIDI learn, shortcuts, delete); the mixer starts the existing soundboard engine in a new headless mode on first use, keeps it while the mixer runs, and stops it on quit. One visible window; no audio engine is duplicated. The top-bar **Soundboard** pads and MENU ▸ **Soundboard…** from 2.9.35 now drive the same managed engine, so they work without opening the companion window. The Linux Settings menu adds **Audio Performance…**, which saves a requested buffer size through the normal config path and shows the configured, session-start and actually negotiated values separately. A fresh install keeps the 128-frame default; a saved value such as 512 is preserved, and `force_buffer_size` stays off. See [docs/soundboard.md](docs/soundboard.md) and [docs/api.md](docs/api.md). Platform scope is Linux-first; Windows/macOS packaging and Flatpak are not verified.
+
 ## [2.9.37] - 2026-12-08
 
 * **Windows: Splitter cables for all 16 channels.** Splitter 0.3.0 adds `Splitter 7`, `Splitter 8`, `Splitter A4`, `Splitter A5` and `Splitter B3`, so strips 7 and 8 and buses V4, V5 and B3 (the + buttons of 2.9.34) get cables of their own too. Menu ▸ Virtual cables… lists all 16, and says when the installed Splitter is older than 0.3.0 instead of calling its five cables "switched off or renamed".
