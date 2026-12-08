@@ -5538,6 +5538,31 @@ const EGG = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/4gIoSUNDX1BST0ZJ
       tx.onabort = tx.onerror = () => reject(tx.error || req.error || new Error("Image storage unavailable"));
     });
   }
+  // Starter artwork for the bundled Linux release. Seed each known starter image
+  // once per origin, without replacing custom art or restoring removed art.
+  const starterArt = /* STARTER_ART */ {};
+  async function readArt(key) {
+    if (!Object.hasOwn(starterArt, key)) return storage("readonly", key);
+    const db = await artDb;
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("images", "readwrite"), store = tx.objectStore("images");
+      const marker = "starter-seeded:" + key;
+      let value;
+      const read = store.get(key);
+      read.onsuccess = () => {
+        value = read.result;
+        const seeded = store.get(marker);
+        seeded.onsuccess = () => {
+          if (!seeded.result) {
+            if (!value) { value = starterArt[key]; store.add(value, key); }
+            store.put(true, marker);
+          }
+        };
+      };
+      tx.oncomplete = () => resolve(value);
+      tx.onabort = tx.onerror = () => reject(tx.error || new Error("Starter artwork storage unavailable"));
+    });
+  }
   function cropImage(img, a) {
     const w = Math.max(1, a.width / a.height) * a.zoom, h = Math.max(1, a.height / a.width) * a.zoom;
     img.style.width = w * 100 + "%"; img.style.height = h * 100 + "%";
@@ -5550,7 +5575,7 @@ const EGG = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/4gIoSUNDX1BST0ZJ
     pad.b.classList.remove("has-art");
     pad.image.removeAttribute("src");
     if (!key) return;
-    if (!artCache.has(key)) artCache.set(key, storage("readonly", key).catch(() => null));
+    if (!artCache.has(key)) artCache.set(key, readArt(key).catch(() => null));
     artCache.get(key).then((a) => {
       if (pad.key !== key || !a) return;
       cropImage(pad.image, a);
@@ -5659,7 +5684,7 @@ const EGG = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/4gIoSUNDX1BST0ZJ
       return;
     }
     try {
-      const a = await (artCache.get(artTarget) || storage("readonly", artTarget));
+      const a = await (artCache.get(artTarget) || readArt(artTarget));
       if (g !== editGeneration) return;
       draft = a ? { ...a } : null;
       originalArt = draft ? { ...draft } : null;

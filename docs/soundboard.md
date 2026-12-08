@@ -186,3 +186,18 @@ To remove integrated mode without touching the audio engine:
    protocol commands can stay; they do not affect the standalone window.
 
 The only `core/` change is the shared `valid_buffer_size` helper the Audio Performance dialog saves through; no `ui/`, DSP, recorder, VBAN or mixer audio code is involved.
+
+## Bundled starter content (Linux release)
+
+The community submission includes twelve sample sounds and twelve original pad
+images in `assets/starter-pack`. The portable release builder
+`linux/packaging/build-starter-release.sh` packages the mixer, companion, assets,
+launcher, and exact corresponding source. On a fresh configuration only, the
+launcher creates the initial board and mixer config using Python 3. Existing
+boards (even empty ones), mixer or legacy configurations, and the initialization
+marker prevent automatic reseeding. Artwork is seeded once per starter key in
+IndexedDB per origin/profile; editing or removing the image is preserved on
+reload. Clearing that storage resets the artwork seed history. The page embeds
+PNG bytes without a dependency or network request. The ordinary upstream
+installers and direct binary launch retain their existing behavior. See the
+packaged README and asset credits for requirements and distribution scope.

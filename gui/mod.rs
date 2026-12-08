@@ -121,7 +121,15 @@ pub const DEFAULT_PORT: u16 = 8790;
 /// The page: one for all three systems, told its own by `<html data-platform>`.
 const PAGE_HTML: &str = include_str!("gui.html");
 /// The page with the theme files of `gui/themes/` in it.
-static PAGE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| with_themes(PAGE_HTML, THEME_FILES));
+#[cfg(target_os = "linux")]
+mod starter_art;
+
+static PAGE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    let page = with_themes(PAGE_HTML, THEME_FILES);
+    #[cfg(target_os = "linux")]
+    let page = starter_art::with_art(&page);
+    page
+});
 
 /// A theme file of `gui/themes/`, checked by the build script (`gui/theme_check.rs`).
 pub struct ThemeSheet {
