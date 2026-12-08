@@ -462,6 +462,26 @@ mod tests {
     }
 
     #[test]
+    fn the_largest_layout_gives_all_16_channels_a_cable() {
+        // 8 strips, V1-V5, B1-B3, every cable on, 16 loopback devices installed
+        let mut cfg = Config { layout: bananasplit::engine::Layout::MAX, ..Config::default() };
+        for b in &mut cfg.buses {
+            b.cable = true;
+        }
+        let loops: Vec<String> = (1..=NUM_CHANNELS).map(|k| format!("BlackHole 2ch {k}")).collect();
+        let loops: Vec<&str> = loops.iter().map(|s| s.as_str()).collect();
+        let c = plan(&cfg, &devs(&loops), &devs(&loops), &NONE);
+        // one each, in channel order (natural order: 2ch 9 before 2ch 10)
+        let want: Vec<(usize, &str)> = loops.iter().copied().enumerate().collect();
+        assert_eq!(names(&c), want);
+        // back to the classic layout: strips 7, 8 and V4, V5, B3 give theirs up
+        cfg.layout = bananasplit::engine::Layout::CLASSIC;
+        let c = plan(&cfg, &devs(&loops), &devs(&loops), &NONE);
+        let got: Vec<usize> = names(&c).iter().map(|&(ch, _)| ch).collect();
+        assert_eq!(got, [0, 1, 2, 3, 4, 5, NUM_STRIPS, NUM_STRIPS + 1, NUM_STRIPS + 2, NUM_STRIPS + 5, NUM_STRIPS + 6]);
+    }
+
+    #[test]
     fn a_channel_keeps_its_cable() {
         let s = snap();
         let mut cfg = Config::default();

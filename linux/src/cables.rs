@@ -711,6 +711,39 @@ mod tests {
     }
 
     #[test]
+    fn the_largest_layout_gives_every_channel_a_cable() {
+        // 8 strips, V1-V5, B1-B3, every cable switched on: 16 cables, the
+        // ones that came with 2.9.34 named like the others
+        let mut cfg = Config { layout: bananasplit::engine::Layout::MAX, ..Config::default() };
+        for b in &mut cfg.buses {
+            b.cable = true;
+        }
+        let set = CableSet::for_config(&cfg);
+        assert!(set.all().all(|c| c.enabled), "{:?}", set.all().map(|c| &c.node_name).collect::<Vec<_>>());
+        let names: Vec<&str> = set.all().map(|c| c.node_name.as_str()).collect();
+        assert_eq!(&names[6..8], ["bananasplit_in7", "bananasplit_in8"]);
+        assert_eq!(
+            &names[NUM_STRIPS + 3..],
+            [
+                "bananasplit_out_a4",
+                "bananasplit_out_a5",
+                "bananasplit_out_b1",
+                "bananasplit_out_b2",
+                "bananasplit_out_b3"
+            ]
+        );
+        assert_eq!(set.buses[7].description, "BananaSplit-Out-B3");
+        // back to the classic layout: the five new channels' cables go
+        cfg.layout = bananasplit::engine::Layout::CLASSIC;
+        let set = CableSet::for_config(&cfg);
+        let off: Vec<&str> = set.all().filter(|c| !c.enabled).map(|c| c.node_name.as_str()).collect();
+        assert_eq!(
+            off,
+            ["bananasplit_in7", "bananasplit_in8", "bananasplit_out_a4", "bananasplit_out_a5", "bananasplit_out_b3"]
+        );
+    }
+
+    #[test]
     fn names_are_stable_and_safe() {
         let mut cfg = Config::default();
         cfg.strips[2].name = "Desk top (main)!".into();

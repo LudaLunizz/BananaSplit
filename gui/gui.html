@@ -1670,7 +1670,7 @@ useLook(document.documentElement.dataset.look || "classic");
     </ul>
     <p>Two kinds of cables work:</p>
     <ul>
-      <li><b>Splitter</b>, BananaSplit’s own: a cable for every channel, named after it. Apps play into “Splitter 1” … “Splitter 6” to reach strips 1 to 6, and record “Splitter A1” … “Splitter A3” to hear buses V1 to V3 (named A1 to A3 before 2.8.25: the cable keeps that name so apps find it), “Splitter B1” and “Splitter B2” to hear B1 and B2 (once the bus’s cable is on in its menu; B1 and B2 have theirs on to begin with).</li>
+      <li><b>Splitter</b>, BananaSplit’s own: a cable for every channel, named after it. Apps play into “Splitter 1” … “Splitter 8” to reach strips 1 to 8, and record “Splitter A1” … “Splitter A5” to hear buses V1 to V5 (named A1 to A3 before 2.8.25: the cable keeps that name so apps find it), “Splitter B1” … “Splitter B3” to hear B1 to B3 (once the bus’s cable is on in its menu; B1 to B3 have theirs on to begin with). Strips 7 and 8 and buses V4, V5 and B3 need Splitter 0.3.0 or later.</li>
       <li><b>VB-Audio’s cables</b> (VB-CABLE: CABLE, CABLE-A … CABLE-D). Each pair serves one channel, strips first, then buses: “CABLE Input” is the output device, “CABLE Output” the microphone. BananaSplit uses them for the channels Splitter doesn’t cover.</li>
     </ul>
     <p class="muted">Without cables, everything else works: your headset and other devices, the mixer, recording, playback and VBAN.</p>
@@ -4965,6 +4965,7 @@ function renderWinCables(C) {
   const lines = !S.found && !n ? [[null, "No virtual cables are installed. They are optional."]] : [
     !S.found ? [null, "Splitter is not installed."]
       : !S.missing.length ? [null, "Splitter is installed: " + S.cables.length + " cables, one for every channel."]
+      : S.old ? ["warn", "Splitter is installed, but it is older than 0.3.0: it has no cables for strips 7 and 8 and buses V4, V5 and B3. The Splitter download page has the update."]
       : ["warn", "Splitter is installed, but " + S.missing.join(", ") + (S.missing.length === 1 ? " is" : " are") + " missing (switched off or renamed in the Windows sound settings?)."],
     [null, n ? "VB-Audio cables: " + C.pairs.join(", ") + (n === 1 ? ". It can serve one channel." : ". Each can serve one channel.") : "VB-Audio cables: none."],
   ];
