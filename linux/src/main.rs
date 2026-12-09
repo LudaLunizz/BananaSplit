@@ -7,6 +7,7 @@ mod cables;
 mod chanmenu;
 mod desktop;
 mod devices;
+mod devlevels;
 mod dl;
 #[path = "../../gui/mod.rs"]
 mod gui;
@@ -1330,6 +1331,8 @@ fn run_gui(
     opts: &GuiOpts,
 ) -> Result<(), String> {
     let (backend, path, shared, vban) = (ctx.backend, ctx.path, ctx.shared, ctx.vban);
+    // the Audio Performance window shows a saved period that differs from this as "restart needed"
+    let start_buffer_size = cfg.buffer_size;
     let rec_folder = |r: &Recorder| recorder::expand_home(&r.settings().folder);
     let takes = gui::Takes::start(rec_folder(rec));
     let scenes = SceneStore::for_config(path);
@@ -1391,6 +1394,7 @@ fn run_gui(
     let mut conns_at: Option<Instant> = None; // never: read at once
     let mut pulse_rev = u64::MAX;
     let mut dev_rev = 0u64;
+    let mut levels = devlevels::DeviceLevels::load(ctx.path);
     let mut ips = sys::local_ipv4();
     let mut last_errs: Vec<String> = Vec::new();
     let mut changed_at: Option<Instant> = Some(Instant::now());
@@ -1429,6 +1433,20 @@ fn run_gui(
                         Err(e) => format!("save failed: {e}"),
                     };
                 }
+                gui::Request::BufferSize(n) => {
+                    let old = cfg.buffer_size;
+                    cfg.buffer_size = n;
+                    capture_all(cfg, shared, rec, vban);
+                    cfg.recorder.play_to = player.routes();
+                    status = match cfg.save(path) {
+                        Ok(()) if n == start_buffer_size => format!("audio: requested {n} samples; no restart needed"),
+                        Ok(()) => format!("audio: requested {n} samples; restart BananaSplit to apply it"),
+                        Err(e) => {
+                            cfg.buffer_size = old;
+                            format!("audio: save failed: {e}")
+                        }
+                    };
+                }
                 gui::Request::Rename(ch, name) => {
                     let strip = ch < cfg.strips.len();
                     let n = if strip { &mut cfg.strips[ch].name } else { &mut cfg.buses[ch - cfg.strips.len()].name };
@@ -1458,6 +1476,15 @@ fn run_gui(
                 gui::Request::SkyAutopause(on) => {
                     cfg.gui.sky_autopause = on;
                     hub.set_look(&cfg.gui);
+                }
+                gui::Request::DeviceLevels(on) => {
+                    cfg.gui.device_levels = on;
+                    levels.reset();
+                    status = if on {
+                        "levels follow the output device: each bus keeps its fader and limiter per device".into()
+                    } else {
+                        "levels move only by hand now".into()
+                    };
                 }
                 gui::Request::Zoom(z) => {
                     cfg.gui.zoom = z;
@@ -1625,6 +1652,23 @@ fn run_gui(
             }
             conns_at = Some(Instant::now());
         }
+        if cfg.gui.device_levels {
+            for (b, p) in shared.buses.iter().enumerate() {
+                let dev = devlevels::key(&conns[NUM_STRIPS + b]);
+                let now = devlevels::Levels { gain_db: p.gain_db.load(), limit_db: p.limit.load() };
+                if let Some(l) = levels.step(b, dev.clone(), now) {
+                    p.gain_db.store(l.gain_db);
+                    p.limit.store(l.limit_db);
+                    status = format!(
+                        "bus {}: fader {:+.1} dB and limit {:+.1} dB as last set for {}",
+                        recorder::source_id(NUM_STRIPS + b),
+                        l.gain_db,
+                        l.limit_db,
+                        dev.unwrap_or_default()
+                    );
+                }
+            }
+        }
         let (rev, info) = pulse.snapshot();
         if rev != pulse_rev {
             pulse_rev = rev;
@@ -1643,6 +1687,9 @@ fn run_gui(
             hub.autostart.store(desktop::autostart_enabled(), SeqCst);
             hub.installed.store(desktop::menu_installed(), SeqCst);
             updater.tick(cfg.gui.auto_update);
+            if let Err(e) = levels.save() {
+                status = e;
+            }
         }
         if let Some(m) = updater.take_event() {
             eprintln!("bananasplit: {m}");
@@ -1702,6 +1749,7 @@ fn run_gui(
             &gui::Frame {
                 info: &info,
                 cfg,
+                start_buffer_size,
                 meters: view.meters(),
                 in_meters: view.in_meters(),
                 conn: &conn_all,

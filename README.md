@@ -74,7 +74,7 @@ Some design choices, and the reasons written down for them:
 | Updater | Installs the portable package or the .deb (password asked); the Flatpak only checks | Installs the new `bananasplit.exe` (in a folder it can write to) | Checks and opens the release page; you replace the app yourself |
 | MIDI backend | ALSA sequencer | WinMM | CoreMIDI |
 | VST 3 effects on the input strips | Yes, from `~/.vst3`, `/usr/lib/vst3` and `/usr/local/lib/vst3` (the Flatpak: `~/.vst3` only); parameters as sliders, not the plug-in's own window yet | No | No |
-| `buffer_size` setting | The period asked of PipeWire | Not used | The IO cycle asked of each device |
+| `buffer_size` setting | The period asked of PipeWire (also MENU ▸ Audio Performance…) | Not used | The IO cycle asked of each device |
 | Latency documentation | Measured round trips and tuning ([Latency](linux/README.md#latency)) | How the buffers work, no measured figures ([Latency and buffers](windows/README.md#latency-and-buffers)) | The buffer setting, no measured figures ([Devices](macos/README.md#devices)) |
 | Local API answers only your own user | Yes (`/proc/net/tcp`) | Yes (Windows' TCP tables) | Yes (the kernel's TCP list; IPv4 only) |
 | Quit, record, update, VBAN, autostart, opening folders and the deck need the API token (from 2.9.2; the full list: [The token](docs/api.md#the-token)) | Yes | Yes | Yes |
@@ -181,7 +181,7 @@ sh packaging/bundle.sh       # dist/BananaSplit.app, for Apple silicon and Intel
 
 ### Soundboard
 
-[BananaSplit Soundboard](soundboard/README.md) is a companion app: a grid of pads that play sound files (WAV, FLAC, MP3, Ogg, M4A and more; Opus, WMA and the rest through FFmpeg) into a strip of the mixer over VBAN, triggered by mouse, MIDI, global shortcuts or `bananasplit-soundboard --play N`. Its **Set up in BananaSplit** button prepares the mixer's VBAN input. From 2.9.35 the mixer starts it from MENU ▸ **Soundboard…**, and its top-bar **Soundboard** button shows 9 of its pads in the recorder card. Releases have it for Linux (`bananasplit-soundboard_<version>_amd64.deb` and a portable `.tar.gz`), Windows (`bananasplit-soundboard-<version>-windows-x64.zip`) and macOS (`bananasplit-soundboard-<version>-macos.zip`, Apple silicon and Intel).
+The recorder card has two tabs, **Recorder** and **Soundboard** (**P** switches between them). The Soundboard tab shows 9 pads in place of the multitrack controls; the clock and the transport stay, and a recording goes on (a red **● REC** next to the tabs says so). The mixer plays the pads itself: no other program and no VBAN. Right-click a pad to give it a WAV or MP3 file (type or paste its path) and an icon: one of twelve pad pictures (pixel art by STINKWIND, CC0), an emoji or a few letters. Click a pad to play it, and click it again while it plays to stop it. One pad sounds at a time: a press cuts the pad that was playing. The pads play to the buses of **Play back on** (shown above the pads), on top of a recording that plays. The board is kept in `soundboard.json` next to `bananasplit.ini`, so a board made with the separate Soundboard app (2.9.29 to 2.9.37) still loads. That app is no longer released.
 
 ## Repository layout
 
@@ -201,8 +201,6 @@ sh packaging/bundle.sh       # dist/BananaSplit.app, for Apple silicon and Intel
 ├── macos/            macOS app (Rust crate, Core Audio, its window from ui/)
 ├── ui/               the native window of Windows and macOS (Rust crate, egui): the mixer
 │                     drawn without a web view, a client of the same local API as the page
-├── soundboard/       BananaSplit Soundboard (Rust crate, egui): pads that play sound files
-│                     into the mixer over VBAN, a separate companion app
 ├── docs/
 │   ├── api.md        the local HTTP API (checked against the real server by the e2e tests)
 │   ├── midi.md       MIDI controllers: bindings, modes, learning, midi.json

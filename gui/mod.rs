@@ -167,6 +167,8 @@ const MAX_NAME: usize = 32;
 #[derive(Debug, PartialEq)]
 pub enum Request {
     Save,
+    /// Save a new requested audio period (frames; 0 = automatic).
+    BufferSize(u32),
     Reconnect,
     Quit,
     /// Rename channel (0..5 strips, 6..10 buses).
@@ -179,6 +181,8 @@ pub enum Request {
     CloseToTray(bool),
     /// The Milky Way sky's automatic pause on or off (saved with the settings).
     SkyAutopause(bool),
+    /// The buses' levels follow the output device, or move only by hand (saved with the settings).
+    DeviceLevels(bool),
     Zoom(f32),
     /// The output device the user listens on ("" = none).
     Listen(String),
@@ -268,6 +272,10 @@ pub struct Hub {
     theme: AtomicU8,
     look: Mutex<Look>,
     zoom: AtomicU32,
+    /// The Soundboard pads' player (see [`soundboard_pad`]), started at the first press.
+    pads: std::sync::OnceLock<Player>,
+    /// The pad last pressed (1-9, 0 = none).
+    pad_now: AtomicU8,
     /// The Milky Way sky's pause; `sky_auto`: its automatic pause is on.
     sky: Mutex<sky::Governor>,
     sky_auto: AtomicBool,
@@ -345,6 +353,8 @@ impl Hub {
             theme: AtomicU8::new(0),
             look: Mutex::new(Look::Classic),
             zoom: AtomicU32::new(1f32.to_bits()),
+            pads: std::sync::OnceLock::new(),
+            pad_now: AtomicU8::new(0),
             sky: Mutex::new(sky::Governor::default()),
             sky_auto: AtomicBool::new(true),
             sky_seen: Mutex::new(None),
@@ -797,6 +807,9 @@ pub struct ChanView {
 pub struct Frame<'a> {
     pub info: &'a Info<'a>,
     pub cfg: &'a Config,
+    /// The config's buffer size when this audio session started; `cfg` holds
+    /// the saved one, so a difference means a restart is pending.
+    pub start_buffer_size: u32,
     pub meters: &'a [[f32; 2]; ROWS],
     /// Input levels (shown greyed while a channel is muted).
     pub in_meters: &'a [[f32; 2]; ROWS],
@@ -951,7 +964,11 @@ pub fn state_json(sh: &Shared, f: &Frame) -> String {
     let rtt = if measured { (i.lat_in + i.lat_out) as f64 * 1000.0 / i.sample_rate as f64 } else { 2.0 * period };
     o.push_str("{\"client\":");
     jstr(&mut o, i.client);
-    let _ = write!(o, ",\"sr\":{},\"bs\":{},\"period\":", i.sample_rate, i.buffer_size);
+    let _ = write!(
+        o,
+        ",\"sr\":{},\"bs\":{},\"req\":{},\"reqStart\":{},\"force\":{},\"period\":",
+        i.sample_rate, i.buffer_size, f.cfg.buffer_size, f.start_buffer_size, f.cfg.force_buffer_size
+    );
     jnum(&mut o, period, 2);
     o.push_str(",\"rtt\":");
     jnum(&mut o, rtt, 2);
@@ -1171,10 +1188,11 @@ pub fn state_json(sh: &Shared, f: &Frame) -> String {
     let welcome = x.welcome.map(|w| format!(",\"welcome\":{w}")).unwrap_or_default();
     let _ = write!(
         o,
-        "],\"app\":{{\"theme\":\"{}\",\"look\":\"{}\",\"closeToTray\":{},\"zoom\":{},\"listen\":{},\"autostart\":{},\"installed\":{},\"window\":\"{}\",\"tray\":{},\"platform\":\"{}\"{welcome}}}",
+        "],\"app\":{{\"theme\":\"{}\",\"look\":\"{}\",\"closeToTray\":{},\"deviceLevels\":{},\"zoom\":{},\"listen\":{},\"autostart\":{},\"installed\":{},\"window\":\"{}\",\"tray\":{},\"platform\":\"{}\"{welcome}}}",
         g.theme.as_str(),
         g.look.as_str(),
         g.close_to_tray,
+        g.device_levels,
         g.zoom,
         g.listen.as_deref().map_or("null".to_string(), |l| {
             let mut s = String::new();
@@ -1398,95 +1416,160 @@ fn fail(s: &mut TcpStream, req: Option<&Req>, e: &ApiError, extra: &str) {
 /// source, section 13, for the flashbang of the Light switch).
 pub(crate) const SOURCE_PAGE: &str = "https://github.com/LudaLunizz/BananaSplit/blob/main/NOTICE";
 
-/// Where "Soundboard…" sends you when the Soundboard is not installed.
-pub(crate) const SOUNDBOARD_PAGE: &str = "https://github.com/LudaLunizz/BananaSplit/releases/latest";
+/// How many pads the Soundboard has (the 3 × 3 in the recorder card).
+pub(crate) const SB_PADS: usize = 9;
 
-/// Start BananaSplit Soundboard (a separate download) with `args`: next
-/// to this program (the .deb, an unpacked zip or tarball), in Applications
-/// on a Mac, or on the PATH. None when none of them starts. `keep_err`
-/// pipes its error output to the caller (who must then wait for it).
-pub(crate) fn spawn_soundboard(args: &[&str], keep_err: bool) -> Option<std::process::Child> {
-    use std::process::{Command, Stdio};
-    let name = format!("bananasplit-soundboard{}", std::env::consts::EXE_SUFFIX);
-    let mut tries: Vec<std::path::PathBuf> = Vec::new();
-    if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.to_path_buf())) {
-        tries.push(dir.join(&name));
-    }
-    if cfg!(target_os = "macos") {
-        tries.push("/Applications/BananaSplit Soundboard.app/Contents/MacOS/bananasplit-soundboard".into());
-    }
-    tries.push(name.into());
-    crate::sys::cloexec_all();
-    tries.into_iter().find_map(|p| {
-        let mut c = Command::new(p);
-        c.args(args).stdin(Stdio::null()).stdout(Stdio::null());
-        c.stderr(if keep_err { Stdio::piped() } else { Stdio::null() });
-        #[cfg(unix)]
-        std::os::unix::process::CommandExt::process_group(&mut c, 0); // not stopped by a terminal's Ctrl-C
-        c.spawn().ok()
-    })
+/// One Soundboard pad: its name, icon and sound file (empty path = an empty pad).
+#[derive(Debug, Clone, Default, PartialEq)]
+struct SbPad {
+    name: String,
+    icon: String,
+    path: String,
 }
 
-/// Open the Soundboard window. False when it is not installed.
-pub(crate) fn start_soundboard() -> bool {
-    spawn_soundboard(&[], false)
-        .map(|mut child| {
-            std::thread::spawn(move || child.wait()); // reap it
-        })
-        .is_some()
+/// The Soundboard's board, `soundboard.json` next to the config (the format
+/// the separate Soundboard app up to 2.9.37 wrote, so its boards still load).
+fn sb_board_path() -> PathBuf {
+    Config::default_path().with_file_name("soundboard.json")
 }
 
-/// Press pad `n` (1 = first) of the running Soundboard (its `--play`), or
-/// ask it to load a sound (`--load`) or set an icon (`--icon`) for the pad.
-pub(crate) fn soundboard_pad(n: u8, act: &cmd::SbAct) -> Result<(), String> {
-    let n = n.to_string();
-    let args: Vec<&str> = match act {
-        cmd::SbAct::Play => vec!["--play", &n],
-        cmd::SbAct::Load => vec!["--load", &n],
-        cmd::SbAct::Icon(t) => vec!["--icon", &n, t],
-    };
-    let child = spawn_soundboard(&args, true)
-        .ok_or("the Soundboard is not installed: Menu → Soundboard… opens its download page")?;
-    // lint-allow(flattened-error): the String is shown to the user as the toast
-    let out = child.wait_with_output().map_err(|e| e.to_string())?;
-    if out.status.success() {
-        return Ok(());
-    }
-    let msg = String::from_utf8_lossy(&out.stderr);
-    let msg = msg.trim().trim_start_matches("bananasplit-soundboard: ");
-    Err(if msg.is_empty() { "the Soundboard did not take the pad".into() } else { msg.to_string() })
-}
-
-/// The names and icons of the Soundboard's first 9 pads, read from its
-/// board (`soundboard.json` next to the config): `{"pads":[{"name":"Air horn","icon":"📣"},...]}`.
-/// No pads when there is no board (not installed, or on another computer).
-fn soundboard_pads_json() -> String {
-    let path = Config::default_path().with_file_name("soundboard.json");
+/// The 9 pads of the board (empty ones for a missing or unreadable board).
+fn sb_read() -> Vec<SbPad> {
+    let path = sb_board_path();
     let text =
         std::fs::metadata(&path).ok().filter(|m| m.len() <= 4 << 20).and_then(|_| std::fs::read_to_string(&path).ok());
-    pads_json(text.as_deref())
+    sb_parse(text.as_deref())
 }
 
-/// [`soundboard_pads_json`] from the board's text.
-fn pads_json(board: Option<&str>) -> String {
+/// [`sb_read`] from the board's text.
+fn sb_parse(board: Option<&str>) -> Vec<SbPad> {
     let board = board.and_then(|t| json::parse(t).ok());
-    let mut o = String::from("{\"pads\":[");
-    if let Some(json::Value::Arr(pads)) = board.as_ref().and_then(|b| b.get("pads")) {
-        for (i, p) in pads.iter().take(9).enumerate() {
-            let text = |k| p.get(k).and_then(json::Value::as_str).unwrap_or("");
-            o.push_str(if i == 0 { "{\"name\":" } else { ",{\"name\":" });
-            jstr(&mut o, text("name"));
-            o.push_str(",\"icon\":");
-            jstr(&mut o, text("icon"));
-            o.push('}');
+    let mut pads = vec![SbPad::default(); SB_PADS];
+    if let Some(json::Value::Arr(list)) = board.as_ref().and_then(|b| b.get("pads")) {
+        for (pad, p) in pads.iter_mut().zip(list) {
+            let text = |k| p.get(k).and_then(json::Value::as_str).unwrap_or("").to_string();
+            *pad = SbPad { name: text("name"), icon: text("icon"), path: text("path") };
         }
+    }
+    pads
+}
+
+/// The board as `soundboard.json` keeps it.
+fn sb_text(pads: &[SbPad]) -> String {
+    let mut o = String::from("{\"pads\":[");
+    for (i, p) in pads.iter().enumerate() {
+        o.push_str(if i == 0 { "\n{\"name\":" } else { ",\n{\"name\":" });
+        jstr(&mut o, &p.name);
+        o.push_str(",\"icon\":");
+        jstr(&mut o, &p.icon);
+        o.push_str(",\"path\":");
+        jstr(&mut o, &p.path);
+        o.push('}');
+    }
+    o.push_str("\n]}\n");
+    o
+}
+
+/// Change pad `n` (1 = first) of the board with `edit` and save it (written
+/// next to it, then moved over it, so a crash never leaves half a board).
+fn sb_edit(n: u8, edit: impl FnOnce(&mut SbPad)) -> Result<(), String> {
+    let mut pads = sb_read();
+    edit(&mut pads[usize::from(n) - 1]);
+    let path = sb_board_path();
+    let tmp = path.with_extension("json.tmp");
+    // lint-allow(flattened-error): the String is shown to the user as the toast
+    std::fs::write(&tmp, sb_text(&pads)).and_then(|()| std::fs::rename(&tmp, &path)).map_err(|e| e.to_string())
+}
+
+/// `GET /api/soundboard`: the pads' names and icons, `{"pads":[{"name":"Air horn","icon":"📣"},...]}`
+/// (9 of them; an empty pad has an empty name).
+fn soundboard_pads_json() -> String {
+    pads_json(&sb_read())
+}
+
+/// [`soundboard_pads_json`] for these pads.
+fn pads_json(pads: &[SbPad]) -> String {
+    let mut o = String::from("{\"pads\":[");
+    for (i, p) in pads.iter().enumerate() {
+        o.push_str(if i == 0 { "{\"name\":" } else { ",{\"name\":" });
+        jstr(&mut o, if p.path.is_empty() { "" } else { &p.name });
+        o.push_str(",\"icon\":");
+        jstr(&mut o, if p.path.is_empty() { "" } else { &p.icon });
+        o.push('}');
     }
     o.push_str("]}");
     o
 }
 
+/// `op=soundboard` with `pad` `n` (1-9): play the pad (or stop it, when it is
+/// the one playing), give it a sound file, or set its icon. The toast's text.
+pub(crate) fn soundboard_pad(hub: &Hub, n: u8, act: &cmd::SbAct) -> Result<String, String> {
+    match act {
+        cmd::SbAct::Play => {
+            let pad = sb_read().swap_remove(usize::from(n) - 1);
+            if pad.path.is_empty() {
+                return Err(format!("pad {n} is empty: right-click it to load a sound"));
+            }
+            // shortcut: one pad sounds at a time (a press cuts the last one), add voices if users ask
+            let p = hub.pads.get_or_init(|| Player::new(hub.shared.pads.clone(), hub.player.rate()));
+            if hub.pad_now.load(std::sync::atomic::Ordering::Relaxed) == n
+                && p.status().state == player::PlayState::Playing
+            {
+                p.stop()?;
+                return Ok(format!("{} stopped", pad.name));
+            }
+            // the pads play to the buses the recorder's player plays to ("Play to")
+            p.set_routes(hub.player.routes());
+            p.play(&TakeInfo::of_file(std::path::Path::new(&pad.path))?, 0.0, true)?;
+            hub.pad_now.store(n, std::sync::atomic::Ordering::Relaxed);
+            Ok(format!("playing {}", pad.name))
+        }
+        cmd::SbAct::File(f) if f.is_empty() => {
+            sb_edit(n, |p| *p = SbPad::default())?;
+            Ok(format!("pad {n} is empty now"))
+        }
+        cmd::SbAct::File(f) => {
+            let path = std::path::Path::new(f);
+            TakeInfo::of_file(path).map_err(|e| format!("{f}: {e}"))?;
+            let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("sound").to_string();
+            sb_edit(n, |p| {
+                p.name = name.clone();
+                p.path = f.clone();
+            })?;
+            Ok(format!("pad {n}: {name}"))
+        }
+        cmd::SbAct::Icon(t) => {
+            sb_edit(n, |p| p.icon = t.clone())?;
+            Ok(format!("pad {n}'s icon set"))
+        }
+    }
+}
+
+/// The Soundboard pad pictures (`art:<name>` as a pad's icon), served at
+/// `/pad-art/<name>.png`. CC0, by STINKWIND: see `gui/pad-art/README.md`.
+const PAD_ART: [(&str, &[u8]); 12] = [
+    ("banana", include_bytes!("pad-art/banana.png")),
+    ("fart", include_bytes!("pad-art/fart.png")),
+    ("drum", include_bytes!("pad-art/drum.png")),
+    ("crickets", include_bytes!("pad-art/crickets.png")),
+    ("clap", include_bytes!("pad-art/clap.png")),
+    ("horn", include_bytes!("pad-art/horn.png")),
+    ("wrong", include_bytes!("pad-art/wrong.png")),
+    ("scratch", include_bytes!("pad-art/scratch.png")),
+    ("flush", include_bytes!("pad-art/flush.png")),
+    ("boo", include_bytes!("pad-art/boo.png")),
+    ("chimp", include_bytes!("pad-art/chimp.png")),
+    ("censor", include_bytes!("pad-art/censor.png")),
+];
+
+/// The picture for `/pad-art/<name>.png`, if `name` is one of [`PAD_ART`].
+fn pad_art(path: &str) -> Option<&'static [u8]> {
+    let name = path.strip_prefix("/pad-art/")?.strip_suffix(".png")?;
+    PAD_ART.iter().find(|(n, _)| *n == name).map(|(_, b)| *b)
+}
+
 const PAGE_HEADERS: &str = "Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; \
-style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; \
+style-src 'unsafe-inline'; connect-src 'self'; img-src data: 'self'; base-uri 'none'; form-action 'none'; \
 frame-ancestors 'none'\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\n";
 
 /// Is the other end of this local connection a process of the user
@@ -1597,6 +1680,10 @@ fn handle(mut s: TcpStream, hub: &Hub, port: u16) {
                 Err(e) => fail(&mut s, Some(&req), &e, ""),
             }
         }
+        ("GET", path) if path.starts_with("/pad-art/") => match pad_art(path) {
+            Some(png) => respond(&mut s, 200, "image/png", png, ""),
+            None => fail(&mut s, Some(&req), &ApiError::new(404, "not found"), ""),
+        },
         ("GET", path) => match crate::gui_platform::get(path) {
             Some(Ok(json)) => respond(&mut s, 200, "application/json", json.as_bytes(), ""),
             Some(Err(e)) => fail(&mut s, Some(&req), &ApiError::new(503, e), ""),
@@ -2248,16 +2335,29 @@ mod tests {
     }
 
     #[test]
-    fn the_soundboard_pads_are_listed_from_its_board() {
-        assert_eq!(pads_json(None), r#"{"pads":[]}"#, "no board");
-        assert_eq!(pads_json(Some("not json")), r#"{"pads":[]}"#);
-        let board = r#"{"pads":[{"name":"Air \"horn\"","icon":"🎺","path":"/x.wav"},{"name":"Boo"}]}"#;
-        assert_eq!(
-            pads_json(Some(board)),
-            r#"{"pads":[{"name":"Air \"horn\"","icon":"🎺"},{"name":"Boo","icon":""}]}"#
-        );
-        let many = format!(r#"{{"pads":[{}]}}"#, [r#"{"name":"a"}"#; 12].join(","));
-        assert_eq!(pads_json(Some(&many)).matches("name").count(), 9, "the first 9");
+    fn the_pad_pictures_are_pngs_and_only_they_are_served() {
+        for (name, png) in PAD_ART {
+            assert!(png.starts_with(b"\x89PNG"), "{name}");
+            assert_eq!(pad_art(&format!("/pad-art/{name}.png")), Some(png));
+        }
+        for bad in ["/pad-art/horn", "/pad-art/../gui.html", "/pad-art/nope.png", "/pad-art/.png"] {
+            assert_eq!(pad_art(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_soundboard_board_reads_writes_and_lists() {
+        let empty = r#"{"name":"","icon":""}"#;
+        assert_eq!(pads_json(&sb_parse(None)), format!(r#"{{"pads":[{}]}}"#, [empty; 9].join(",")), "no board");
+        assert_eq!(sb_parse(Some("not json")), vec![SbPad::default(); 9]);
+        // a board of the old separate app: extra fields are fine, a pad without a file is empty
+        let board = r#"{"pads":[{"name":"Air \"horn\"","icon":"🎺","path":"/x.wav","volume_db":-3},{"name":"Boo"}]}"#;
+        let pads = sb_parse(Some(board));
+        assert_eq!(pads[0], SbPad { name: "Air \"horn\"".into(), icon: "🎺".into(), path: "/x.wav".into() });
+        assert!(pads_json(&pads).starts_with(r#"{"pads":[{"name":"Air \"horn\"","icon":"🎺"},{"name":"","icon":""},"#));
+        assert_eq!(sb_parse(Some(&sb_text(&pads))), pads, "what is written reads back the same");
+        let many = format!(r#"{{"pads":[{}]}}"#, [r#"{"name":"a","path":"/a.wav"}"#; 12].join(","));
+        assert_eq!(sb_parse(Some(&many)).len(), 9, "the first 9");
     }
 
     #[test]
@@ -2322,6 +2422,7 @@ mod tests {
                 &Frame {
                     info: &info,
                     cfg: &cfg,
+                    start_buffer_size: cfg.buffer_size,
                     meters: &meters,
                     in_meters: &in_meters,
                     conn: &["Firefox".into()],
@@ -2344,6 +2445,7 @@ mod tests {
         assert!(!json.contains('<') && !json.contains('>'));
         assert!(json.contains(r#""status":"saved\nok""#));
         assert!(json.contains(r#""rtt":8.00"#) && json.contains(r#""cpu":0.0"#));
+        assert!(json.contains(r#""req":128,"reqStart":128,"force":false"#), "{json}");
         assert!(json.contains(r#""id":"1","name""#) && json.contains(r#""id":"B2""#));
         assert!(json.contains(&format!(r#""link":true,"solo":false,"routes":{},"m":[-60.0,-12.5],"mi":[-30.0,-31.5],"conn":"Firefox","dev":"Yeti {lt}USB{gt}","cable":true,"apps":[],"eq":{{"on":false,"b":[[1,"lowshelf",100,0.0,0.71],[1,"bell",250,0.0,1.00],"#, 1 << B1)), "{json}");
         assert!(json.contains(r#""id":"B1","name":"Mic out","strip":false,"gain":0.0,"trim":0.0,"pan":0.00,"mute":false,"mono":false,"link":false,"routes":1,"from":1,"via":0,"limit":-6.0,"limGr":0.0,"m":"#), "{json}");
@@ -2380,7 +2482,7 @@ mod tests {
         );
         assert!(json.contains(r#","player":{"state":"stopped","take":null,"pos":0.00,"dur":0.00,"underruns":0,"error":null},"playTo":1,"takes":{"rev":3,"count":2,"newest":"2026-10-21_14-03-05"},"disk":{"total":64000000000,"free":52000000000,"low":false},"#), "{json}");
         let os = crate::gui_platform::PLATFORM;
-        assert!(json.ends_with(&format!(r#""scene":"Live {lt}Room{gt}","scenes":["Live {lt}Room{gt}"],"app":{{"theme":"dark","look":"classic","closeToTray":true,"zoom":1,"listen":null,"autostart":false,"installed":true,"window":"app","tray":true,"platform":"{os}"}},"update":{{"auto":false,"phase":"idle"}}}}"#)), "{json}");
+        assert!(json.ends_with(&format!(r#""scene":"Live {lt}Room{gt}","scenes":["Live {lt}Room{gt}"],"app":{{"theme":"dark","look":"classic","closeToTray":true,"deviceLevels":true,"zoom":1,"listen":null,"autostart":false,"installed":true,"window":"app","tray":true,"platform":"{os}"}},"update":{{"auto":false,"phase":"idle"}}}}"#)), "{json}");
         // Windows and macOS add whether the cables welcome is still to come, and nothing else.
         let welcome = render(&Extra { welcome: Some(false), ..extra(&ps, &scene_list) });
         assert!(

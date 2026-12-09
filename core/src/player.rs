@@ -84,11 +84,15 @@ pub struct PlayTap {
     pub rate: AtomicU32,
 }
 
-impl PlayTap {
-    /// A tap with an empty ring: stopped, routed to bus V1 only, engine
-    /// sample rate not known yet.
-    pub fn new() -> Arc<PlayTap> {
-        Arc::new(PlayTap {
+impl std::fmt::Debug for PlayTap {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PlayTap").field("routes", &self.routes).field("rate", &self.rate).finish_non_exhaustive()
+    }
+}
+
+impl Default for PlayTap {
+    fn default() -> PlayTap {
+        PlayTap {
             ring: Ring::new(RING_SAMPLES),
             routes: AtomicU8::new(1),
             run: AtomicBool::new(false),
@@ -99,7 +103,15 @@ impl PlayTap {
             underruns: AtomicU32::new(0),
             playing: AtomicBool::new(false),
             rate: AtomicU32::new(0),
-        })
+        }
+    }
+}
+
+impl PlayTap {
+    /// A tap with an empty ring: stopped, routed to bus V1 only, engine
+    /// sample rate not known yet.
+    pub fn new() -> Arc<PlayTap> {
+        Arc::new(PlayTap::default())
     }
 
     /// How many times the ring ran short while playing (the disk could not
@@ -639,6 +651,27 @@ pub struct TakeInfo {
 }
 
 impl TakeInfo {
+    /// One WAV or MP3 file as a take of its own (a Soundboard pad's sound).
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when the file cannot be read or is not a WAV or MP3 file.
+    pub fn of_file(path: &Path) -> Result<TakeInfo, String> {
+        let info = FileInfo::read(path)?;
+        let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
+        let name = path.file_stem().and_then(|n| n.to_str()).unwrap_or("sound").to_string();
+        Ok(TakeInfo {
+            key: name.clone(),
+            when: None,
+            sample_rate: info.sample_rate(),
+            fmt: info.label(),
+            frames: info.frames(),
+            bytes: meta.len(),
+            mtime: meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs()),
+            tracks: vec![Track { label: name, parts: vec![(path.to_path_buf(), info)] }],
+        })
+    }
+
     /// Length of the take in seconds (0 if the sample rate is 0).
     pub fn secs(&self) -> f64 {
         if self.sample_rate == 0 { 0.0 } else { self.frames as f64 / self.sample_rate as f64 }
@@ -1599,6 +1632,20 @@ mod tests {
 
     fn tmpdir(tag: &str) -> crate::scratch::Scratch {
         crate::scratch::Scratch::new(&format!("player-{tag}"))
+    }
+
+    #[test]
+    fn a_single_file_is_a_take_of_its_own() {
+        let scratch = tmpdir("single");
+        let path = scratch.path().join("Air horn.wav");
+        write_wav(&path, Format::Wav16, 44_100, 4410, |_| (0.1, 0.1));
+        let t = TakeInfo::of_file(&path).unwrap();
+        assert_eq!((t.key.as_str(), t.sample_rate, t.frames), ("Air horn", 44_100, 4410));
+        assert_eq!(t.tracks.len(), 1);
+        assert!(TakeInfo::of_file(&scratch.path().join("missing.wav")).is_err());
+        let text = scratch.path().join("notes.txt");
+        std::fs::write(&text, "not audio").unwrap();
+        assert!(TakeInfo::of_file(&text).is_err());
     }
 
     /// A WAV file with `frames` stereo frames from `f(frame) -> (l, r)`.

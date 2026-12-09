@@ -1,7 +1,7 @@
 #!/bin/sh
 # Checks the rules that keep BananaSplit small (CI job "Structure"):
 #   - core/ (the shared mixer) has no dependencies at all;
-#   - each app crate (and the soundboard) depends only on what its list
+#   - each app crate depends only on what its list
 #     below allows (the path dependency on core, plus its window and menu
 #     bar crates);
 #   - each app has its gui_platform.rs (the contract in gui/README.md).
@@ -92,10 +92,6 @@ check_app() { # crate, allowed names (space-separated)
 check_app linux "bananasplit-core"
 check_app windows "bananasplit-core bananasplit-ui"
 check_app macos "bananasplit-core bananasplit-ui objc2 objc2-app-kit tray-icon"
-# The soundboard is a companion app, not part of the mixer: its window,
-# decoders (Symphonia; FFmpeg is run as a program, not linked), MIDI,
-# shortcuts and the system's file dialog on Windows and macOS.
-check_app soundboard "bananasplit-core eframe serde serde_json symphonia midir global-hotkey rfd egui_kittest image"
 
 # (c) every app has its side of the GUI contract
 for app in macos linux windows; do
@@ -104,6 +100,6 @@ for app in macos linux windows; do
 done
 
 if [ "$fail" -eq 0 ]; then
-    echo "structure: ok (core has no dependencies; linux, windows, macos and soundboard only their allowed ones; every gui_platform.rs is there)"
+    echo "structure: ok (core has no dependencies; linux, windows and macos only their allowed ones; every gui_platform.rs is there)"
 fi
 exit "$fail"

@@ -807,6 +807,35 @@ async function until(pred, what, ms = 4000) {
   await fresh.close();
   await post({ op: "midiunbind", src: "cc:1:21" });
 
+  // ---- the recorder card's tabs, the pad pictures, Audio Performance ----
+  await page.locator("#tab-sb").click();
+  check(await page.locator("#recorder").evaluate((e) => e.classList.contains("sb")) && await page.locator("#sbpads").isVisible()
+    && (await page.locator("#tab-sb").getAttribute("aria-selected")) === "true", "the Soundboard tab shows the pads");
+  check(!(await page.locator("#wavec").isVisible()) && await page.locator("#recbtn").isVisible(),
+    "the Soundboard tab hides the take but keeps the transport");
+  await page.keyboard.press("p");
+  check(!(await page.locator("#recorder").evaluate((e) => e.classList.contains("sb"))) && await page.locator("#wavec").isVisible(),
+    "P switches back to the Recorder tab");
+  check(await page.locator("#sbart button").count() === 12, "the pad menu offers the 12 pad pictures");
+  const art = await fetch(URL + "pad-art/horn.png");
+  check(art.status === 200 && art.headers.get("content-type") === "image/png", "a pad picture is served as a PNG");
+  check((await fetch(URL + "pad-art/nope.png")).status === 404, "an unknown pad picture is not found");
+  let a = await state();
+  check(a.req === 128 && a.reqStart === 128 && a.force === false, "the requested buffer stays the default 128 until it is changed");
+  await page.locator("#menubtn").click();
+  await page.locator("#m-audio").click();
+  check(await page.locator("#audiodlg").evaluate((d) => d.open), "Audio Performance opens from the menu");
+  await page.locator("#audio-buffer").selectOption("512");
+  await page.locator("#audio-apply").click();
+  await until((s) => s.req === 512 && s.reqStart === 128, "saving 512 asks for it at the next start (this one keeps 128)");
+  await untilPage(async () => (await page.locator("#audio-restart").textContent()).startsWith("Needed"), "the dialog says a restart is needed");
+  check(/buffer_size\s*=\s*512/.test(fs.readFileSync(path.join(home, ".config/bananasplit/bananasplit.ini"), "utf8")), "the saved config has buffer_size = 512");
+  await page.locator("#audio-buffer").selectOption("128");
+  await page.locator("#audio-apply").click();
+  await until((s) => s.req === 128, "saving 128 again puts the default back");
+  await page.locator("#audio-close").click();
+  check((await post({ op: "save", buffer: "100" })).status === 400, "a buffer that is not a power of two is refused");
+
   // the loaded take is gone from the folder: the take box shows one that is there
   fs.unlinkSync(path.join(rec, "2026-01-01_10-00-00_mix.wav"));
   await until((s) => s.takes.count === 1, "the take deleted from the folder leaves the list", 9000);

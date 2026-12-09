@@ -7,7 +7,9 @@
 
 use super::MAX_NAME;
 use super::api::ApiError;
-use bananasplit::config::{Look, Theme, check_connect, parse_listen, parse_pan, parse_trim, parse_zoom};
+use bananasplit::config::{
+    Look, Theme, check_connect, parse_listen, parse_pan, parse_trim, parse_zoom, valid_buffer_size,
+};
 use bananasplit::dynamics::{COMP, DENOISE, DUCK, GATE, GUARD, K_KEY};
 use bananasplit::engine::{Layout, NUM_BUSES, NUM_STRIPS, clamp_db};
 use bananasplit::eq::{self, BANDS, Kind};
@@ -64,8 +66,8 @@ pub fn parse_form(body: &str) -> Result<Vec<(String, String)>, String> {
 pub enum SbAct {
     /// Press the pad.
     Play,
-    /// Open the Soundboard's file picker for the pad (`load=1`).
-    Load,
+    /// Give the pad this sound file, a WAV or MP3 (`file=` the path; empty empties the pad).
+    File(String),
     /// Set the pad's icon (`icon=` the text; empty clears it).
     Icon(String),
 }
@@ -376,6 +378,8 @@ pub enum Cmd {
     SkyPause(bool),
     /// The sky's automatic pause while the GPU is busy (`skyauto`).
     SkyAutopause(bool),
+    /// The buses' levels follow the output device (on) or move only by hand.
+    DeviceLevels(bool),
     /// A page has the sky on screen (`skyseen`, every 2 s while it has).
     SkySeen,
     Zoom(f32),
@@ -389,7 +393,11 @@ pub enum Cmd {
     Show {
         token: String,
     },
-    Save,
+    /// Save the settings now. `buffer` also sets the requested audio period
+    /// (frames, 0 = automatic); it is used at the next audio start.
+    Save {
+        buffer: Option<u32>,
+    },
     Reconnect,
     Quit,
     // ---- MIDI ----
@@ -407,12 +415,10 @@ pub enum Cmd {
     /// Open the page about BananaSplit's source and credits in the browser
     /// (a fixed address, [`super::SOURCE_PAGE`]; the menu item "Source and credits…").
     Source,
-    /// Without a pad: start BananaSplit Soundboard, or open its download
-    /// page when it is not installed (the menu item "Soundboard…"). With
-    /// `pad` (1-9): press that pad of the running Soundboard (the pads in
-    /// the recorder card), or with `act` ask it to load a sound or set an icon.
+    /// Soundboard pad `pad` (1-9, the pads in the recorder card): play it,
+    /// or with `act` give it a sound file or set its icon.
     Soundboard {
-        pad: Option<u8>,
+        pad: u8,
         act: SbAct,
     },
     /// An op only one system has (`gui_platform::command` knows it, or nobody does).
@@ -611,6 +617,7 @@ impl Cmd {
             "closetray" => Cmd::CloseToTray(f.flag()?),
             "skypause" => Cmd::SkyPause(f.flag()?),
             "skyauto" => Cmd::SkyAutopause(f.flag()?),
+            "devlevels" => Cmd::DeviceLevels(f.flag()?),
             "skyseen" => Cmd::SkySeen,
             "zoom" => Cmd::Zoom(parse_zoom(f.req("v")?)?),
             "listen" => Cmd::Listen(parse_listen(f.get("v").unwrap_or(""))?),
@@ -628,7 +635,22 @@ impl Cmd {
             "show" => Cmd::Show {
                 token: f.get("token").unwrap_or("").chars().filter(|c| c.is_ascii_graphic()).take(256).collect(),
             },
-            "save" => Cmd::Save,
+            "save" => {
+                let buffer = match f.get("buffer") {
+                    Some(v) => {
+                        if crate::gui_platform::PLATFORM != "linux" {
+                            return Err("audio buffer size is a Linux setting".into());
+                        }
+                        let n: u32 = v.parse().map_err(|_| "buffer size must be a number")?;
+                        if !valid_buffer_size(n) {
+                            return Err("buffer size must be 0 or a power of two in 16..=8192".into());
+                        }
+                        Some(n)
+                    }
+                    None => None,
+                };
+                Cmd::Save { buffer }
+            }
             "reconnect" => Cmd::Reconnect,
             "quit" => Cmd::Quit,
             "midi" => match f.req("a")? {
@@ -659,19 +681,15 @@ impl Cmd {
             "deck" => Cmd::Deck,
             "source" => Cmd::Source,
             "soundboard" => {
-                let pad = f
-                    .get("pad")
-                    .map(|v| v.parse::<u8>().ok().filter(|n| (1..=9).contains(n)).ok_or("pad must be 1 to 9"))
-                    .transpose()?;
-                let act = match (f.get("load"), f.get("icon")) {
-                    (Some(_), _) => SbAct::Load,
+                let pad =
+                    f.req("pad")?.parse::<u8>().ok().filter(|n| (1..=9).contains(n)).ok_or("pad must be 1 to 9")?;
+                let act = match (f.get("file"), f.get("icon")) {
+                    (Some(p), _) if p.len() <= 4096 => SbAct::File(p.trim().to_string()),
+                    (Some(_), _) => return Err("the file path is too long".into()),
                     (None, Some(t)) if t.chars().count() <= 16 => SbAct::Icon(t.to_string()),
                     (None, Some(_)) => return Err("icon is at most 16 characters".into()),
                     (None, None) => SbAct::Play,
                 };
-                if pad.is_none() && act != SbAct::Play {
-                    return Err("load and icon need a pad".into());
-                }
                 Cmd::Soundboard { pad, act }
             }
             op => Cmd::Platform { op: op.to_string(), form: f },
@@ -745,6 +763,19 @@ mod tests {
         assert_eq!(refused(&format!("op=duck&ch={V2}&v=1")), "this is on the input strips only");
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_audio_period_is_a_valid_power_of_two_or_automatic() {
+        assert_eq!(p("op=save"), Ok(Cmd::Save { buffer: None }));
+        assert_eq!(p("op=save&buffer=0"), Ok(Cmd::Save { buffer: Some(0) }));
+        for n in [128, 256, 512, 1024, 2048, 8192] {
+            assert_eq!(p(&format!("op=save&buffer={n}")), Ok(Cmd::Save { buffer: Some(n) }));
+        }
+        for bad in ["100", "16384", "-1", "x", "12.5"] {
+            assert!(p(&format!("op=save&buffer={bad}")).is_err(), "{bad}");
+        }
+    }
+
     #[test]
     fn a_command_is_read_into_its_parts() {
         assert_eq!(p("op=gain&ch=2&v=-3.54"), Ok(Cmd::Gain { ch: 2, db: -3.5 }), "to a tenth of a dB");
@@ -791,6 +822,7 @@ mod tests {
         assert_eq!(p("op=skypause&v=1"), Ok(Cmd::SkyPause(true)));
         assert_eq!(p("op=skypause&v=0"), Ok(Cmd::SkyPause(false)));
         assert_eq!(p("op=skyauto&v=off"), Ok(Cmd::SkyAutopause(false)));
+        assert_eq!(p("op=devlevels&v=0"), Ok(Cmd::DeviceLevels(false)));
         assert!(p("op=skypause").is_err());
         assert_eq!(p("op=skyseen"), Ok(Cmd::SkySeen));
         assert_eq!(p("op=scene&name=Live&act=save"), Ok(Cmd::Scene { name: "Live".into(), act: SceneAct::Save }));
@@ -801,12 +833,14 @@ mod tests {
     #[test]
     fn a_soundboard_pad_is_1_to_9() {
         let sb = |pad, act| Ok(Cmd::Soundboard { pad, act });
-        assert_eq!(p("op=soundboard"), sb(None, SbAct::Play), "no pad: open the Soundboard");
-        assert_eq!(p("op=soundboard&pad=9"), sb(Some(9), SbAct::Play));
-        assert_eq!(p("op=soundboard&pad=2&load=1"), sb(Some(2), SbAct::Load));
-        assert_eq!(p("op=soundboard&pad=2&icon=%F0%9F%8E%BA"), sb(Some(2), SbAct::Icon("🎺".into())));
-        assert_eq!(p("op=soundboard&pad=2&icon="), sb(Some(2), SbAct::Icon(String::new())), "clears it");
-        assert!(p("op=soundboard&load=1").is_err() && p("op=soundboard&icon=x").is_err(), "they need a pad");
+        assert!(p("op=soundboard").is_err(), "a pad is needed");
+        assert_eq!(p("op=soundboard&pad=9"), sb(9, SbAct::Play));
+        assert_eq!(p("op=soundboard&pad=2&file=+%2Ftmp%2Fa+b.mp3+"), sb(2, SbAct::File("/tmp/a b.mp3".into())));
+        assert_eq!(p("op=soundboard&pad=2&file="), sb(2, SbAct::File(String::new())), "empties it");
+        assert!(p(&format!("op=soundboard&pad=2&file={}", "x".repeat(4097))).is_err());
+        assert_eq!(p("op=soundboard&pad=2&icon=%F0%9F%8E%BA"), sb(2, SbAct::Icon("🎺".into())));
+        assert_eq!(p("op=soundboard&pad=2&icon="), sb(2, SbAct::Icon(String::new())), "clears it");
+        assert!(p("op=soundboard&file=x").is_err() && p("op=soundboard&icon=x").is_err(), "they need a pad");
         assert!(p(&format!("op=soundboard&pad=1&icon={}", "x".repeat(17))).is_err());
         for bad in ["0", "10", "x", ""] {
             assert!(p(&format!("op=soundboard&pad={bad}")).is_err(), "pad {bad:?}");

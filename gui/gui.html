@@ -1338,17 +1338,38 @@ html.sky-none[data-look="milkyway"] {
 <style id="soundboard-css">
 .sbpads { display: none; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(44px, 1fr); gap: 8px; margin-top: 16px; flex: 1 1 auto; min-height: 150px; }
 .recorder.sb .sbpads { display: grid; }
-.recorder.sb :is(.wave, .sect, .armed, .folder, .warnline, .disk) { display: none; }
+/* "Play back on" stays: the pads play to those buses */
+.recorder.sb :is(.wave, .sect:not(.pb), .armed, .folder, .warnline, .disk) { display: none; }
 .sbpads button { border-radius: 9px; border: 1px solid var(--raised-edge); background: var(--raised); color: var(--text); font-size: 15px; font-weight: 700; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 2px 6px; min-width: 0; }
 .sbpads .sbi { font-size: 26px; line-height: 1; }
 .sbpads .sbn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sbpads .sbn.sbtn { font-size: 12px; }
 .sbpads button.sbempty { color: var(--muted); border-style: dashed; }
-#sbmenu { width: 230px; }
-#sbicon { flex: 1; min-width: 0; background: var(--raised); color: var(--text); border: 1px solid var(--raised-edge); border-radius: 6px; padding: 4px 6px; }
+#sbmenu { width: 300px; }
+:is(#sbicon, #sbfile) { flex: 1; min-width: 0; background: var(--raised); color: var(--text); border: 1px solid var(--raised-edge); border-radius: 6px; padding: 4px 6px; }
 .sbpads button:hover { border-color: var(--teal); }
 .sbpads button:active { background: color-mix(in srgb, var(--teal) 24%, var(--raised)); }
-#sbbtn[aria-pressed="true"] { border-color: var(--teal); color: var(--teal); }
+.sbpads img.sbi { width: 44%; max-width: 64px; height: auto; image-rendering: pixelated; }
+.sbart { display: grid; grid-template-columns: repeat(6, 36px); gap: 4px; margin: 0 6px 6px; }
+.sbart button { padding: 2px; border-radius: 6px; border: 1px solid var(--raised-edge); background: var(--raised); line-height: 0; }
+.sbart button:hover { border-color: var(--teal); }
+.sbart img { width: 30px; height: 30px; image-rendering: pixelated; }
+/* the recorder card's two tabs: Recorder and Soundboard (P switches) */
+#h-rec .tabs { display: inline-flex; gap: 4px; vertical-align: middle; }
+#h-rec .tabs button { font: inherit; letter-spacing: inherit; text-transform: uppercase; color: var(--muted); border: 1px solid var(--panel-edge); background: var(--chip); padding: 3px 8px; border-radius: 4px; cursor: pointer; }
+#h-rec .tabs button[aria-selected="true"] { color: var(--bg); background: var(--green); border-color: var(--green); }
+#recind { color: var(--red); margin-left: 8px; }
+#recind[hidden] { display: none; }
+/* Audio Performance (Linux) */
+#audiodlg { width: min(480px, 95vw); }
+#audiodlg .dlg-body { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 8px 14px; align-items: center; padding: 14px 18px; }
+#audiodlg .audionote, #audiodlg .audio-facts, #audiodlg #audio-status, #audiodlg #audio-apply { grid-column: 1 / -1; }
+#audiodlg .audionote { color: var(--muted); margin: 0; }
+#audiodlg select { width: 100%; }
+#audiodlg .audio-facts { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; margin: 0; border-top: 1px solid var(--panel-edge); padding-top: 8px; }
+#audiodlg .audio-facts dt { color: var(--muted); }
+#audiodlg .audio-facts dd { margin: 0; text-align: right; }
+#audio-status { margin: 0; min-height: 1.4em; }
 </style>
 <style id="flashbang-css">
 .fb { position: fixed; inset: 0; z-index: 100; pointer-events: none; overflow: hidden; }
@@ -1398,7 +1419,6 @@ useLook(document.documentElement.dataset.look || "classic");
     <div class="fmt num" id="fmt" title="Sample rate and period of the audio server">– kHz</div>
     <button class="hbtn" id="skybtn" aria-pressed="false" aria-label="Pause the moving sky" title="Pause the moving sky"><i class="ic pause"></i></button>
     <button class="hbtn" id="vbanbtn" title="Network audio (VBAN, Voicemeeter-compatible)"><i class="dot" id="vbandot"></i>VBAN<span class="vbip" id="vbanip"></span></button>
-    <button class="hbtn" id="sbbtn" aria-pressed="false" aria-controls="sbpads" title="Soundboard pads in the recorder card (instead of the multitrack controls)">Soundboard</button>
     <div class="menuwrap">
       <button class="hbtn" id="scenebtn" aria-haspopup="menu" aria-expanded="false">Scene &nbsp;/&nbsp; <span id="scenename">None</span> <span class="caret">▼</span></button>
       <div class="menu" id="scenemenu" role="menu" hidden></div>
@@ -1407,10 +1427,10 @@ useLook(document.documentElement.dataset.look || "classic");
       <button class="hbtn" id="menubtn" aria-haspopup="menu" aria-expanded="false">Menu <i class="udot" id="menudot" title="A new version of BananaSplit" hidden></i><span class="caret">▼</span></button>
       <div class="menu" id="mainmenu" role="menu" hidden>
         <button class="mi" role="menuitem" data-op="save"><span class="chk"></span>Save settings</button>
+        <button class="mi" role="menuitem" id="m-audio" data-only="linux"><span class="chk"></span>Audio Performance…</button>
         <button class="mi" role="menuitem" data-op="reconnect"><span class="chk"></span>Reconnect devices</button>
         <button class="mi" role="menuitem" data-op="openfolder"><span class="chk"></span>Open the recordings folder</button>
         <button class="mi" role="menuitem" data-op="deck"><span class="chk"></span>Open the touch deck</button>
-        <button class="mi" role="menuitem" data-op="soundboard"><span class="chk"></span>Soundboard…</button>
         <button class="mi" role="menuitem" data-op="source"><span class="chk"></span>Source and credits…</button>
         <div class="msep"></div>
         <div class="mrow caps">Theme <span class="segs" id="lookseg"><button data-look-v="classic">Classic</button><button data-look-v="console">Console</button><button data-look-v="milkyway">Milky Way</button><!-- THEME BUTTONS --></span></div>
@@ -1419,6 +1439,7 @@ useLook(document.documentElement.dataset.look || "classic");
         <div class="msep"></div>
         <button class="mi" role="menuitemcheckbox" id="m-autostart" aria-checked="false"><span class="chk"></span>Start with the system</button>
         <button class="mi" role="menuitemcheckbox" id="m-tray" aria-checked="true"><span class="chk"></span>Closing the window keeps it running</button>
+        <button class="mi" role="menuitemcheckbox" id="m-devlevels" aria-checked="true" data-only="linux" title="Each bus keeps its fader and limiter for every output device it plays on (earbuds, speakers ...) and puts them back when that device comes back. Off: they only move by hand."><span class="chk"></span>Levels follow the output device</button>
         <button class="mi" role="menuitemcheckbox" id="m-skyauto" aria-checked="true"><span class="chk"></span>Auto-pause the sky at 60% GPU</button>
         <button class="mi" role="menuitem" id="m-install" hidden><span class="chk"></span>Add BananaSplit to the app menu</button>
         <button class="mi" role="menuitem" id="m-listen"><span class="chk"></span>Listening on…<span class="kb" id="m-listenkb"></span></button>
@@ -1437,7 +1458,7 @@ useLook(document.documentElement.dataset.look || "classic");
   <section class="group n" style="--n: 3" aria-labelledby="h-a"><h2 class="caps" id="h-a">Virtual <span>/ V1–V3</span><button class="lay" data-lay="v" data-d="-1" aria-label="One V bus fewer">−</button><button class="lay" data-lay="v" data-d="1" aria-label="One V bus more">+</button></h2><div class="strips" id="busesA"></div></section>
   <section class="group n" style="--n: 2" aria-labelledby="h-b"><h2 class="caps" id="h-b">Outputs <span>/ B1–B2</span><button class="lay" data-lay="b" data-d="-1" aria-label="One B bus fewer">−</button><button class="lay" data-lay="b" data-d="1" aria-label="One B bus more">+</button></h2><div class="strips" id="busesB"></div></section>
   <section class="group rec" aria-labelledby="h-rec">
-    <h2 class="caps" id="h-rec">Multitrack recorder</h2>
+    <h2 class="caps" id="h-rec"><span class="tabs" role="tablist" aria-label="Recorder card"><button type="button" role="tab" id="tab-rec" aria-selected="true" aria-controls="recorder" title="The multitrack recorder (P switches)">Recorder</button><button type="button" role="tab" id="tab-sb" aria-selected="false" aria-controls="recorder" title="The Soundboard pads; the recorder's state, time and transport stay (P switches)">Soundboard</button></span><span id="recind" hidden title="Recording goes on while the Soundboard tab is open">● REC</span></h2>
     <div class="card recorder" id="recorder">
       <div class="rech"><h3>RECORDER</h3><span class="state" id="recstate"><i class="dot"></i><span id="recstatetxt">Ready</span></span></div>
       <div class="wave">
@@ -1453,8 +1474,8 @@ useLook(document.documentElement.dataset.look || "classic");
         <button class="t-rec" id="recbtn"><i class="ic rec"></i><span>REC</span></button>
         <button class="t-stop" id="stopbtn"><i class="ic stop"></i><span>STOP</span></button>
       </div>
+      <div class="lbl sect pb"><span class="caps" title="Where recordings and the Soundboard pads are played back. This does not change what is recorded: that is Armed tracks.">Play back on</span><div class="playto" id="playto" role="group" aria-label="Buses playback goes to (not what is recorded)"></div></div>
       <div class="sbpads" id="sbpads" role="group" aria-label="Soundboard pads 1 to 9"></div>
-      <div class="lbl sect"><span class="caps" title="Where recordings are played back. This does not change what is recorded: that is Armed tracks.">Play back on</span><div class="playto" id="playto" role="group" aria-label="Buses playback goes to (not what is recorded)"></div></div>
       <div class="lbl sect"><span class="caps" id="l-armed" title="The channels that are recorded: click one to arm it (red dot).">Armed tracks · recorded</span><span class="segs" id="modeseg"><button data-mode="mix" title="All armed channels into one stereo file">Mix</button><button data-mode="multi" title="One stereo file per armed channel, sample-aligned">Multi</button></span></div>
       <div class="armed" id="armed" role="group" aria-labelledby="l-armed"></div>
       <div class="lbl sect"><span class="caps">Format</span><span class="segs" id="fmtseg"><button data-format="mp3" title="MP3, 320 kbit/s (about 144 MB per hour and track)">MP3</button><button data-format="wav16" title="16-bit WAV">16-bit</button><button data-format="wav24" title="24-bit WAV">24-bit</button><button data-format="wav32f" title="32-bit float WAV: keeps what is louder than full scale">32-bit float</button></span></div>
@@ -1467,8 +1488,11 @@ useLook(document.documentElement.dataset.look || "classic");
 <div class="cmenu" id="cmenu" role="menu" hidden></div>
 <div class="cmenu" id="sbmenu" role="menu" hidden>
   <h4 id="sbmenuh"></h4>
-  <button class="ci" id="sbload" role="menuitem"><span class="cl"><b>Load a sound…</b><small>opens the Soundboard's file picker</small></span></button>
-  <label class="cs" for="sbicon">Icon: an emoji or a few letters</label>
+  <label class="cs" for="sbfile">Sound file: the path of a WAV or MP3 (empty empties the pad)</label>
+  <form id="sbfilef" style="display:flex;gap:6px;margin:0 6px 4px"><input id="sbfile" spellcheck="false" autocomplete="off" placeholder="/home/you/Sounds/horn.mp3"><button class="hbtn">Load</button></form>
+  <div class="cs">Icon: a picture</div>
+  <div class="sbart" id="sbart" role="group" aria-label="Pad pictures"></div>
+  <label class="cs" for="sbicon">or an emoji or a few letters</label>
   <form id="sbiconf" style="display:flex;gap:6px;margin:0 6px 4px"><input id="sbicon" maxlength="16" autocomplete="off"><button class="hbtn">Set</button></form>
 </div>
 
@@ -1479,6 +1503,26 @@ useLook(document.documentElement.dataset.look || "classic");
   <div class="card session"><h3>Session &nbsp;/&nbsp; <span id="sessname">No scene</span></h3><p id="status" role="status">Connecting to BananaSplit…</p><p class="stats" id="stats"></p></div>
 </footer>
 </div>
+
+<dialog id="audiodlg" data-only="linux" aria-labelledby="audio-h">
+  <div class="dlg-head"><h3 id="audio-h">Audio Performance</h3><button class="tool" id="audio-close">Close</button></div>
+  <div class="dlg-body">
+    <p class="audionote">The buffer BananaSplit asks the sound server for. The server decides what it really runs; BananaSplit does not force it or change other apps. A saved change is used from the next start. Leave it as it is unless you hear crackles (a bigger buffer) or want less delay (a smaller one).</p>
+    <label for="audio-buffer">Requested buffer</label>
+    <select id="audio-buffer"></select>
+    <button class="tool primary" id="audio-apply">Save requested size</button>
+    <dl class="audio-facts">
+      <dt>Saved</dt><dd id="audio-req">—</dd>
+      <dt>At this start</dt><dd id="audio-start">—</dd>
+      <dt>Running (from the server)</dt><dd id="audio-eff">—</dd>
+      <dt>Sample rate</dt><dd id="audio-sr">—</dd>
+      <dt>One buffer</dt><dd id="audio-period">—</dd>
+      <dt>Dropouts since start</dt><dd id="audio-xruns">—</dd>
+      <dt>Restart</dt><dd id="audio-restart">—</dd>
+    </dl>
+    <p id="audio-status" role="status"></p>
+  </div>
+</dialog>
 
 <dialog id="eqdlg" aria-labelledby="eq-h">
   <div class="dlg-head">
@@ -2863,15 +2907,15 @@ $("scenebtn").addEventListener("click", (e) => { e.stopPropagation(); toggleMenu
 $("menubtn").addEventListener("click", (e) => { e.stopPropagation(); toggleMenu("menubtn", "mainmenu"); });
 document.addEventListener("click", (e) => { if (!e.target.closest(".menuwrap")) closeMenus(); if (!e.target.closest(".cmenu, .devb")) closeChanMenu(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeMenus(); closeChanMenu(); } });
-// the Soundboard pads in the recorder card: pad n = `--play n` in the running Soundboard;
-// their names and icons come from its board (GET /api/soundboard), and an empty pad loads a sound
+// the Soundboard pads in the recorder card: the mixer plays pad n itself (a press of the
+// pad that plays stops it); names and icons come from GET /api/soundboard (empty name = empty pad)
 let sbPads = [], sbTimer = 0, sbMenuPad = 0;
 for (let n = 1; n <= 9; n++) {
   const b = el("button", "", String(n));
-  b.addEventListener("click", () => {
-    const p = n <= sbPads.length;
-    send(p ? { op: "soundboard", pad: n } : { op: "soundboard", pad: n, load: 1 }, p);
-    if (!p) sbRefreshSoon();
+  b.addEventListener("click", (e) => {
+    if (sbPads[n - 1]) { send({ op: "soundboard", pad: n }, true); return; }
+    e.stopPropagation(); // the document's click would close the menu again
+    openSbMenu(n, b);
   });
   b.addEventListener("contextmenu", (e) => { e.preventDefault(); openSbMenu(n, b); });
   $("sbpads").append(b);
@@ -2879,31 +2923,56 @@ for (let n = 1; n <= 9; n++) {
 async function loadSbPads() {
   try {
     const r = await fetch("/api/soundboard", { headers: { "Accept": "application/json" } });
-    if (r.ok) sbPads = (await r.json()).pads || [];
+    if (r.ok) sbPads = ((await r.json()).pads || []).map((p) => (p.name ? p : null));
   } catch (e) { /* the pads keep what they showed */ }
   document.querySelectorAll("#sbpads button").forEach((b, i) => {
     const p = sbPads[i];
     b.replaceChildren();
-    if (p && p.icon) b.append(el("span", "sbi", p.icon));
+    if (p && p.icon) b.append(sbIcon(p.icon));
     b.append(el("span", "sbn" + (p && p.icon ? " sbtn" : ""), p ? p.name : String(i + 1)));
     b.classList.toggle("sbempty", !p);
     b.title = p ? "Play " + p.name + " · right-click: load a sound or set an icon"
-                : "Pad " + (i + 1) + " is empty: click to load a sound";
+                : "Pad " + (i + 1) + " is empty: click to give it a sound";
   });
 }
-// the Soundboard saves its board about a second after a change
-function sbRefreshSoon() { setTimeout(loadSbPads, 1500); setTimeout(loadSbPads, 4000); }
+function sbRefreshSoon() { setTimeout(loadSbPads, 200); }
+// "art:horn" = the mixer's picture /pad-art/horn.png (CC0, by STINKWIND); other text is shown as it is
+const PAD_ART = ["banana", "fart", "drum", "crickets", "clap", "horn", "wrong", "scratch", "flush", "boo", "chimp", "censor"];
+function sbIcon(icon) {
+  const a = icon.startsWith("art:") && PAD_ART.includes(icon.slice(4)) ? icon.slice(4) : "";
+  if (!a) return el("span", "sbi", icon);
+  const img = el("img", "sbi");
+  img.src = "/pad-art/" + a + ".png"; img.alt = "";
+  return img;
+}
+for (const a of PAD_ART) {
+  const b = el("button", "");
+  b.type = "button"; b.title = a; b.setAttribute("aria-label", a);
+  const img = el("img", ""); img.src = "/pad-art/" + a + ".png"; img.alt = "";
+  b.append(img);
+  b.addEventListener("click", () => {
+    $("sbmenu").hidden = true;
+    send({ op: "soundboard", pad: sbMenuPad, icon: "art:" + a }, true).then((ok) => { if (ok) sbRefreshSoon(); });
+  });
+  $("sbart").append(b);
+}
 function openSbMenu(n, btn) {
   sbMenuPad = n;
   const m = $("sbmenu"), r = btn.getBoundingClientRect();
   $("sbmenuh").textContent = "Pad " + n + (sbPads[n - 1] ? " · " + sbPads[n - 1].name : " (empty)");
   $("sbicon").value = sbPads[n - 1] ? sbPads[n - 1].icon : "";
+  $("sbfile").value = "";
   m.hidden = false;
   m.style.left = Math.max(4, Math.min(r.left + window.scrollX, window.innerWidth - 240)) + "px";
   m.style.top = r.bottom + window.scrollY + 4 + "px";
-  $("sbload").focus();
+  $("sbfile").focus();
 }
-$("sbload").addEventListener("click", () => { $("sbmenu").hidden = true; send({ op: "soundboard", pad: sbMenuPad, load: 1 }, true); sbRefreshSoon(); });
+$("sbfilef").addEventListener("submit", (e) => {
+  e.preventDefault();
+  $("sbmenu").hidden = true;
+  send({ op: "soundboard", pad: sbMenuPad, file: $("sbfile").value }, true).then((ok) => { if (ok) sbRefreshSoon(); });
+});
+$("sbfile").addEventListener("keydown", (e) => e.stopPropagation());
 $("sbiconf").addEventListener("submit", (e) => {
   e.preventDefault();
   $("sbmenu").hidden = true;
@@ -2911,14 +2980,63 @@ $("sbiconf").addEventListener("submit", (e) => {
 });
 document.addEventListener("click", (e) => { if (!e.target.closest("#sbmenu")) $("sbmenu").hidden = true; });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("sbmenu").hidden = true; });
+// the recorder card's tabs: Recorder or Soundboard (the take, armed tracks, format, folder
+// and disk give way to the pads; the clock, transport and "Play back on" stay)
 function showPads(on) {
   $("recorder").classList.toggle("sb", on);
-  setPressed($("sbbtn"), on);
+  $("tab-rec").setAttribute("aria-selected", String(!on));
+  $("tab-sb").setAttribute("aria-selected", String(on));
+  $("recind").hidden = !(on && last && last.rec.on);
   clearInterval(sbTimer);
   if (on) { loadSbPads(); sbTimer = setInterval(loadSbPads, 3000); }
 }
-$("sbbtn").addEventListener("click", () => showPads(!$("recorder").classList.contains("sb")));
+const padsShown = () => $("recorder").classList.contains("sb");
+$("tab-rec").addEventListener("click", () => showPads(false));
+$("tab-sb").addEventListener("click", () => showPads(true));
 document.querySelectorAll("#mainmenu [data-op]").forEach((b) => b.addEventListener("click", () => { closeMenus(); send({ op: b.dataset.op }, false); }));
+
+// ---- Audio Performance (Linux): the requested buffer, saved for the next start --------
+// (the default stays what the config says; this only offers a change)
+const AUDIO_SIZES = [0, 128, 256, 512, 1024];
+let audioReqShown = null;
+const audioText = (n) => (n === 0 ? "Automatic (the sound server's)" : n + " samples");
+function audioOptions(current, sr) {
+  const values = AUDIO_SIZES.includes(current) ? AUDIO_SIZES : [...AUDIO_SIZES, current].sort((a, b) => a - b);
+  $("audio-buffer").replaceChildren(...values.map((n) => {
+    const o = el("option", "", audioText(n) + (n && sr ? " · " + (n * 1000 / sr).toFixed(2) + " ms" : "") + (n === current ? " · saved" : ""));
+    o.value = String(n); o.selected = n === current;
+    return o;
+  }));
+}
+function renderAudio(S) {
+  const req = S.req ?? 0, start = S.reqStart ?? 0;
+  // rebuilt only when the saved value changes: a state frame must not undo a choice about to be saved
+  if (audioReqShown !== req && document.activeElement !== $("audio-buffer")) { audioOptions(req, S.sr); audioReqShown = req; }
+  $("audio-req").textContent = audioText(req);
+  $("audio-start").textContent = audioText(start);
+  $("audio-eff").textContent = S.bs + " samples";
+  $("audio-sr").textContent = S.sr + " Hz";
+  $("audio-period").textContent = Number(S.period).toFixed(2) + " ms";
+  $("audio-xruns").textContent = String(S.xruns);
+  $("audio-restart").textContent = req !== start ? "Needed: the saved size is used at the next start" : "Not needed";
+  $("audio-apply").disabled = Number($("audio-buffer").value) === req;
+  if (S.status && S.status.startsWith("audio:")) $("audio-status").textContent = S.status.slice(6).trim();
+}
+$("m-audio").addEventListener("click", () => {
+  closeMenus();
+  audioReqShown = null;
+  $("audio-status").textContent = "";
+  if (last) renderAudio(last);
+  $("audiodlg").showModal();
+  $("audio-buffer").focus();
+});
+$("audio-close").addEventListener("click", () => $("audiodlg").close());
+$("audio-buffer").addEventListener("change", () => { if (last) renderAudio(last); });
+$("audio-apply").addEventListener("click", async () => {
+  $("audio-status").textContent = "Saving…";
+  const ok = await send({ op: "save", buffer: Number($("audio-buffer").value) }, true);
+  if (!ok) $("audio-status").textContent = "Not saved: see the message.";
+});
 
 // the first click on Delete arms it for 3 s, for that scene in this opening
 // of the menu only (a menu opened again, or another scene, asks again)
@@ -3544,6 +3662,12 @@ $("m-autostart").addEventListener("click", () => {
   setChecked($("m-autostart"), on);
   send({ op: "autostart", v: on ? 1 : 0 }, false);
 });
+$("m-devlevels").addEventListener("click", () => {
+  const on = $("m-devlevels").getAttribute("aria-checked") !== "true";
+  hold("devlevels", 1500);
+  setChecked($("m-devlevels"), on);
+  send({ op: "devlevels", v: on ? 1 : 0 }, true);
+});
 $("m-tray").addEventListener("click", () => {
   const on = $("m-tray").getAttribute("aria-checked") !== "true";
   hold("tray", 1500);
@@ -3606,6 +3730,7 @@ document.addEventListener("keydown", (e) => {
   else if (k === "[") select(selected - 1);
   else if (k === "]") select(selected + 1);
   else if (k === "F2") startRename(u);
+  else if (k === "p" || k === "P") showPads(!padsShown());
   else if (k >= "1" && k <= "8" && k.length === 1 && u.routes && u.routes.filter((r) => !r.hidden)[+k - 1] && !(t && t.closest && t.closest(".menu, .cmenu"))) u.routes.filter((r) => !r.hidden)[+k - 1].click();
   // a bus card: its "From" row in order, 1-6 the inputs, 7 8 9 0 the
   // other four buses (the same as a click: a send into it, or refused if
@@ -3867,6 +3992,7 @@ function render(S) {
   if (!held("zoom") && S.app.zoom !== userZoom) { userZoom = S.app.zoom; layout(); }
   if (!held("autostart")) setChecked($("m-autostart"), S.app.autostart);
   if (!held("tray")) setChecked($("m-tray"), S.app.closeToTray);
+  if (!held("devlevels")) setChecked($("m-devlevels"), S.app.deviceLevels !== false);
   if ($("m-install").hidden !== S.app.installed) $("m-install").hidden = S.app.installed;
   setTitle($("m-tray"), S.app.tray ? "" : MAC ? "No menu bar icon here: closing the window quits BananaSplit" : "No tray here: closing the window minimizes it instead");
   }
@@ -3979,6 +4105,7 @@ function render(S) {
   });
 
   renderRecorder(S, now, full);
+  if (full && $("audiodlg").open) renderAudio(S);
   if (!full) return;
 
   // session
@@ -4004,6 +4131,7 @@ function render(S) {
 const QUIET_WARN = 10;
 function renderRecorder(S, now, full) {
   const R = S.rec, P = S.player;
+  $("recind").hidden = !(R.on && padsShown());
   // takes list
   if (S.takes.rev !== takesRev) loadTakes(S.takes.rev);
   const key = shownTake();
