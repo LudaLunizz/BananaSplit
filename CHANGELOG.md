@@ -11,6 +11,8 @@ the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
 ## [Unreleased]
 
+## [2.9.38] - 2026-12-09
+
 * **Levels follow the output device (Linux).** Each bus now keeps its fader and limiter for every set of devices it plays on, and puts them back when that set comes back: turn the buses down once while your earbuds are on, and they come back at that level the next time the earbuds connect, while the speakers keep their own. On by default; MENU ▸ **Levels follow the output device** turns it off, and the levels then only move by hand. Kept in `device-levels` next to `bananasplit.ini` (one line per bus and set of devices, can be edited by hand).
 
 * **The Soundboard is part of BananaSplit now.** The mixer plays the 9 pads itself, straight onto the buses: no separate app, no VBAN stream, nothing extra to install. Right-click a pad to give it a WAV or MP3 file (its path) and an icon; click a pad to play it and click it again to stop it. One pad sounds at a time, on the buses of **Play back on** (shown above the pads), on top of a recording that plays. Boards made with the separate app still load (`soundboard.json` next to `bananasplit.ini`). MENU ▸ **Soundboard…** is gone, and so is the separate BananaSplit Soundboard app with its downloads. Not yet back: MIDI and global shortcuts for pads, other formats (FLAC, Ogg and the rest), a volume per pad, more than 9 pads, and a file picker.
