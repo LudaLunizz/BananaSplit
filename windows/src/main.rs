@@ -430,6 +430,8 @@ fn run_gui(ctx: &mut Ctx, cfg: &mut Config, notes: Vec<String>, opts: &GuiOpts) 
                         if errs.is_empty() { "all configured connections made".to_string() } else { errs.join(" | ") };
                     dev_rev += 1;
                 }
+                // refused by Cmd::parse on this system (a Linux setting)
+                Request::BufferSize(_) => {}
                 Request::Save => {
                     capture_all(cfg, &ctx.shared, &rec, &ctx.vban);
                     cfg.recorder.play_to = ctx.player.routes();
@@ -465,6 +467,8 @@ fn run_gui(ctx: &mut Ctx, cfg: &mut Config, notes: Vec<String>, opts: &GuiOpts) 
                     cfg.gui.sky_autopause = on;
                     hub.set_look(&cfg.gui);
                 }
+                // levels per output device: Linux only for now (the setting is kept)
+                Request::DeviceLevels(on) => cfg.gui.device_levels = on,
                 Request::Zoom(z) => {
                     cfg.gui.zoom = z;
                     hub.set_look(&cfg.gui);
@@ -621,6 +625,7 @@ fn run_gui(ctx: &mut Ctx, cfg: &mut Config, notes: Vec<String>, opts: &GuiOpts) 
             &gui::Frame {
                 info: &info,
                 cfg,
+                start_buffer_size: cfg.buffer_size,
                 meters: view.meters(),
                 in_meters: view.in_meters(),
                 conn: &conn,

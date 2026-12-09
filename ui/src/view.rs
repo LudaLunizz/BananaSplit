@@ -170,13 +170,15 @@ pub struct Mixer {
     takes_at: f64,
     /// The waveform last asked for: what, for which length, when, how often.
     wave_asked: Option<WaveAsked>,
-    /// The header's Soundboard button: the recorder card shows pads 1-9
-    /// instead of the multitrack controls.
+    /// The recorder card's Soundboard tab: it shows pads 1-9 instead of the
+    /// multitrack controls.
     sb_pads: bool,
     /// When the pads' names and icons were last asked for (`GET /api/soundboard`).
     sb_asked: Option<f64>,
     /// The icon being typed in a pad's menu.
     sb_icon: String,
+    /// The sound file path being typed in a pad's menu.
+    sb_file: String,
 }
 
 /// What `GET /api/soundboard` answers: the Soundboard's first pads.
@@ -418,17 +420,6 @@ impl Mixer {
             w
         };
         if let Some(s) = state {
-            let w = right("SOUNDBOARD".to_string(), if self.sb_pads { col::GREEN } else { col::DIM });
-            let sr = w.expand2(vec2(8.0, 6.0));
-            let resp = ui.interact(sr, id("sbbtn"), Sense::click());
-            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, self.sb_pads, "Soundboard"));
-            if resp.hovered() {
-                p.rect_stroke(sr, 4.0, Stroke::new(1.0, col::EDGE), StrokeKind::Inside);
-            }
-            if resp.on_hover_text("Soundboard pads in the recorder card (instead of the multitrack controls)").clicked()
-            {
-                self.sb_pads = !self.sb_pads;
-            }
             let main_ip = s.vban.ips.first().map(|a| a.ip.clone()).unwrap_or_default();
             let vt = if s.vban.on { format!("VBAN  {main_ip}") } else { "VBAN".to_string() };
             let w = right(vt, if s.vban.on { col::YELLOW } else { col::DIM });
@@ -788,6 +779,21 @@ impl Mixer {
             FontId::proportional(11.0),
             col::DIM,
         );
+        // the card's two tabs, Recorder and Soundboard (P switches): the pads take the place
+        // of the take and the recording settings; the clock and the transport stay
+        let tabs = Rect::from_min_max(pos2(x1 - 190.0, y - 3.0), pos2(x1, y + 15.0));
+        for (k, (t, pads)) in [("RECORDER", false), ("SOUNDBOARD", true)].into_iter().enumerate() {
+            let tip = if pads { "The Soundboard pads (P switches)" } else { "The multitrack recorder (P switches)" };
+            if button(ui, id(("tab", k)), cell(tabs, k, 2, 4.0), t, self.sb_pads == pads, col::GREEN)
+                .on_hover_text(tip)
+                .clicked()
+            {
+                self.sb_pads = pads;
+            }
+        }
+        if !ui.ctx().egui_wants_keyboard_input() && ui.input(|i| i.key_pressed(egui::Key::P)) {
+            self.sb_pads = !self.sb_pads;
+        }
         y += 24.0;
 
         // the take: its name, the ones before and after, its waveform
@@ -814,9 +820,23 @@ impl Mixer {
         }
         y += 46.0;
 
+        // (also above the pads: they play to these buses)
+        p.text(pos2(x0, y + 9.0), Align2::LEFT_CENTER, "PLAY BACK ON", FontId::proportional(10.0), col::DIM);
+        // the classic five buses' width, shared by the buses in use
+        let row = Rect::from_min_max(pos2(x1 - 5.0 * 30.0, y), pos2(x1, y + 18.0));
+        let buses: Vec<usize> = (0..BUSES).filter(|&b| s.in_use(STRIPS + b)).collect();
+        for (k, &b) in buses.iter().enumerate() {
+            let key = format!("playto{b}");
+            let on = self.flag(cx, &key, (s.play_to >> b) & 1 == 1);
+            if button(ui, id(("playto", b)), cell(row, k, buses.len(), 3.0), BUS_IDS[b], on, col::BLUE).clicked() {
+                self.toggle(cx, &key, on, &[("op", "playto"), ("bus", &b.to_string())]);
+            }
+        }
+        y += 30.0;
+
         if self.sb_pads {
-            // pad n = `bananasplit-soundboard --play n` (the `soundboard` op with `pad`); the
-            // names and icons come from its board, an empty pad loads a sound when clicked
+            // pad n = the `soundboard` op with `pad`: the mixer plays it (a press of the pad
+            // that plays stops it); names and icons come from its board, an empty name = an empty pad
             let path = "/api/soundboard";
             if self.sb_asked.is_none_or(|t| cx.now - t > 3.0) {
                 self.sb_asked = Some(cx.now);
@@ -832,12 +852,13 @@ impl Mixer {
             for n in 0..9 {
                 let row = Rect::from_min_size(pos2(x0, y + (n / 3) as f32 * side), vec2(w, side - 6.0));
                 let r = cell(row, n % 3, 3, 6.0);
-                let pad = pads.get(n);
+                let pad = pads.get(n).filter(|p| !p.name.is_empty());
                 let resp = button(ui, id(("sbpad", n)), r, "", /* on = */ false, col::TEXT);
                 let name = pad.map_or_else(|| (n + 1).to_string(), |p| p.name.clone());
                 let c = if pad.is_some() { col::TEXT } else { col::DIM };
                 let clip = p.with_clip_rect(r);
-                match pad.filter(|p| !p.icon.is_empty()) {
+                // shortcut: a picture icon ("art:horn", the web page's) shows only the name here; draw the PNG when the window gets an image loader
+                match pad.filter(|p| !p.icon.is_empty() && !p.icon.starts_with("art:")) {
                     Some(pad) => {
                         clip.text(
                             r.center() - vec2(0.0, 8.0),
@@ -859,25 +880,25 @@ impl Mixer {
                     }
                 }
                 let tip = match pad {
-                    Some(p) => format!("Play {} · right-click: load a sound or set an icon", p.name),
-                    None => format!("Pad {} is empty: click to load a sound", n + 1),
+                    Some(p) => format!("Play {} · right-click: another sound or an icon", p.name),
+                    None => format!("Pad {} is empty: right-click it to give it a sound", n + 1),
                 };
                 let resp = resp.on_hover_text(tip);
                 resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
                 if resp.secondary_clicked() {
                     self.sb_icon = pad.map(|p| p.icon.clone()).unwrap_or_default();
+                    self.sb_file.clear();
                 }
                 let label = (n + 1).to_string();
-                if resp.clicked() {
-                    if pad.is_some() {
-                        cx.sink.act(&[("op", "soundboard"), ("pad", &label)]);
-                    } else {
-                        cx.sink.act(&[("op", "soundboard"), ("pad", &label), ("load", "1")]);
-                    }
+                if resp.clicked() && pad.is_some() {
+                    cx.sink.act(&[("op", "soundboard"), ("pad", &label)]);
                 }
                 resp.context_menu(|ui| {
-                    if ui.button("Load a sound…").clicked() {
-                        cx.sink.act(&[("op", "soundboard"), ("pad", &label), ("load", "1")]);
+                    ui.label("Sound file: the path of a WAV or MP3 (empty empties the pad)");
+                    let edit = ui.add(egui::TextEdit::singleline(&mut self.sb_file).desired_width(260.0));
+                    if edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        cx.sink.act(&[("op", "soundboard"), ("pad", &label), ("file", &self.sb_file)]);
+                        self.sb_asked = None; // show the new name at once
                         ui.close();
                     }
                     ui.label("Icon: an emoji or a few letters");
@@ -891,19 +912,6 @@ impl Mixer {
             }
             return;
         }
-
-        p.text(pos2(x0, y + 9.0), Align2::LEFT_CENTER, "PLAY BACK ON", FontId::proportional(10.0), col::DIM);
-        // the classic five buses' width, shared by the buses in use
-        let row = Rect::from_min_max(pos2(x1 - 5.0 * 30.0, y), pos2(x1, y + 18.0));
-        let buses: Vec<usize> = (0..BUSES).filter(|&b| s.in_use(STRIPS + b)).collect();
-        for (k, &b) in buses.iter().enumerate() {
-            let key = format!("playto{b}");
-            let on = self.flag(cx, &key, (s.play_to >> b) & 1 == 1);
-            if button(ui, id(("playto", b)), cell(row, k, buses.len(), 3.0), BUS_IDS[b], on, col::BLUE).clicked() {
-                self.toggle(cx, &key, on, &[("op", "playto"), ("bus", &b.to_string())]);
-            }
-        }
-        y += 30.0;
 
         p.text(pos2(x0, y + 9.0), Align2::LEFT_CENTER, "ARMED TRACKS", FontId::proportional(10.0), col::DIM);
         let mode = Rect::from_min_max(pos2(x1 - 90.0, y), pos2(x1, y + 18.0));

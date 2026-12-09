@@ -2,7 +2,7 @@
 
 All notable changes to BananaSplit, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions are the
-app releases (`linux/`, `windows/`, `macos/` and, since 2.9.29, `soundboard/` share one version number).
+app releases (`linux/`, `windows/` and `macos/` share one version number; the Soundboard app shared it from 2.9.29 to 2.9.37).
 
 The text of each release is the "What's new" note of that release, kept in
 [`linux/README.md`](linux/README.md); a release without a date is one whose
@@ -10,6 +10,16 @@ tag could not be found. Each release's files, checksums and signature are on
 the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
 ## [Unreleased]
+
+* **Levels follow the output device (Linux).** Each bus now keeps its fader and limiter for every set of devices it plays on, and puts them back when that set comes back: turn the buses down once while your earbuds are on, and they come back at that level the next time the earbuds connect, while the speakers keep their own. On by default; MENU ▸ **Levels follow the output device** turns it off, and the levels then only move by hand. Kept in `device-levels` next to `bananasplit.ini` (one line per bus and set of devices, can be edited by hand).
+
+* **The Soundboard is part of BananaSplit now.** The mixer plays the 9 pads itself, straight onto the buses: no separate app, no VBAN stream, nothing extra to install. Right-click a pad to give it a WAV or MP3 file (its path) and an icon; click a pad to play it and click it again to stop it. One pad sounds at a time, on the buses of **Play back on** (shown above the pads), on top of a recording that plays. Boards made with the separate app still load (`soundboard.json` next to `bananasplit.ini`). MENU ▸ **Soundboard…** is gone, and so is the separate BananaSplit Soundboard app with its downloads. Not yet back: MIDI and global shortcuts for pads, other formats (FLAC, Ogg and the rest), a volume per pad, more than 9 pads, and a file picker.
+
+* **Recorder and Soundboard tabs.** The recorder card has two tabs at the top, **Recorder** and **Soundboard** (the header's Soundboard button is gone); **P** switches between them. A recording goes on while the Soundboard tab is open, and a red **● REC** next to the tabs says so. Layout idea by STINKWIND (PR #378).
+
+* **Pad pictures.** Twelve pixel-art pad pictures (banana, fart, drum, crickets, clap, horn, wrong, scratch, flush, boo, chimp, censor), made for BananaSplit by STINKWIND and given to the public domain (CC0). Right-click a pad to pick one; an emoji or a few letters still work. The page shows them; the native window on Windows and macOS shows the pad's name for now.
+
+* **Audio Performance (Linux).** MENU ▸ **Audio Performance…** sets the buffer BananaSplit asks the sound server for (automatic, 128, 256, 512 or 1024 samples) and shows what the server really runs, one buffer in ms, dropouts since start, and whether a restart is needed. The default stays 128 and nothing changes unless you save another size; it is used from the next start and never forced on the server or other apps. By STINKWIND (PR #378).
 
 ## [2.9.37] - 2026-12-08
 

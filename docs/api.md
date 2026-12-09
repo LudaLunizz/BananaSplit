@@ -107,7 +107,7 @@ page). Everything else works without it.
 
 | API | What |
 |---|---|
-| `POST /api/cmd` | `quit`, `update` (every `a`), `install`, `autoupdate`, `autostart`, `openfolder`, `deck`, `source`, `soundboard` (from 2.9.35; with `pad` = 1-9 it presses that pad of the running Soundboard; with `pad` and `load=1` it opens the Soundboard's file picker for that pad, with `pad` and `icon` = text (up to 16 characters, empty clears) it sets the pad's icon), `rec`, `recset` with a `folder`, `vban`, `vbanport`, `vbanin`, `vbanout`, `midibind` with a protected API v1 path as its `target` (from 2.9.22: a MIDI control would do it later without asking); on Windows and macOS `cables` with `a` = `page`, `splitter`, `sound` or `midi`; on Linux `vst3` (every `a`: it loads and runs plug-in code) |
+| `POST /api/cmd` | `quit`, `update` (every `a`), `install`, `autoupdate`, `autostart`, `openfolder`, `deck`, `source`, `soundboard` (from 2.9.35; `pad` = 1-9 is required: alone it plays that pad, or stops it when it is the one playing; with `file` = the path of a WAV or MP3 (empty empties the pad) it gives the pad that sound; with `icon` = text (up to 16 characters, empty clears) it sets the pad's icon. Up to 2.9.37 it drove the separate Soundboard app, and without a pad it started that app), `rec`, `recset` with a `folder`, `vban`, `vbanport`, `vbanin`, `vbanout`, `midibind` with a protected API v1 path as its `target` (from 2.9.22: a MIDI control would do it later without asking); on Windows and macOS `cables` with `a` = `page`, `splitter`, `sound` or `midi`; on Linux `vst3` (every `a`: it loads and runs plug-in code) |
 | API v1 paths | `/recorder/recording` and everything under `/vban/`: `on`, `port`, `in/<n>/...` and `out/<n>/...` (every setting of an incoming or outgoing stream) |
 | API v1 shortcuts | `POST /api/v1/recorder/start`, `POST /api/v1/recorder/stop` |
 
@@ -155,7 +155,8 @@ header after each BananaSplit start, or run a small script that reads the file.
 | `GET /api/state` | The latest [state](#the-state), once (JSON). |
 | `GET /api/events` | The state as it changes: a server-sent event stream. |
 | `GET /api/takes` | The recordings in the recorder's folder (JSON). |
-| `GET /api/soundboard` | The first 9 pads of the Soundboard's board on this computer: `{"pads":[{"name","icon"}]}` (empty when there is none; from 2.9.35). |
+| `GET /pad-art/<name>.png` | A Soundboard pad picture (PNG, 96 × 96): `banana`, `fart`, `drum`, `crickets`, `clap`, `horn`, `wrong`, `scratch`, `flush`, `boo`, `chimp`, `censor`. A pad whose icon is `art:<name>` shows it (from 2.9.38). |
+| `GET /api/soundboard` | The 9 Soundboard pads: `{"pads":[{"name","icon"}]}`, always 9; an empty pad has an empty name (from 2.9.35; up to 2.9.37 the list stopped at the last pad). |
 | `GET /api/wave?key=K&n=N` | One recording's waveform overview (JSON). |
 | `GET /api/devices` | What each channel can be connected to: the lists behind the channel menus (JSON). |
 | `GET /api/update` | The updater's release page and notes (JSON). |
@@ -283,13 +284,14 @@ number.
 | `closetray` | `v` flag | "Closing the window keeps it running". | `ok` |
 | `skypause` | `v` flag | From 2.9.17: the Milky Way look's sky stands still (1) or moves again (0); 0 during an automatic pause also keeps that pause away for 5 minutes. Not saved. | `ok` |
 | `skyauto` | `v` flag | From 2.9.17: the sky pauses by itself while the graphics card is 60 % busy or more (default on; saved as `sky_autopause`). | `ok` |
+| `devlevels` | `v` flag | From 2.9.38 (Linux): each bus keeps its fader and limiter per set of output devices it plays on and puts them back when that set comes back (default on; saved as `device_levels`; the levels in `device-levels` next to the config). Off: they move only by hand. | `ok` |
 | `skyseen` | | Next version: the page has the Milky Way sky on screen; it sends this every 2 s while it does. Only then is the graphics card's load read for the automatic pause (for 5 s after the last one). Not saved. | `ok` |
 | `autostart` | `v` flag | Start with the system. | what it did |
 | `install` | | Add BananaSplit to the application menu. | what it did |
 | `autoupdate` | `v` flag | Automatic updates on or off. | `ok` |
 | `update` | `a` (`check`, `install`, `restart`, `page`) | The updater. | what it did |
 | `show` | `token` (optional: the launch's activation token, printable ASCII, 256 characters at most) | Bring the window up (what a second `bananasplit --gui` does). | `ok` |
-| `save` | | Save the settings now. | `saving` |
+| `save` | optional `buffer` (Linux, from 2.9.38; frames: `0` = automatic, or a power of two from 16 to 8192) | Save the settings now. With `buffer`, also save the requested audio buffer; it is used from the next start (MENU ▸ Audio Performance…). | `saving` |
 | `reconnect` | | Connect to the audio server again. | `reconnecting` |
 | `quit` | | Save and quit. | `quitting` |
 
@@ -328,7 +330,8 @@ times a second while there is something to show). It is one JSON object:
 | Field | |
 |---|---|
 | `client` | The JACK client name (Linux: the mixer's name in the audio graph). |
-| `sr`, `bs` | Sample rate (Hz) and buffer size (frames). |
+| `sr`, `bs` | Sample rate (Hz) and the buffer size (frames) the audio server runs. |
+| `req`, `reqStart`, `force` | The buffer size saved in the config (frames, `0` = automatic), the one this start used, and `force_buffer_size` (from 2.9.38). `req` is only asked for: `bs` is what runs. `req` other than `reqStart`: the saved size is used from the next start. |
 | `period`, `rtt` | One buffer's length and the round-trip latency, in ms. `measured`: `rtt` was measured, not estimated from the buffer. |
 | `cpu` | Audio load, percent. `xruns`: dropouts since start. `oversize`: cycles of more than 16384 frames, which are silenced instead of processed. `panics`: audio cycles in which the mixer hit a bug (a Rust panic) and played silence instead of stopping. Anything above 0 is a bug worth a report, with what you were doing and the message BananaSplit printed (in the terminal, or in the log of the service). After 100 panicking cycles in a row the mixer plays silence and tries one cycle in 1000 again until one goes through; the skipped cycles are not counted. |
 | `cables` | How many virtual cables are in use. `devRev` goes up when what a channel menu lists changes. |
@@ -342,7 +345,7 @@ times a second while there is something to show). It is one JSON object:
 | `takes` | `rev` (goes up when the list changes), `count`, `newest` (key or `null`). The list itself is `GET /api/takes`. |
 | `disk` | `total` and `free` bytes where recordings go, and `low` (less than 1 GB free: the recorder stops and does not start; `rec.error` says why), or `null`. |
 | `scene`, `scenes` | The current scene's name (empty: none) and the saved scenes. |
-| `app` | `theme`, `look` (from 2.9.1: `classic` or `console`; from 2.9.15 also `milkyway`; from 2.9.35 also a theme file's name), `closeToTray`, `zoom`, `listen` (from 2.8.27: the device you listen on, `""` = none, `null` = not asked yet), `autostart`, `installed` (in the application menu), `window` (`app`: its own window, `browser`, `none`), `tray`, `platform` (from 2.8.23: `linux`, `windows` or `macos`) and, on Windows and macOS only, `welcome` (the first-start cables window is still to be shown). |
+| `app` | `theme`, `look` (from 2.9.1: `classic` or `console`; from 2.9.15 also `milkyway`; from 2.9.35 also a theme file's name), `closeToTray`, `deviceLevels` (from 2.9.38: levels follow the output device), `zoom`, `listen` (from 2.8.27: the device you listen on, `""` = none, `null` = not asked yet), `autostart`, `installed` (in the application menu), `window` (`app`: its own window, `browser`, `none`), `tray`, `platform` (from 2.8.23: `linux`, `windows` or `macos`) and, on Windows and macOS only, `welcome` (the first-start cables window is still to be shown). |
 | `midi` | From 2.9.0, once MIDI runs: `available` (false: no MIDI on this system, `error` says why), `in`, `out` (the chosen ports, `""` = none), `inOpen`, `outOpen`, `ins`, `outs` (the ports there are now), `error` (`null` or why a port did not open), `last` (the last message received, as text), `lost` (messages dropped because they came in faster than they were read), `learn` (`null`, or `src`, `name` and the suggested `mode` of the control caught, each `null` until one is moved), `bindings` (each `src`, `name`, `target`, `label`, `mode`, `takeover`, `feedback`). |
 | `sky` | From 2.9.17: the Milky Way look's sky. `paused` (`""` moving, `manual` the button, `busy` the automatic pause: at least 5 minutes, then until the GPU is at most 40 % busy for 10 s), `auto` (the automatic pause is on), `gpu` (the last reading of the graphics card's load in percent, read once a second only while that look is shown with `auto` on; `null`: none yet, or this computer does not tell: amdgpu on Linux only), `left` (seconds of a busy pause's 5 minutes still to run), `busyAt` (60: the load that pauses it, averaged over 5 s). |
 | `update` | `null` (no updater), or `auto`, `phase` (`idle`, `checking`, `current`, `available`, `downloading`, `prepared`, `installing`, `ready`, `failed`), `current`, `latest`, `installed` (versions, or `null`), `message`, `got`, `total` (bytes), `method` (`replace`, `package`, `manual`), `canInstall`, `checkedAgo` (seconds or `null`), `rev`. |

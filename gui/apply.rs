@@ -438,6 +438,10 @@ pub fn apply(hub: &Hub, cmd: Cmd) -> Result<String, ApiError> {
             hub.request(Request::SkyAutopause(on));
             ok()
         }
+        Cmd::DeviceLevels(on) => {
+            hub.request(Request::DeviceLevels(on));
+            ok()
+        }
         Cmd::SkySeen => {
             hub.sky_seen();
             ok()
@@ -493,23 +497,13 @@ pub fn apply(hub: &Hub, cmd: Cmd) -> Result<String, ApiError> {
             crate::gui_platform::open_page(super::SOURCE_PAGE)?;
             Ok("opening the source and credits page in your browser".into())
         }
-        Cmd::Soundboard { pad: Some(n), act } => {
-            super::soundboard_pad(n, &act)?;
-            Ok(format!("Soundboard pad {n}"))
-        }
-        Cmd::Soundboard { pad: None, .. } => {
-            if super::start_soundboard() {
-                return Ok("starting the Soundboard".into());
-            }
-            crate::gui_platform::open_page(super::SOUNDBOARD_PAGE)?;
-            Ok("the Soundboard is not installed: opening its download page".into())
-        }
+        Cmd::Soundboard { pad, act } => Ok(super::soundboard_pad(hub, pad, &act)?),
         Cmd::Show { token } => {
             hub.request(Request::Show(token));
             ok()
         }
-        Cmd::Save => {
-            hub.request(Request::Save);
+        Cmd::Save { buffer } => {
+            hub.request(buffer.map_or(Request::Save, Request::BufferSize));
             Ok("saving".into())
         }
         Cmd::Reconnect => {

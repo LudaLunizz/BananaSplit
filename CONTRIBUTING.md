@@ -24,7 +24,6 @@ workspace:
 | `windows/` | the Windows app |
 | `macos/` | the macOS app |
 | `ui/` | the native window of the Windows and macOS apps (egui; no dependency on `core/`) |
-| `soundboard/` | BananaSplit Soundboard, a companion app that plays sound files into the mixer over VBAN (egui; uses `core/`'s VBAN code). On Linux its MIDI needs ALSA's headers (`libasound2-dev`) to build |
 
 Work in the directory of the project you touch. A change in `core/` can break any
 of the three apps, so check all that use what you changed.
@@ -47,8 +46,8 @@ cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 ```
 
-Run `cargo fmt` in **every** project you touched (CI checks all six, and
-`macos/`, `windows/`, `ui/` and `soundboard/` are easy to forget). Dependencies are audited with
+Run `cargo fmt` in **every** project you touched (CI checks all five, and
+`macos/`, `windows/` and `ui/` are easy to forget). Dependencies are audited with
 `cargo deny --config ../deny.toml check` from each project directory.
 
 ### Linux

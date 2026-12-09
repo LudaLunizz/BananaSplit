@@ -351,6 +351,9 @@ pub struct Shared {
     pub sample_rate: AtomicU32,
     /// Cycles processed so far (wrapping): the backend waits for the first.
     pub cycles: AtomicU32,
+    /// The Soundboard pads' player: a second player that joins the buses
+    /// like the recorder's (every engine has it, no attach needed).
+    pub pads: Arc<PlayTap>,
 }
 
 impl Shared {
@@ -699,6 +702,7 @@ pub struct Engine {
     vban_rt: VbanRt,
     play: Option<Arc<PlayTap>>,
     play_rt: PlayRt,
+    pads_rt: PlayRt,
     inserts: Option<Arc<InsertTap>>,
     /// Per strip: the insert it runs (see [`crate::insert`]).
     insert_rt: [Slot; NUM_STRIPS],
@@ -734,6 +738,7 @@ impl Engine {
             vban_rt: VbanRt::default(),
             play: None,
             play_rt: PlayRt::default(),
+            pads_rt: PlayRt::default(),
             inserts: None,
             insert_rt: array::from_fn(|_| None),
             pre_gain: [1.0; NUM_STRIPS],
@@ -787,6 +792,7 @@ impl Engine {
         if let Some(t) = self.play.as_deref() {
             t.rate.store(sr, Relaxed);
         }
+        self.shared.pads.rate.store(sr, Relaxed);
     }
 
     /// Feed every cycle to a recorder (call before the engine goes live).
@@ -828,6 +834,7 @@ impl Engine {
         if let Some(tap) = self.play.as_deref() {
             self.play_rt.idle(tap);
         }
+        self.pads_rt.idle(&self.shared.pads);
     }
 
     #[inline]
@@ -1087,6 +1094,7 @@ impl Engine {
         if let Some(tap) = self.play.as_deref() {
             self.play_rt.mix(tap, n, out);
         }
+        self.pads_rt.mix(&self.shared.pads, n, out);
         // a bus not in use plays silence (the player may have filled it)
         for (b, [l, r]) in out.iter_mut().enumerate() {
             if bus_on & (1 << b) == 0 {
@@ -1697,6 +1705,26 @@ mod tests {
         tap.test_flush();
         rig.run(MAX_FRAMES + 1, |_, _, _| 0.0);
         assert_eq!(tap.test_played(), 0);
+    }
+
+    #[test]
+    fn soundboard_pads_join_the_buses_with_the_player() {
+        use crate::player::{PlayTap, START_FRAMES};
+        let (mut rig, sh) = Rig::new();
+        let tap = PlayTap::new();
+        rig.eng.attach_player(tap.clone());
+        tap.routes.store(1 << B1, Relaxed);
+        tap.test_push(&vec![0.25f32; 2 * (START_FRAMES + 4 * N)]);
+        tap.test_run(true, false);
+        // the pads' tap is in every engine, no attach needed
+        sh.pads.routes.store(1 << B1, Relaxed);
+        sh.pads.test_push(&vec![0.5f32; 2 * (START_FRAMES + 4 * N)]);
+        sh.pads.test_run(true, false);
+        rig.run(N, |_, _, _| 0.0);
+        rig.run(N, |_, _, _| 0.0);
+        assert!(rig.bus(B1, 0).iter().all(|&x| approx(x, 0.75)), "a pad plays on top of a take");
+        assert!(rig.bus(0, 0).iter().all(|&x| x == 0.0));
+        assert!(sh.pads.test_played() > 0);
     }
 
     #[test]

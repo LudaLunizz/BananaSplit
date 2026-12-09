@@ -70,6 +70,7 @@
 //! scene = Live Room   # the scene loaded or saved last (shown in the GUI)
 //! auto_update = false # install new versions by itself (default off: check only when asked)
 //! sky_autopause = true  # Milky Way look: the sky pauses while the GPU is 60 % busy (written only when off)
+//! device_levels = true  # each bus keeps its fader and limiter per output device (Linux; written only when off)
 //! ```
 //!
 //! Every strip and bus also has `eq = on | off` and up to six bands,
@@ -274,6 +275,13 @@ impl BusConfig {
     }
 }
 
+/// A requested audio period: 0 (automatic) or a power of two from 16 to
+/// 8192 frames. The config parser and the Audio Performance command use it.
+#[must_use]
+pub fn valid_buffer_size(n: u32) -> bool {
+    n == 0 || (n.is_power_of_two() && (16..=8192).contains(&n))
+}
+
 /// The whole configuration: the `[global]`, `[stripN]`, `[bus.ID]`,
 /// `[recorder]`, `[vban]` and `[gui]` sections.
 #[derive(Debug, Clone, PartialEq)]
@@ -428,6 +436,10 @@ pub struct GuiConfig {
     /// busy (60 % or more). Written only when off, so an older BananaSplit
     /// can still read the file.
     pub sky_autopause: bool,
+    /// Each bus keeps its fader and limiter per set of output devices and
+    /// puts them back when that set comes back (Linux; off: only by hand).
+    /// Written only when off, so an older BananaSplit can still read the file.
+    pub device_levels: bool,
 }
 
 impl Default for GuiConfig {
@@ -442,6 +454,7 @@ impl Default for GuiConfig {
             auto_update: false,
             listen: None,
             sky_autopause: true,
+            device_levels: true,
         }
     }
 }
@@ -907,7 +920,7 @@ impl Config {
                     }
                     "buffer_size" => {
                         let n: u32 = v.parse().map_err(|_| err(format!("bad buffer_size {v:?}")))?;
-                        if n != 0 && (!n.is_power_of_two() || !(16..=8192).contains(&n)) {
+                        if !valid_buffer_size(n) {
                             return Err(err("buffer_size must be 0 or a power of two in 16..=8192".into()));
                         }
                         cfg.buffer_size = n;
@@ -937,6 +950,7 @@ impl Config {
                     "auto_update" => cfg.gui.auto_update = parse_bool(v).map_err(err)?,
                     "listen" => cfg.gui.listen = Some(parse_listen(v).map_err(err)?),
                     "sky_autopause" => cfg.gui.sky_autopause = parse_bool(v).map_err(err)?,
+                    "device_levels" => cfg.gui.device_levels = parse_bool(v).map_err(err)?,
                     _ => return Err(err(format!("unknown key {k:?} in [gui]"))),
                 },
                 Section::Strip(i) => {
@@ -1141,6 +1155,9 @@ impl Config {
         }
         if !g.sky_autopause {
             let _ = writeln!(o, "sky_autopause = false");
+        }
+        if !g.device_levels {
+            let _ = writeln!(o, "device_levels = false");
         }
         // A channel that came with the layout is written while it is in use
         // (the same reason).
@@ -1619,6 +1636,7 @@ mod tests {
             auto_update: false,
             listen: None,
             sky_autopause: true,
+            device_levels: false,
         };
         let text = c.to_ini();
         assert_eq!(Config::parse(&text).unwrap(), c);
@@ -1857,6 +1875,16 @@ mod tests {
         let back = Config::parse(&c.to_ini()).unwrap();
         assert_eq!((back.recorder.format, back.recorder.kbps), (Format::Wav24, 256));
         assert_eq!(Config::parse(&Config::default().to_ini()).unwrap().recorder.format, Format::Mp3);
+    }
+
+    #[test]
+    fn a_buffer_size_is_automatic_or_a_power_of_two_in_range() {
+        for n in [0, 16, 128, 512, 8192] {
+            assert!(valid_buffer_size(n), "{n}");
+        }
+        for n in [1, 15, 17, 100, 16384] {
+            assert!(!valid_buffer_size(n), "{n}");
+        }
     }
 
     #[test]

@@ -134,16 +134,10 @@ registry and loaded through COM, as every ASIO host does.
 ASIO is a trademark of Steinberg Media Technologies GmbH.
 BananaSplit is not made or endorsed by Steinberg.
 
-The audio decoder of the Soundboard (Symphonia)
------------------------------------------------
-BananaSplit Soundboard (soundboard/) reads sound files with Symphonia by
-Philip Deljanov and the Project Symphonia developers, built in unchanged
-from crates.io (version 0.6). Symphonia is under the Mozilla Public License
-2.0; its source, and so the source of every Symphonia file in the
-Soundboard's program, is at:
-
-    https://github.com/pdeljanov/Symphonia
-    https://www.mozilla.org/MPL/2.0/
-
-FFmpeg is not part of the Soundboard: when it is installed, the Soundboard
-runs it as a separate program for the formats Symphonia does not read.
+Soundboard pad pictures
+-----------------------
+The twelve pad pictures in gui/pad-art/ were made for BananaSplit by
+STINKWIND (CUTLER.INK) and dedicated to the public domain under CC0 1.0
+Universal (https://creativecommons.org/publicdomain/zero/1.0/) on
+8 December 2026 (pull request #378). No credit is required; it is given here
+with thanks.

@@ -1,0 +1,176 @@
+//! Levels per output device: each bus remembers its fader and limiter for
+//! every set of devices it plays on, and puts them back when that set comes
+//! back. Earbuds that play much louder than the speakers keep their own,
+//! lower levels without the user turning them down each time.
+//!
+//! Kept in `device-levels` next to the config, one line per bus and set:
+//! `<bus> <fader dB> <limit dB> <devices>`, the devices joined by ` + `
+//! (sorted, without the sound server's `-<number>` suffix), for example:
+//!
+//! ```text
+//! V1 -16.2 -23.5 OnePlus Nord Buds 3 Pro + Starship/Matisse HD Audio Controller Analog Stereo
+//! ```
+//!
+//! While a set plays, what the user does with the fader and the limiter is
+//! remembered for that set; a bus with nothing connected is left alone. The
+//! menu item "Levels follow the output device" turns it off (`device_levels
+//! = false` in `[gui]`): the levels then only move by hand.
+
+use bananasplit::engine::{BUS_IDS, NUM_BUSES, bus_index};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+const FILE: &str = "device-levels";
+
+/// A bus's fader and limiter, dB.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Levels {
+    pub gain_db: f32,
+    pub limit_db: f32,
+}
+
+pub struct DeviceLevels {
+    path: PathBuf,
+    /// (bus, device set) → levels
+    slots: BTreeMap<(usize, String), Levels>,
+    /// The device set each bus plays on now (`None`: not seen yet).
+    current: [Option<String>; NUM_BUSES],
+    dirty: bool,
+}
+
+/// The key of the devices a bus is connected to (`None`: none).
+pub fn key(clients: &[String]) -> Option<String> {
+    let mut names: Vec<&str> = clients.iter().map(|c| strip_serial(c)).collect();
+    names.sort_unstable();
+    names.dedup();
+    (!names.is_empty()).then(|| names.join(" + "))
+}
+
+/// `OnePlus Nord Buds 3 Pro-283` → `OnePlus Nord Buds 3 Pro`: the number
+/// changes when the device reconnects.
+fn strip_serial(c: &str) -> &str {
+    match c.rsplit_once('-') {
+        Some((name, n)) if !name.is_empty() && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => name,
+        _ => c,
+    }
+}
+
+fn parse(text: &str) -> BTreeMap<(usize, String), Levels> {
+    let mut out = BTreeMap::new();
+    for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
+        let mut it = line.splitn(4, ' ');
+        let (Some(bus), Some(g), Some(l), Some(dev)) = (it.next(), it.next(), it.next(), it.next()) else { continue };
+        let (Some(bus), Ok(gain_db), Ok(limit_db)) = (bus_index(bus), g.parse::<f32>(), l.parse::<f32>()) else {
+            continue;
+        };
+        if gain_db.is_finite() && limit_db.is_finite() && !dev.trim().is_empty() {
+            out.insert((bus, dev.trim().to_string()), Levels { gain_db, limit_db });
+        }
+    }
+    out
+}
+
+fn render(slots: &BTreeMap<(usize, String), Levels>) -> String {
+    let mut o = String::from("# BananaSplit: a bus's fader and limiter per set of output devices\n");
+    for ((bus, dev), l) in slots {
+        o.push_str(&format!("{} {:.1} {:.1} {dev}\n", BUS_IDS[*bus], l.gain_db, l.limit_db));
+    }
+    o
+}
+
+impl DeviceLevels {
+    /// The levels next to the config file `config`.
+    pub fn load(config: &Path) -> DeviceLevels {
+        let path = config.parent().map_or_else(|| PathBuf::from(FILE), |d| d.join(FILE));
+        let slots = std::fs::read_to_string(&path).map(|t| parse(&t)).unwrap_or_default();
+        DeviceLevels { path, slots, current: Default::default(), dirty: false }
+    }
+
+    /// Forget which devices each bus was on (after the feature was off: the
+    /// next look puts back the levels of what plays then).
+    pub fn reset(&mut self) {
+        self.current = Default::default();
+    }
+
+    /// Bus `bus` plays on the devices `dev` with the levels `now`. Returns the
+    /// levels to put on the bus when the devices changed to a set with
+    /// levels of its own; otherwise remembers `now` for this set.
+    pub fn step(&mut self, bus: usize, dev: Option<String>, now: Levels) -> Option<Levels> {
+        let dev = dev?; // nothing connected (or not yet): leave it alone
+        if self.current[bus].as_ref() == Some(&dev) {
+            let slot = self.slots.entry((bus, dev)).or_insert(now);
+            if *slot != now {
+                *slot = now;
+                self.dirty = true;
+            }
+            return None;
+        }
+        self.current[bus] = Some(dev.clone());
+        match self.slots.get(&(bus, dev.clone())) {
+            Some(l) if *l != now => Some(*l),
+            Some(_) => None,
+            None => {
+                self.slots.insert((bus, dev), now);
+                self.dirty = true;
+                None
+            }
+        }
+    }
+
+    /// Write the file if something changed.
+    pub fn save(&mut self) -> Result<(), String> {
+        if !self.dirty {
+            return Ok(());
+        }
+        crate::desktop::write_atomic(&self.path, render(&self.slots).as_bytes())
+            .map_err(|e| format!("cannot save {}: {e}", self.path.display()))?; // lint-allow(flattened-error): the error type here is a String shown to the user
+        self.dirty = false;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lv(gain_db: f32, limit_db: f32) -> Levels {
+        Levels { gain_db, limit_db }
+    }
+
+    #[test]
+    fn the_key_drops_the_serial_and_sorts() {
+        let k = key(&["Starship Analog".into(), "OnePlus Nord Buds 3 Pro-283".into()]);
+        assert_eq!(k.as_deref(), Some("OnePlus Nord Buds 3 Pro + Starship Analog"));
+        assert_eq!(key(&[]), None);
+        assert_eq!(strip_serial("USB-"), "USB-");
+        assert_eq!(strip_serial("-12"), "-12");
+    }
+
+    #[test]
+    fn buds_get_their_own_levels_and_the_speakers_theirs_back() {
+        let dir = std::env::temp_dir().join(format!("bs-devlevels-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut d = DeviceLevels::load(&dir.join("bananasplit.ini"));
+        let (spk, both) = (Some("Spk".to_string()), Some("Buds + Spk".to_string()));
+        assert_eq!(d.step(0, None, lv(0.0, 12.0)), None); // nothing connected yet
+        assert_eq!(d.step(0, spk.clone(), lv(4.0, -6.0)), None); // first seen: remembered
+        assert_eq!(d.step(0, both.clone(), lv(4.0, -6.0)), None); // new set starts from the same
+        assert_eq!(d.step(0, both.clone(), lv(-16.0, -23.0)), None); // turned down with the buds on
+        assert_eq!(d.step(0, spk.clone(), lv(-16.0, -23.0)), Some(lv(4.0, -6.0))); // buds gone
+        assert_eq!(d.step(0, spk.clone(), lv(4.0, -6.0)), None);
+        assert_eq!(d.step(0, both.clone(), lv(4.0, -6.0)), Some(lv(-16.0, -23.0))); // buds back
+        d.save().unwrap();
+        // the file reads back the same
+        let mut e = DeviceLevels::load(&dir.join("bananasplit.ini"));
+        assert_eq!(e.slots, d.slots);
+        assert_eq!(e.step(0, both, lv(0.0, 12.0)), Some(lv(-16.0, -23.0))); // at the start too
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn bad_lines_are_skipped() {
+        let s = parse("# c\nV9 1 2 X\nV1 a 2 X\nV2 1 2\nB1 -3.5 12 Dev - 1 + Other\n");
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[&(5, "Dev - 1 + Other".to_string())], lv(-3.5, 12.0));
+    }
+}
