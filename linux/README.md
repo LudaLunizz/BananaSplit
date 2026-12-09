@@ -659,6 +659,13 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### What's new in 2.9.38
+
+* **The Soundboard is part of BananaSplit now** (#379, PR #383). The mixer plays the 9 pads itself, straight onto the buses of **Play back on**: no separate app, no VBAN stream. Right-click a pad to give it a WAV or MP3 file and an icon; click to play, click again to stop. Boards made with the separate app still load; the separate Soundboard app and its downloads are gone.
+* **Recorder and Soundboard tabs, pad pictures** (#381). The recorder card has two tabs (**P** switches), with a red **● REC** while a recording runs behind the Soundboard tab; twelve pixel-art pad pictures (CC0). Layout and pictures by [StinkWind](https://github.com/StinkWind) (PR #378).
+* **Levels follow the output device (Linux)** (#380). Each bus keeps its fader and limiter per set of output devices and puts them back when that set returns (earbuds stay quiet, speakers keep their own). On by default; MENU ▸ **Levels follow the output device** turns it off.
+* **Audio Performance (Linux)** (#382). MENU ▸ **Audio Performance…** sets the buffer BananaSplit asks the sound server for and shows what it really runs and the dropouts. The default stays 128. By StinkWind (PR #378).
+
 ### What's new in 2.9.37
 
 * **Windows: Splitter cables for all 16 channels** (#372, PR #373). Splitter 0.3.0 adds `Splitter 7`, `Splitter 8`, `Splitter A4`, `Splitter A5` and `Splitter B3`, so strips 7 and 8 and buses V4, V5 and B3 get cables of their own too. Menu ▸ Virtual cables… lists all 16, and says when the installed Splitter is older than 0.3.0 instead of calling its five cables "switched off or renamed". Linux and macOS already gave every channel its own cable; tests now cover the largest layout there too.

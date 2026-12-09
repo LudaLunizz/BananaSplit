@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.38" date="2026-12-09">
+      <description>
+        <p>The Soundboard is built into the mixer (no separate app); Recorder and Soundboard tabs with pad pictures; on Linux, levels follow the output device and an Audio Performance dialog sets the buffer size.</p>
+      </description>
+    </release>
     <release version="2.9.37" date="2026-12-08">
       <description>
         <p>Windows: Splitter cables for all 16 channels (needs Splitter 0.3.0); the cables window says when the installed Splitter is older.</p>
