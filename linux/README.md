@@ -659,6 +659,11 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### What's new in 2.9.39
+
+* **New logo** (PR #386). A pixel banana in a terminal with a closed green frame (the "BANANA.EXE" idea from STINKWIND's logo concepts) is the app icon on Linux, Windows and macOS.
+* **A Soundboard that starts full** (PR #386). The first time there is no board, the 9 pads are filled with CC0 starter sounds picked by STINKWIND, each with its pad picture; all 12 sounds go into a `soundboard` folder next to `bananasplit.ini`. A board you already have is never changed.
+
 ### What's new in 2.9.38
 
 * **The Soundboard is part of BananaSplit now** (#379, PR #383). The mixer plays the 9 pads itself, straight onto the buses of **Play back on**: no separate app, no VBAN stream. Right-click a pad to give it a WAV or MP3 file and an icon; click to play, click again to stop. Boards made with the separate app still load; the separate Soundboard app and its downloads are gone.
