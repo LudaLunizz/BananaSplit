@@ -4,7 +4,7 @@
 //! ```text
 //!  registry HKLM\SOFTWARE\ASIO\<name>\CLSID ─→ CoCreateInstance on the
 //!  "vmix-asio" thread (single-threaded apartment, owns the driver)
-//!        init → 48 kHz → preferred buffer size → createBuffers → start
+//!        init → 48 kHz (else 44.1) → preferred buffer size → createBuffers → start
 //!  driver's own thread ─ bufferSwitch(i) ─→ inputs to f32 → Process::process
 //!                                          → f32 to outputs → outputReady
 //! ```
@@ -34,7 +34,7 @@ use super::wasapi::Stats;
 use pure::{Entry, SampleType};
 use std::collections::BTreeMap;
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering::Relaxed, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering::Relaxed, Ordering::SeqCst};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -42,6 +42,10 @@ use std::time::Duration;
 
 /// The mixer's sample rate (the same as WASAPI's: `wasapi::RATE`).
 const RATE: f64 = super::wasapi::RATE as f64;
+/// The rate the whole mixer runs at instead when the driver cannot do 48 kHz.
+pub const RATE_44K: u32 = 44_100;
+/// The rate the open driver was set to, for [`on_rate_changed`].
+static RUN_RATE: AtomicU64 = AtomicU64::new(0);
 
 // ------------------------------------------------------------------ the ABI
 
@@ -317,6 +321,8 @@ pub trait Process: Send {
 
 /// The opened driver, as the graph needs to know it.
 pub struct Opened {
+    /// The rate the driver runs at: 48 kHz, or 44.1 kHz if it cannot.
+    pub rate: u32,
     pub block: usize,
     pub lat_in: u32,
     pub lat_out: u32,
@@ -330,7 +336,7 @@ pub struct Host {
 }
 
 impl Host {
-    /// Load `driver` and get it ready (48 kHz, its preferred buffer size,
+    /// Load `driver` and get it ready (48 kHz or else 44.1, its preferred buffer size,
     /// buffers for the `ins` and `outs` driver channels, 0-based), on a
     /// thread of its own. Nothing plays until [`Host::run`].
     pub fn open(
@@ -541,7 +547,7 @@ fn host_thread(
 
 type Buffers = Vec<(bool, SampleType, [*mut c_void; 2])>;
 
-/// init → 48 kHz → buffer size → channel types → createBuffers.
+/// init → 48 kHz (else 44.1) → buffer size → channel types → createBuffers.
 fn setup(drv: &Drv, name: &str, ins: &[usize], outs: &[usize]) -> Result<(Buffers, Opened, bool), String> {
     let vt = drv.vt();
     // SAFETY: (the whole block) `drv` is a live IASIO object on this thread, every out-pointer is a
@@ -565,20 +571,24 @@ fn setup(drv: &Drv, name: &str, ins: &[usize], outs: &[usize]) -> Result<(Buffer
             }
         }
 
-        let mut rate = 0.0f64;
-        (vt.get_sample_rate)(drv.0, &mut rate);
-        if rate != RATE {
-            if (vt.can_sample_rate)(drv.0, RATE) != ASE_OK {
-                return Err(format!(
-                    "it cannot run at 48 kHz (it runs at {} Hz); BananaSplit mixes at 48 kHz",
-                    rate as u32
-                ));
-            }
-            let e = (vt.set_sample_rate)(drv.0, RATE);
+        let mut now = 0.0f64;
+        (vt.get_sample_rate)(drv.0, &mut now);
+        // 48 kHz if it can; else 44.1 kHz, and the whole mixer runs at that
+        let Some(rate) =
+            [RATE, RATE_44K as f64].into_iter().find(|&r| r == now || (vt.can_sample_rate)(drv.0, r) == ASE_OK)
+        else {
+            return Err(format!(
+                "it cannot run at 48 or 44.1 kHz (it runs at {} Hz); BananaSplit mixes at one of those",
+                now as u32
+            ));
+        };
+        if rate != now {
+            let e = (vt.set_sample_rate)(drv.0, rate);
             if e != ASE_OK {
-                return Err(format!("cannot set it to 48 kHz: {}", pure::error_text(e)));
+                return Err(format!("cannot set it to {} Hz: {}", rate as u32, pure::error_text(e)));
             }
         }
+        RUN_RATE.store(rate.to_bits(), SeqCst);
 
         let (mut min, mut max, mut pref, mut gran) = (0i32, 0i32, 0i32, 0i32);
         let e = (vt.get_buffer_size)(drv.0, &mut min, &mut max, &mut pref, &mut gran);
@@ -631,7 +641,11 @@ fn setup(drv: &Drv, name: &str, ins: &[usize], outs: &[usize]) -> Result<(Buffer
         (vt.get_latencies)(drv.0, &mut li, &mut lo);
         let output_ready = (vt.output_ready)(drv.0) == ASE_OK;
         let bufs = infos.iter().zip(types).map(|(b, t)| (b.is_input != 0, t, b.buffers)).collect();
-        Ok((bufs, Opened { block, lat_in: li.max(0) as u32, lat_out: lo.max(0) as u32 }, output_ready))
+        Ok((
+            bufs,
+            Opened { rate: rate as u32, block, lat_in: li.max(0) as u32, lat_out: lo.max(0) as u32 },
+            output_ready,
+        ))
     }
 }
 
@@ -689,7 +703,7 @@ unsafe extern "C" fn on_buffer_switch_time_info(params: *mut c_void, index: i32,
 }
 
 unsafe extern "C" fn on_rate_changed(rate: f64) {
-    if rate != RATE {
+    if rate.to_bits() != RUN_RATE.load(SeqCst) {
         RESET.store(true, SeqCst);
     }
 }
@@ -736,6 +750,7 @@ mod tests {
 
     const FAKE: GUID = GUID { data1: 0xFA4E_A510, data2: 1, data3: 2, data4: [3; 8] };
     const FAKE_44K: GUID = GUID { data1: 0xFA4E_A510, data2: 1, data3: 2, data4: [4; 8] };
+    const FAKE_96K: GUID = GUID { data1: 0xFA4E_A510, data2: 1, data3: 2, data4: [5; 8] };
     const BLOCK: usize = 64;
 
     /// per channel: input?, channel number, its two halves
@@ -766,6 +781,7 @@ mod tests {
         let rate = match *clsid {
             FAKE => 48_000.0,
             FAKE_44K => 44_100.0,
+            FAKE_96K => 96_000.0,
             _ => return None,
         };
         let f = Box::new(Fake {
@@ -990,7 +1006,7 @@ mod tests {
         let stats = Arc::new(Stats::default());
         let d = Driver { name: "Fake ASIO".into(), clsid: FAKE };
         let (host, o) = Host::open(&d, vec![0, 1], vec![2, 3], stats.clone()).expect("the fake opens");
-        assert_eq!((o.block, o.lat_in, o.lat_out), (BLOCK, 100, 200));
+        assert_eq!((o.rate, o.block, o.lat_in, o.lat_out), (48_000, BLOCK, 100, 200));
         assert_eq!(KNOWN.lock().unwrap().get("Fake ASIO"), Some(&(2, 4)), "its channels are known now");
         // a second driver is refused while this one is open
         let again = Host::open(&d, vec![0], vec![], stats.clone());
@@ -1024,11 +1040,16 @@ mod tests {
     fn refusals_unload_the_driver() {
         let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let stats = Arc::new(Stats::default());
-        // stuck at 44.1 kHz
-        RELEASED.store(false, SeqCst);
+        // stuck at 44.1 kHz: opens, and the mixer runs at 44.1 kHz
         let d = Driver { name: "Fake 44k".into(), clsid: FAKE_44K };
+        let (host, o) = Host::open(&d, vec![0], vec![0], stats.clone()).unwrap();
+        assert_eq!(o.rate, 44_100);
+        drop(host);
+        // stuck at 96 kHz: refused
+        RELEASED.store(false, SeqCst);
+        let d = Driver { name: "Fake 96k".into(), clsid: FAKE_96K };
         let e = Host::open(&d, vec![0], vec![0], stats.clone()).err().unwrap();
-        assert!(e.contains("cannot run at 48 kHz (it runs at 44100 Hz)"), "{e}");
+        assert!(e.contains("cannot run at 48 or 44.1 kHz (it runs at 96000 Hz)"), "{e}");
         // a channel it does not have
         let d = Driver { name: "Fake ASIO".into(), clsid: FAKE };
         let e = Host::open(&d, vec![0, 2], vec![0], stats.clone()).err().unwrap();

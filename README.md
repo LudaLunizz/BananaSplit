@@ -27,7 +27,7 @@
 - **Input gain, pan and a 6-band EQ** on every channel, with mute, solo and mono, a **gate and compressor** on every input strip, and a **true-peak limiter** on every bus.
 - **A ducker and a clip guard on every strip.** The music goes down smoothly while you talk (any strip can duck any other, read in the same cycle, no added latency), and a ceiling at the end of each strip keeps a shout or a hot gain from clipping, with any microphone.
 - **VST 3 effects on the input strips (Linux).** One plug-in per strip (a reverb, an LSP compressor, …), after its EQ and before its fader, with its parameters as sliders in the strip's FX window. Each plug-in is tried in a separate process before it is loaded, and comes back with its settings at the next start. The host is BananaSplit's own code (no SDK, no crates); the plug-in's own latency is added to its strip only.
-- **ASIO drivers on Windows.** An audio interface's own ASIO driver can be used next to WASAPI: its inputs and outputs show up in the strip and bus menus, and when a channel uses one, that driver becomes the mixer's clock at 48 kHz (other devices go through drift-correcting rings). One driver at a time. The host is BananaSplit's own code (no ASIO SDK); tested in CI with a stand-in driver, not yet with a real interface.
+- **ASIO drivers on Windows.** An audio interface's own ASIO driver can be used next to WASAPI: its inputs and outputs show up in the strip and bus menus, and when a channel uses one, that driver becomes the mixer's clock at 48 kHz, or at 44.1 kHz if it cannot run at 48 (other devices go through drift-correcting rings). One driver at a time. The host is BananaSplit's own code (no ASIO SDK); tested in CI with a stand-in driver, not yet with a real interface.
 - **VBAN network audio**, compatible with Voicemeeter.
 - **Multitrack recorder (MP3 or WAV) and player**, plus saved **scenes**. The recorder stops cleanly, and won't start, when less than 1 GB is free on its disk.
 - **Borders that tell you at a glance what a channel does.** Green: the selected channel. Blue: the buses playing to the output you listen on. Red: the channels being recorded. Yellow: the buses an app (Discord, OBS) takes sound from (Linux). Several can stack as rings.
@@ -66,7 +66,7 @@ Some design choices, and the reasons written down for them:
 
 | | Linux | Windows | macOS |
 | --- | --- | --- | --- |
-| Audio | JACK client (JACK2 or PipeWire's JACK layer); the mixer runs at the server's rate | WASAPI shared mode, or an interface's ASIO driver as the clock; 48 kHz | Core Audio, 48 kHz (other device rates are converted) |
+| Audio | JACK client (JACK2 or PipeWire's JACK layer); the mixer runs at the server's rate | WASAPI shared mode, or an interface's ASIO driver as the clock; 48 kHz (44.1 kHz with an ASIO driver that cannot do 48) | Core Audio, 48 kHz (other device rates are converted) |
 | Clocks | One graph clock for every port | One device drives the mixer; the others go through drift-correcting rings | Same as Windows |
 | Virtual cables | Made by BananaSplit itself as PipeWire devices, removed on quit | [Splitter](https://github.com/LudaLunizz/Splitter) (BananaSplit's own driver, a test build) or VB-Audio cables, installed separately | BlackHole, VB-Cable, Loopback or Soundflower, installed separately |
 | Putting an app on a strip | Tick the app in the channel's menu | In Windows' Volume mixer or the app itself; BananaSplit puts apps back on their strip (`app-strips`) | In the app itself |
