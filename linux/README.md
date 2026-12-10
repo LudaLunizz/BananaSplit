@@ -659,6 +659,11 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### What's new in 2.9.40
+
+* **5.1 files play in full** (#389, PR #391). A 5.1 WAV, in the recorder's player or on a Soundboard pad, is folded down to stereo with the ITU-R BS.775 equations (centre and surrounds mixed in, LFE left out, 7.7 dB quieter so it cannot clip). It used to play only its front left and right.
+* **ASIO at 44.1 kHz** (#390, PR #391, Windows). A driver that cannot run at 48 kHz is no longer refused: the whole mixer runs at 44.1 kHz with it, WASAPI devices and cables are opened at that rate, and recordings and VBAN carry it. The noise suppressor passes strips through at 44.1 kHz.
+
 ### What's new in 2.9.39
 
 * **New logo** (PR #386). A pixel banana in a terminal with a closed green frame (the "BANANA.EXE" idea from STINKWIND's logo concepts) is the app icon on Linux, Windows and macOS.
