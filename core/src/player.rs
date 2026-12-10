@@ -20,8 +20,9 @@
 //! recorded or sent over VBAN carries it too.
 //!
 //! WAV support: PCM 8/16/24/32-bit and IEEE float 32/64-bit, plain or
-//! `WAVE_FORMAT_EXTENSIBLE`, any number of channels (1 and 2 are used; mono
-//! plays on both sides), any sample rate up to four times the mixer's
+//! `WAVE_FORMAT_EXTENSIBLE`, any number of channels (mono plays on both
+//! sides, 5.1 is folded down to stereo with [`fold_51`], other counts play
+//! their first two channels), any sample rate up to four times the mixer's
 //! (resampled with the VBAN receiver's windowed-sinc resampler; at the
 //! mixer's own rate the samples are played unchanged).
 //!
@@ -299,6 +300,18 @@ impl SampleKind {
     }
 }
 
+/// A 5.1 frame in WAV channel order (L R C LFE Ls Rs) folded down to
+/// stereo with the ITU-R BS.775 Table 2 equations, `Lo = L + 0.7071 C +
+/// 0.7071 Ls` and `Ro` likewise. LFE is left out, as BS.775 Annex 7 says is
+/// usual. The sum is scaled by `1 / (1 + 2 x 0.7071)` (-7.7 dB) so a
+/// full-scale file cannot clip, which is also what FFmpeg's `-ac 2` does.
+pub fn fold_51(f: [f32; 6]) -> (f32, f32) {
+    const C: f32 = std::f32::consts::FRAC_1_SQRT_2;
+    const K: f32 = 1.0 / (1.0 + 2.0 * C);
+    let [l, r, c, _lfe, ls, rs] = f;
+    (K * (l + C * c + C * ls), K * (r + C * c + C * rs))
+}
+
 /// What a WAV header says.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WavInfo {
@@ -573,11 +586,15 @@ impl TrackReader {
                         }
                     }
                     let frames = got / align;
-                    let (kind, bs, stereo) = (info.kind, info.kind.bytes(), info.channels >= 2);
+                    let (kind, bs, ch) = (info.kind, info.kind.bytes(), info.channels);
                     for fr in 0..frames {
                         let b = &self.buf[fr * align..];
-                        let l = kind.decode(&b[..bs]);
-                        let r = if stereo { kind.decode(&b[bs..2 * bs]) } else { l };
+                        let s = |c: usize| kind.decode(&b[c * bs..(c + 1) * bs]);
+                        let (l, r) = match ch {
+                            1 => (s(0), s(0)),
+                            6 => fold_51([s(0), s(1), s(2), s(3), s(4), s(5)]),
+                            _ => (s(0), s(1)),
+                        };
                         out.push(l);
                         out.push(r);
                     }
@@ -1745,6 +1762,20 @@ mod tests {
         }
         raw_wav(&p, &fmt(1, 4, 48000, 32), &data, b"");
         assert_eq!(read_all(&p), vec![-1.0, 1.0]);
+        // 5.1 float: folded down, LFE left out, full scale everywhere stays at 1
+        let p = d.join("51.wav");
+        let mut data = Vec::new();
+        for x in [1.0f32, 0.0, 0.5, 1.0, 0.0, 0.25, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0] {
+            data.extend_from_slice(&x.to_le_bytes());
+        }
+        raw_wav(&p, &fmt(3, 6, 48000, 32), &data, b"");
+        let v = read_all(&p);
+        let (c, k) = (std::f32::consts::FRAC_1_SQRT_2, 1.0 / (1.0 + std::f32::consts::SQRT_2));
+        let want = [k * (1.0 + 0.5 * c), k * (0.5 * c + 0.25 * c), 1.0, 1.0];
+        assert_eq!(v.len(), 4);
+        for (a, b) in v.iter().zip(want) {
+            assert!((a - b).abs() < 1e-4, "{v:?}");
+        }
         // float64, extensible
         let p = d.join("f64.wav");
         let mut f = fmt(0xFFFE, 2, 96000, 64);
