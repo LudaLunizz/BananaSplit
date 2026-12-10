@@ -7,8 +7,10 @@
 //!                            device's events)
 //! ```
 //!
-//! Every stream is opened in **shared mode at 48 kHz, stereo, float32**,
-//! with AUTOCONVERTPCM, so Windows converts whatever the device runs at.
+//! Every stream is opened in **shared mode at the mixer's rate, stereo,
+//! float32**, with AUTOCONVERTPCM, so Windows converts whatever the device
+//! runs at. The mixer runs at 48 kHz, or at 44.1 kHz when the ASIO driver
+//! in use cannot run at 48 kHz.
 //! Shared mode never blocks other apps, and virtual cables can be opened
 //! as many times as needed.
 //!
@@ -38,6 +40,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+/// The mixer's rate, unless an ASIO driver needs 44.1 kHz (see [`asio::RATE_44K`]).
 pub const RATE: u32 = 48_000;
 /// Largest block the master processes at once (WASAPI hands out ~10 ms).
 pub(crate) const MAX_BLOCK: usize = 8192;
@@ -265,11 +268,11 @@ struct Stream {
     latency_frames: u32,
 }
 
-fn hns_to_frames(hns: i64) -> u32 {
-    (hns.max(0) as u64 * RATE as u64 / 10_000_000) as u32
+fn hns_to_frames(hns: i64, rate: u32) -> u32 {
+    (hns.max(0) as u64 * rate as u64 / 10_000_000) as u32
 }
 
-fn open_stream(dev: &Device, capture: bool) -> Result<Stream, String> {
+fn open_stream(dev: &Device, capture: bool, rate: u32) -> Result<Stream, String> {
     let name = route::short_name(&dev.info.name).to_string();
     let fail = |what: &str, hr: HRESULT| format!("{name}: {what} failed: {}", hr_text(hr));
 
@@ -292,8 +295,8 @@ fn open_stream(dev: &Device, capture: bool) -> Result<Stream, String> {
     let fmt = WAVEFORMATEX {
         wFormatTag: WAVE_FORMAT_IEEE_FLOAT,
         nChannels: 2,
-        nSamplesPerSec: RATE,
-        nAvgBytesPerSec: RATE * 8,
+        nSamplesPerSec: rate,
+        nAvgBytesPerSec: rate * 8,
         nBlockAlign: 8,
         wBitsPerSample: 32,
         cbSize: 0,
@@ -341,8 +344,8 @@ fn open_stream(dev: &Device, capture: bool) -> Result<Stream, String> {
         capture: capture_svc,
         event,
         buffer_frames,
-        period_frames: hns_to_frames(def_period).max(1),
-        latency_frames: hns_to_frames(lat),
+        period_frames: hns_to_frames(def_period, rate).max(1),
+        latency_frames: hns_to_frames(lat, rate),
     })
 }
 
@@ -586,6 +589,9 @@ impl Graph {
             }
         }
         let asio_on = asio_host.is_some();
+        // the ASIO driver's rate, else 48 kHz; the recorder, player and VBAN follow it
+        let rate = asio_host.as_ref().map_or(RATE, |(_, o)| o.rate);
+        shared.sample_rate.store(rate, Relaxed);
 
         // ---- open render streams: first one becomes the master clock ------
         // (unless an ASIO driver is: then every one goes through a ring)
@@ -593,7 +599,7 @@ impl Graph {
         let mut sink_streams: Vec<(usize, Stream)> = Vec::new();
         for (b, idx) in bus_devs.iter().enumerate() {
             for &i in idx.iter().filter(|&&i| i < rens.len()) {
-                match open_stream(&rens[i], /* capture = */ false) {
+                match open_stream(&rens[i], /* capture = */ false, rate) {
                     Ok(s) if master.is_none() && !asio_on => master = Some((b, s)),
                     Ok(s) => sink_streams.push((b, s)),
                     Err(e) => errs.push(format!("bus {}: {e}", BUS_IDS[b])),
@@ -631,7 +637,7 @@ impl Graph {
         let mut max_in_lat = asio_host.as_ref().map_or(0, |(_, o)| o.lat_in);
         for (st, idx) in strip_devs.iter().enumerate() {
             for &i in idx.iter().filter(|&&i| i < caps.len()) {
-                match open_stream(&caps[i], /* capture = */ true) {
+                match open_stream(&caps[i], /* capture = */ true, rate) {
                     Ok(s) => {
                         let (prod, cons) = ring(RING_FRAMES);
                         let target = master_period + s.period_frames as usize + RING_MARGIN;
@@ -650,7 +656,7 @@ impl Graph {
 
         // ---- master ---------------------------------------------------------
         let mut engine = Engine::new(shared.clone());
-        engine.set_sample_rate(RATE);
+        engine.set_sample_rate(rate);
         engine.attach_recorder(rec_tap);
         engine.attach_vban(vban_tap);
         if let Some(t) = play_tap {
@@ -950,7 +956,7 @@ impl Cycle {
         }
 
         // DSP load = processing time / block duration
-        let used = t0.elapsed().as_secs_f32() / (n as f32 / RATE as f32) * 100.0;
+        let used = t0.elapsed().as_secs_f32() / (n as f32 / self.shared.sample_rate.load(Relaxed) as f32) * 100.0;
         self.cpu_avg += 0.1 * (used - self.cpu_avg);
         self.stats.cpu.store(self.cpu_avg);
         self.stats.block.store(n as u32, Relaxed);

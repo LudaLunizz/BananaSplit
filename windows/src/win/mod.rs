@@ -217,7 +217,11 @@ impl Session {
     }
 
     pub fn status(&self) -> Status {
-        Status { sample_rate: RATE, buffer_size: self.stats.block.load(Relaxed), cpu: self.stats.cpu.load() }
+        Status {
+            sample_rate: self.shared.sample_rate.load(SeqCst),
+            buffer_size: self.stats.block.load(Relaxed),
+            cpu: self.stats.cpu.load(),
+        }
     }
 
     /// (capture side, playback side) latency estimate in frames.
