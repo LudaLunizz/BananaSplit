@@ -11,6 +11,8 @@ the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
 ## [Unreleased]
 
+## [2.9.39] - 2026-12-10
+
 * **New logo.** A pixel banana in a terminal with a green frame (the "BANANA.EXE" idea from STINKWIND's logo concepts), as the app icon on Linux, Windows and macOS.
 
 * **A Soundboard that starts full.** The first time the Soundboard has no board, it fills the 9 pads with starter sounds picked by STINKWIND (his BananaShplit ident, ba-dum-tss, applause, air horn and more), each with its pad picture. All 12 sounds go into a `soundboard` folder next to `bananasplit.ini`, so the 3 that don't fit can be loaded by hand. All are CC0 and levelled to one loudness. A board you already have is never changed.

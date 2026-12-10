@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.39" date="2026-12-10">
+      <description>
+        <p>A new app icon (a pixel banana in a terminal), and a Soundboard that starts with 9 CC0 starter sounds on its pads.</p>
+      </description>
+    </release>
     <release version="2.9.38" date="2026-12-09">
       <description>
         <p>The Soundboard is built into the mixer (no separate app); Recorder and Soundboard tabs with pad pictures; on Linux, levels follow the output device and an Audio Performance dialog sets the buffer size.</p>
