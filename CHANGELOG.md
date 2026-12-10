@@ -11,6 +11,10 @@ the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
 ## [Unreleased]
 
+* **New logo.** A pixel banana in a terminal with a green frame (the "BANANA.EXE" idea from STINKWIND's logo concepts), as the app icon on Linux, Windows and macOS.
+
+* **A Soundboard that starts full.** The first time the Soundboard has no board, it fills the 9 pads with starter sounds picked by STINKWIND (his BananaShplit ident, ba-dum-tss, applause, air horn and more), each with its pad picture. All 12 sounds go into a `soundboard` folder next to `bananasplit.ini`, so the 3 that don't fit can be loaded by hand. All are CC0 and levelled to one loudness. A board you already have is never changed.
+
 ## [2.9.38] - 2026-12-09
 
 * **Levels follow the output device (Linux).** Each bus now keeps its fader and limiter for every set of devices it plays on, and puts them back when that set comes back: turn the buses down once while your earbuds are on, and they come back at that level the next time the earbuds connect, while the speakers keep their own. On by default; MENU ▸ **Levels follow the output device** turns it off, and the levels then only move by hand. Kept in `device-levels` next to `bananasplit.ini` (one line per bus and set of devices, can be edited by hand).
