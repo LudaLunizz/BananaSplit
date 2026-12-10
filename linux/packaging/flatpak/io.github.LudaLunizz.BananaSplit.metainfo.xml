@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.40" date="2026-12-10">
+      <description>
+        <p>5.1 WAV files are folded down to stereo instead of playing only front left and right; on Windows an ASIO driver that only runs at 44.1 kHz works.</p>
+      </description>
+    </release>
     <release version="2.9.39" date="2026-12-10">
       <description>
         <p>A new app icon (a pixel banana in a terminal), and a Soundboard that starts with 9 CC0 starter sounds on its pads.</p>

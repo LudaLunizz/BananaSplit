@@ -11,6 +11,12 @@ the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
 ## [Unreleased]
 
+## [2.9.40] - 2026-12-10
+
+* **5.1 files play in full.** A 5.1 WAV (in the recorder's player or on a Soundboard pad) used to play only its front left and right. It is now folded down to stereo with the ITU-R BS.775 equations (centre and surrounds mixed in, LFE left out), turned down 7.7 dB so it cannot clip.
+
+* **ASIO at 44.1 kHz (Windows).** An ASIO driver that cannot run at 48 kHz is no longer refused: the mixer then runs at 44.1 kHz with it, and WASAPI devices follow. The noise suppressor only works at 48 kHz, so it passes strips through at 44.1 kHz.
+
 ## [2.9.39] - 2026-12-10
 
 * **New logo.** A pixel banana in a terminal with a green frame (the "BANANA.EXE" idea from STINKWIND's logo concepts), as the app icon on Linux, Windows and macOS.
