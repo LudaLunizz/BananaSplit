@@ -659,6 +659,11 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### What's new in 2.9.41
+
+* **Final logo everywhere** (#394, PR #396). The app icon on Linux, Windows and macOS is the final pixel banana with the `>_` prompt in a green frame. The tray icon shows the same logo instead of the old faders (a red dot while recording); on Windows the taskbar and window icon follow it.
+* **README credit** (#395, PR #396): some images were made with Google Gemini.
+
 ### What's new in 2.9.40
 
 * **5.1 files play in full** (#389, PR #391). A 5.1 WAV, in the recorder's player or on a Soundboard pad, is folded down to stereo with the ITU-R BS.775 equations (centre and surrounds mixed in, LFE left out, 7.7 dB quieter so it cannot clip). It used to play only its front left and right.
