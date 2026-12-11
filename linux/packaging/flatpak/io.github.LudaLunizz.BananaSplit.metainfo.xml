@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.41" date="2026-12-11">
+      <description>
+        <p>The final pixel-banana logo as the app icon and the tray icon on every platform.</p>
+      </description>
+    </release>
     <release version="2.9.40" date="2026-12-10">
       <description>
         <p>5.1 WAV files are folded down to stereo instead of playing only front left and right; on Windows an ASIO driver that only runs at 44.1 kHz works.</p>
