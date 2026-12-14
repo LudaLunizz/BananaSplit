@@ -74,7 +74,7 @@ impl PassionSettings {
     pub fn sanitized(self) -> Self {
         let fin = |v: f32| if v.is_finite() { v } else { 0.0 };
         let (mut x, mut y) = (fin(self.x), fin(self.y));
-        let r = x.hypot(y);
+        let r = (x * x + y * y).sqrt(); // not hypot: hypotf needs glibc 2.35, the package targets 2.34
         if r > 1.0 {
             x /= r;
             y /= r;
