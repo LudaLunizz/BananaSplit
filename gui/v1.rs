@@ -117,6 +117,12 @@ pub enum Param {
     Duck,
     /// Clip guard on or off (strips only).
     ClipGuard,
+    /// Passion Fruit pad on or off (strips only).
+    Passion,
+    /// The pad's point, -1 (warm) .. +1 (bright) (strips only).
+    PassionX,
+    /// The pad's point, -1 (soft) .. +1 (presence and echo) (strips only).
+    PassionY,
     /// A gate, compressor, noise suppressor, ducker or clip guard setting (strips only).
     Dyn(DynSetting),
     /// Buses only.
@@ -382,6 +388,9 @@ impl Target {
             ["duck", k] if strip => Param::Dyn(DynSetting::Duck(dyn_of(&DUCK, k).ok_or_else(bad)?)),
             ["clipguard"] if strip => Param::ClipGuard,
             ["clipguard", k] if strip => Param::Dyn(DynSetting::Guard(dyn_of(&GUARD, k).ok_or_else(bad)?)),
+            ["passion"] if strip => Param::Passion,
+            ["passion", "x"] if strip => Param::PassionX,
+            ["passion", "y"] if strip => Param::PassionY,
             ["limit_db"] if !strip => Param::Limit,
             ["sends", b] => Param::Send(bus_index(b).ok_or_else(bad)?),
             _ => return Err(bad()),
@@ -463,6 +472,9 @@ impl Target {
             Param::Denoise => "denoise",
             Param::Duck => "duck",
             Param::ClipGuard => "clipguard",
+            Param::Passion => "passion",
+            Param::PassionX => "passion/x",
+            Param::PassionY => "passion/y",
             Param::Limit => "limit_db",
             Param::Band { band, f } => {
                 let _ = write!(o, "eq/{}/{}", band + 1, f.name());
@@ -506,6 +518,7 @@ impl Target {
                 ps.extend((0..DUCK.len()).map(|i| Param::Dyn(DynSetting::Duck(i))));
                 ps.push(Param::ClipGuard);
                 ps.extend((0..GUARD.len()).map(|i| Param::Dyn(DynSetting::Guard(i))));
+                ps.extend([Param::Passion, Param::PassionX, Param::PassionY]);
             } else {
                 ps.push(Param::Limit);
             }
@@ -552,6 +565,7 @@ impl Target {
                     num(s.min, s.max, step, s.unit)
                 }
                 Param::Hum => Kind::Choice(&HUM_NAMES),
+                Param::PassionX | Param::PassionY => num(-1.0, 1.0, 0.01, ""),
                 _ => Kind::Flag,
             },
             Target::Vban(p) => match p {
@@ -776,6 +790,9 @@ impl Target {
             Param::Denoise => flag(strip.is_some_and(|s| s.dynamics.denoise_on.load(SeqCst))),
             Param::Duck => flag(strip.is_some_and(|s| s.dynamics.duck_on.load(SeqCst))),
             Param::ClipGuard => flag(strip.is_some_and(|s| s.dynamics.guard_on.load(SeqCst))),
+            Param::Passion => flag(strip.is_some_and(|s| s.passion.settings().on)),
+            Param::PassionX => strip.map_or(0.0, |s| s.passion.settings().x),
+            Param::PassionY => strip.map_or(0.0, |s| s.passion.settings().y),
             Param::Dyn(d) => strip.map_or(dyn_spec(d).def, |s| match d {
                 DynSetting::Gate(i) => s.dynamics.gate[i].load(),
                 DynSetting::Comp(i) => s.dynamics.comp[i].load(),
@@ -955,6 +972,9 @@ impl Target {
                 Param::Denoise => Cmd::Denoise { strip: ch, on },
                 Param::Duck => Cmd::Duck { strip: ch, on },
                 Param::ClipGuard => Cmd::ClipGuard { strip: ch, on },
+                Param::Passion => Cmd::Passion { strip: ch, on: Some(on), x: None, y: None },
+                Param::PassionX => Cmd::Passion { strip: ch, on: None, x: Some(v), y: None },
+                Param::PassionY => Cmd::Passion { strip: ch, on: None, x: None, y: Some(v) },
                 Param::Dyn(setting) => Cmd::DynSet { strip: ch, setting, value: v },
                 Param::Limit => Cmd::Limit { bus: ch - NUM_STRIPS, db: v },
                 Param::Send(bus) => Cmd::Route { ch, bus, on },
@@ -1329,6 +1349,9 @@ pub fn label(t: Target, names: &[String]) -> String {
         Param::Denoise => "noise suppressor".into(),
         Param::Duck => "ducker".into(),
         Param::ClipGuard => "clip guard".into(),
+        Param::Passion => "Passion Fruit".into(),
+        Param::PassionX => "Passion Fruit warm/bright".into(),
+        Param::PassionY => "Passion Fruit soft/presence".into(),
         Param::Dyn(s) => {
             let which = match s {
                 DynSetting::Gate(_) => "gate",
@@ -1448,12 +1471,13 @@ mod tests {
             assert_eq!(Target::parse(&t.path()), Ok(t), "{}", t.path());
         }
         // strips x (5 + solo + record, eq + gate, comp + a send per bus + 6 bands x 5 + 5 gate + 6 comp
-        //          settings + hum, denoise, denoise amount + duck, 6 duck settings + clipguard, its ceiling)
+        //          settings + hum, denoise, denoise amount + duck, 6 duck settings + clipguard, its ceiling
+        //          + passion, its x and y)
         // + buses x (5 + record, eq + limit + a send per other bus + 6 bands x 5) + recorder
         // + VBAN (on, port, 8 in x 5, 8 out x 7) + player (playing, state, position, take + a send per bus)
         assert_eq!(
             Target::all().len(),
-            NUM_STRIPS * (10 + NUM_BUSES + 30 + 11 + 3 + 7 + 2)
+            NUM_STRIPS * (10 + NUM_BUSES + 30 + 11 + 3 + 7 + 2 + 3)
                 + NUM_BUSES * (8 + (NUM_BUSES - 1) + 30)
                 + 1
                 + (2 + 40 + 56)
@@ -1469,6 +1493,8 @@ mod tests {
             Ok(Target::Chan { ch: 0, p: Param::Dyn(DynSetting::Guard(0)) })
         );
         assert!(Target::parse("/buses/B1/duck").is_err(), "strips only");
+        assert_eq!(Target::parse("/strips/3/passion/y"), Ok(Target::Chan { ch: 2, p: Param::PassionY }));
+        assert!(Target::parse("/buses/B1/passion").is_err(), "strips only");
         let mut seen = std::collections::HashSet::new();
         assert!(Target::all().iter().all(|t| seen.insert(t.path())), "no path twice");
         assert_eq!(Target::parse("/buses/A1/mute"), Ok(Target::Chan { ch: NUM_STRIPS, p: Param::Mute }));

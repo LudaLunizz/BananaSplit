@@ -2637,6 +2637,13 @@ mod tests {
             cmd(r#"{"cmd":"set","path":"/buses/V2/limit_db","value":-3}"#).1,
             r#"{"ok":true,"text":"limit -3.0 dB","path":"/buses/V2/limit_db","value":-3.0}"#
         );
+        // the Passion Fruit pad: on/off and each axis, as MIDI drives them
+        assert!(paths.contains(r#"{"path":"/strips/1/passion/x","label":"Strip 1: Passion Fruit warm/bright","kind":"number","min":-1,"max":1,"step":0.01,"unit":"","fade":true,"value":0.00,"midi":true}"#), "{paths}");
+        assert_eq!(cmd(r#"{"cmd":"set","path":"/strips/2/passion","value":true}"#).0, 200);
+        assert_eq!(cmd(r#"{"cmd":"set","path":"/strips/2/passion/x","value":-0.3}"#).0, 200);
+        assert_eq!(cmd(r#"{"cmd":"step","path":"/strips/2/passion/y","by":0.45}"#).0, 200);
+        let pf = sh.strips[1].passion.settings();
+        assert!(pf.on && pf.x == -0.3 && pf.y == 0.45, "{pf:?}");
         // the checks of /api/cmd still hold: a bus send that would loop is refused
         assert_eq!(cmd(r#"{"cmd":"set","path":"/buses/V1/sends/B1","value":true}"#).0, 200);
         assert_eq!(
