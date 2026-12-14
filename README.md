@@ -76,7 +76,7 @@ Some design choices, and the reasons written down for them:
 | VST 3 effects on the input strips | Yes, from `~/.vst3`, `/usr/lib/vst3` and `/usr/local/lib/vst3` (the Flatpak: `~/.vst3` only); parameters as sliders, not the plug-in's own window yet | No | No |
 | `buffer_size` setting | The period asked of PipeWire (also MENU ▸ Audio Performance…) | Not used | The IO cycle asked of each device |
 | Latency documentation | Measured round trips and tuning ([Latency](linux/README.md#latency)) | How the buffers work, no measured figures ([Latency and buffers](windows/README.md#latency-and-buffers)) | The buffer setting, no measured figures ([Devices](macos/README.md#devices)) |
-| Local API answers only your own user | Yes (`/proc/net/tcp`) | Yes (Windows' TCP tables) | Yes (the kernel's TCP list; IPv4 only) |
+| Local API answers only your own user | Yes (asks the kernel about that one connection; `/proc/net/tcp` if it cannot) | Yes (Windows' TCP tables) | Yes (the kernel's TCP list; IPv4 only) |
 | Quit, record, update, VBAN, autostart, opening folders and the deck need the API token (from 2.9.2; the full list: [The token](docs/api.md#the-token)) | Yes | Yes | Yes |
 | Window and tray | GTK 3 + WebKitGTK, StatusNotifierItem tray | Its own (egui), notification area | Its own (egui), menu bar |
 | Packages | .deb, portable .tar.gz, Flatpak | Standalone .exe in a zip | App in a zip, signed ad hoc (not with a Developer ID) |

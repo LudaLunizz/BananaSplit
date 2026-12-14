@@ -21,6 +21,13 @@ pub use crate::update::Updater;
 /// so the caller asks again. Without a readable /proc/net/tcp: not ours, the
 /// connection is refused (up to 2.8.24 it was let in).
 pub fn peer_is_ours(peer: SocketAddr, us: SocketAddr) -> Option<bool> {
+    // One question to the kernel about this connection; /proc/net/tcp (the
+    // whole list) only when the kernel cannot be asked.
+    match crate::sockdiag::owner(peer, us) {
+        Ok(crate::sockdiag::Answer::Uid(uid)) => return Some(uid == crate::sys::uid()),
+        Ok(crate::sockdiag::Answer::Unknown) => return None,
+        Err(()) => {}
+    }
     let t4 = crate::sys::read_text("/proc/net/tcp");
     ours_in(t4.as_deref(), || crate::sys::read_text("/proc/net/tcp6"), peer, us, crate::sys::uid())
 }

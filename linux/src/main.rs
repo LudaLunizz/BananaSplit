@@ -16,6 +16,7 @@ mod jack;
 mod lowlat;
 mod midi;
 mod shell;
+mod sockdiag;
 mod sys;
 use bananasplit::{clock, tui};
 mod update;
