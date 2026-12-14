@@ -659,6 +659,10 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### What's new in 2.9.45
+
+* **Passion Fruit pad on MIDI and API v1** (#399). Each input strip has three new API v1 paths: `/strips/N/passion` (on/off), `/strips/N/passion/x` (warm −1 to bright +1) and `/strips/N/passion/y` (soft −1 to presence and echo +1). They are in the MIDI list, so a button can switch the pad and a knob or fader can move each axis; API v1 can set, step and fade them. A knob moves the point but does not switch the pad on. As in the pad, a point outside the circle is pulled onto its edge.
+
 ### What's new in 2.9.44
 
 * **Passion Fruit tone pad** (#399). Every input strip has a small round button beside DYN and EQ (or **F** with the strip selected) that opens a round pad with one point in it. Left is warm (a low shelf at 250 Hz up, a high shelf at 5 kHz down, up to 6 dB each), right is bright (the other way round), up adds presence (a bell at 3 kHz, up to +5 dB) and a subtle 90 ms echo, down makes the voice softer (the same bell, down to −4 dB). It runs after the strip's EQ and before its VST 3 effect and fader (`core/src/passion.rs`); off or in the centre, the strip is unchanged bit for bit. Saved as `passion = on X Y` in the config and in scenes; `op=passion` in the local API, `pf` in the state. Windows and macOS have the same pad in their own window.
