@@ -11,6 +11,10 @@ the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
 ## [Unreleased]
 
+## [2.9.44] - 2026-12-14
+
+* **Passion Fruit tone pad on every input strip** ([#399](https://github.com/LudaLunizz/BananaSplit/issues/399)). A round pad (the small round button beside DYN and EQ, or F on Linux; Windows and macOS have the same round pad in their own window) shapes a voice with one point: left warm, right bright, up adds presence and a light echo, down makes it softer. The centre is neutral and off passes the strip unchanged. It is saved with the settings and in scenes, and the local API sets it with `op=passion`.
+
 ## [2.9.43] - 2026-12-14
 
 * **Faster local-API owner check (Linux).** The local API answers only your own user, so for every request the app checks who owns the connection. It used to read the whole `/proc/net/tcp` table each time (about 1.2 ms with 45 connections); it now asks the kernel about that one connection (about 7.8 µs). If the kernel refuses, it falls back to the old way.
