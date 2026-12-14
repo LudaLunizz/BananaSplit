@@ -15,7 +15,10 @@ so there is one copy to fix and review instead of three.
 
 | file | |
 |---|---|
-| `mod.rs` | the server, the state, `command()`, the client helpers (`probe`, `request_show`, `request_quit`, ...). All three apps. |
+| `mod.rs` | the server, the state (`Hub`, `state_json`), `command()`. All three apps. |
+| `takes.rs` | the recordings in the recorder folder: the rescan thread and the cached waveform overviews (`/api/takes`, `/api/wave`). |
+| `soundboard.rs` | the Soundboard: its board file, the starter sounds, the pad pictures and the pad actions. |
+| `running.rs` | finding and talking to a BananaSplit that is already running: `url`, the port and token notes, `probe`, `request_show`, `request_quit`. |
 | `cmd.rs` | `POST /api/cmd` as a typed `Cmd`: `Cmd::parse` reads and checks the form (it needs no mixer, so its rules are tested alone). |
 | `apply.rs` | `apply(hub, Cmd)`: doing it on the mixer; `command(hub, body)` is parse, then apply. |
 | `api.rs` | `ApiError { status, msg }`: every refusal the server makes. Its body is the message as plain text, or `{"error":"..."}` for a client that sends `Accept: application/json` (the page and the deck do). A request that works answers as before: plain text for a command, JSON for a state or a list. |
