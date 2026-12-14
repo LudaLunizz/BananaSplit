@@ -10,15 +10,16 @@
 //! audio between devices' clocks and rates on Windows and macOS, and `vban`,
 //! network audio compatible with Voicemeeter), everything that touches
 //! persistent state (`config`, `scenes`), the terminal view (`tui`) and the
-//! platform-free half of the updater (`release`: release list, checksums,
-//! signatures, versions) is plain, dependency-free Rust that can be
+//! updater (`release`: release list, checksums, signatures, versions; `update`:
+//! download, check and install, with the app handing over its few system
+//! calls) is plain, dependency-free Rust that can be
 //! unit-tested without an audio device. The touch deck page (`deck.html`,
 //! [`DECK_PAGE`]) is kept here too: it is the same on every platform.
 //!
 //! Each platform crate (`linux/`, `windows/`, `macos/`) re-exports these
 //! modules from its own library, so its code keeps using
 //! `bananasplit::engine::...`, and adds the audio backend, the virtual
-//! cables, the GUI and the updater's downloading and installing. The few differences between the systems
+//! cables, the GUI and the updater's `Host`. The few differences between the systems
 //! (where the config folder is, how `~` expands, the wording of the
 //! `connect =` hints) are `cfg(target_os)` branches here.
 
@@ -41,6 +42,7 @@ pub mod scenes;
 #[doc(hidden)]
 pub mod scratch;
 pub mod tui;
+pub mod update;
 mod util;
 pub mod vban;
 

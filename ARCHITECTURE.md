@@ -35,7 +35,7 @@ them. For what the program does, read the [README](README.md); for the HTTP API,
   range (each says so under `# Panics`).
 - **`linux/`, `windows/`, `macos/`** are the three apps. Each adds the audio
   backend for its system (JACK/PipeWire, WASAPI, Core Audio), the virtual cables,
-  the window and the downloading and installing half of the updater. Each
+  the window and a few lines of glue for the updater (`update.rs`). Each
   re-exports the `core` modules from its own library, so app code says
   `bananasplit::engine::...` on every system.
 - **`gui/`** is **source files, not a crate**: each app compiles the same files
@@ -81,7 +81,8 @@ plug-in does inside its `process`.
 | `ring.rs`, `vban/` | carrying audio between devices' clocks and rates; VBAN network audio compatible with Voicemeeter (`proto`, `tx`, `rx`, `resample`) |
 | `config.rs` | the ini file: `Config`, its strict parser, atomic save, `ConfigError` |
 | `scenes.rs` | scene files (saved mixer states), `SceneError` |
-| `release.rs` | the platform-free half of the updater: release list JSON, SHA-256/512, Ed25519 signature check, version rules, `ReleaseError` |
+| `release.rs` | the checks of the updater: release list JSON, SHA-256/512, Ed25519 signature check, version rules, `ReleaseError` |
+| `update.rs` | the updater itself, one copy for all three systems: download with curl or wget, verify, install (replace the program, or the .deb through pkexec), the background `Updater`, `--update`. It asks the app for what needs the operating system through `update::Host` (version, close-on-exec, the program's path, whether a process runs, a few Linux questions), handed over once by `update::register()` in each app |
 | `tui.rs` | the terminal view |
 | `clock.rs`, `util.rs`, `error.rs` | small shared pieces ("is it time again?" checks that never subtract from the clock, `ramp` and `lock`, `IoError`) |
 | `deck.html` | the touch deck page served at `/deck`, the same on every system |
@@ -89,8 +90,8 @@ plug-in does inside its `process`.
 ## Codemap: the apps
 
 Each app has `src/main.rs` (start-up, the main loop, the command line), `src/lib.rs`
-(re-exports), `gui_platform.rs` (the contract with `gui/`) and `update.rs` (download
-and install of a release, using `core::release` for every check).
+(re-exports), `gui_platform.rs` (the contract with `gui/`) and `update.rs` (the
+`update::Host` of that app: its version and the few system calls the updater needs).
 
 | | `linux/src/` | `windows/src/win/` | `macos/src/mac/` |
 |---|---|---|---|

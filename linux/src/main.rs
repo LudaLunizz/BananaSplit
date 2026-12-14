@@ -227,6 +227,7 @@ fn main() -> ExitCode {
         }
         _ => {}
     }
+    update::register();
     // Restarted after an update: the BananaSplit it replaces lets go first.
     update::wait_for_previous();
     let args = match parse_args() {
@@ -1728,7 +1729,7 @@ fn run_gui(
         let (takes_rev, list) = takes.snapshot();
         let scene_list = hub.scene_list();
         let mut update_json = String::new();
-        updater.json(&mut update_json, cfg.gui.auto_update);
+        gui::updater::json(&updater, &mut update_json, cfg.gui.auto_update);
         let extra = gui::Extra {
             player: &play,
             play_to: player.routes(),

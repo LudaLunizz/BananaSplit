@@ -115,6 +115,9 @@ mod window;
 #[cfg(not(target_os = "macos"))]
 pub use window::*;
 
+// The updater's state as JSON.
+pub mod updater;
+
 pub const DEFAULT_PORT: u16 = 8790;
 /// The page: one for all three systems, told its own by `<html data-platform>`.
 const PAGE_HTML: &str = include_str!("gui.html");
@@ -1664,7 +1667,7 @@ fn handle(mut s: TcpStream, hub: &Hub, port: u16) {
             respond(&mut s, 200, text, b"bananasplit-gui", &who)
         }
         ("GET", "/api/update") => match hub.updater() {
-            Ok(u) => respond(&mut s, 200, "application/json", u.details_json().as_bytes(), ""),
+            Ok(u) => respond(&mut s, 200, "application/json", updater::details_json(&u).as_bytes(), ""),
             Err(e) => fail(&mut s, Some(&req), &ApiError::new(404, e), ""),
         },
         ("GET", "/api/soundboard") => respond(&mut s, 200, "application/json", soundboard_pads_json().as_bytes(), ""),
