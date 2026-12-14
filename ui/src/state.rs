@@ -276,6 +276,8 @@ pub struct Chan {
     /// Strips only: gate, compressor, hum, noise suppressor.
     #[serde(rename = "dyn")]
     pub dynamics: Option<Dyn>,
+    /// Strips only: the Passion Fruit tone pad.
+    pub pf: Option<Pf>,
 }
 
 impl Default for Chan {
@@ -303,6 +305,7 @@ impl Default for Chan {
             cable: false,
             eq: Eq::default(),
             dynamics: None,
+            pf: None,
         }
     }
 }
@@ -326,6 +329,18 @@ impl Band {
     pub fn on(&self) -> bool {
         self.0 != 0
     }
+}
+
+/// A strip's Passion Fruit tone pad: a point in the unit circle.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Pf {
+    /// The pad is applied to the signal.
+    pub on: bool,
+    /// Warm (−1) to bright (+1).
+    pub x: f64,
+    /// Soft (−1) to presence and echo (+1).
+    pub y: f64,
 }
 
 /// A strip's dynamics.

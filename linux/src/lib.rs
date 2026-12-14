@@ -7,6 +7,6 @@
 //! the JACK backend, PipeWire virtual cables, the GUI (`--gui`) and the updater.
 
 pub use bananasplit_core::{
-    DECK_PAGE, clock, config, dynamics, engine, eq, insert, limiter, mp3, player, recorder, release, scenes, tui,
-    update, vban,
+    DECK_PAGE, clock, config, dynamics, engine, eq, insert, limiter, mp3, passion, player, recorder, release, scenes,
+    tui, update, vban,
 };

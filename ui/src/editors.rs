@@ -2,7 +2,8 @@
 //! the page's EQ dialog) and, on strips, clean-up and dynamics (hum
 //! remover, noise suppressor, gate, compressor, ducker, clip guard). The
 //! same commands as the page: `eq`, `band`, `eqreset`, `hum`, `denoise`,
-//! `gate`, `comp`, `duck`, `clipguard`, `dynset`, `dynreset`.
+//! `gate`, `comp`, `duck`, `clipguard`, `dynset`, `dynreset`. Strips also
+//! open the Passion Fruit tone pad (`passion`): one point in a circle.
 
 use crate::state::{Band, STRIPS, State};
 use crate::view::{Mixer, Sink, col, id};
@@ -122,6 +123,8 @@ pub enum Editor {
     Eq(usize),
     /// A strip's clean-up and dynamics.
     Dyn(usize),
+    /// A strip's Passion Fruit tone pad.
+    Passion(usize),
 }
 
 /// A frequency on the graph's x axis (log), 0..1.
@@ -167,7 +170,7 @@ impl Mixer {
     pub(crate) fn editors(&mut self, ctx: &egui::Context, now: f64, s: &State, sink: &dyn Sink) {
         let Some(e) = self.editor else { return };
         let ch = match e {
-            Editor::Eq(c) | Editor::Dyn(c) => c,
+            Editor::Eq(c) | Editor::Dyn(c) | Editor::Passion(c) => c,
         };
         if ch >= s.ch.len() {
             self.editor = None;
@@ -185,6 +188,7 @@ impl Mixer {
             .show(ctx, |ui| match e {
                 Editor::Eq(ch) => close = self.eq_editor(ui, now, s, ch, sink),
                 Editor::Dyn(ch) => close = self.dyn_editor(ui, now, s, ch, sink),
+                Editor::Passion(ch) => close = self.passion_editor(ui, now, s, ch, sink),
             });
         if close || m.should_close() {
             self.editor = None;
@@ -527,6 +531,107 @@ impl Mixer {
         close
     }
 
+    /// The Passion Fruit pad: a round pad, left warm to right bright, up
+    /// presence and a subtle echo, down soft. Moving the point switches it on.
+    fn passion_editor(&mut self, ui: &mut Ui, now: f64, s: &State, ch: usize, sink: &dyn Sink) -> bool {
+        let c = &s.ch[ch];
+        let Some(pf) = c.pf else { return true };
+        let chs = ch.to_string();
+        let (kon, kx, ky) = (format!("pf{ch}"), format!("pf{ch}/x"), format!("pf{ch}/y"));
+        let on = self.held(&kon, if pf.on { 1.0 } else { 0.0 }, now) > 0.5;
+        let (x, y) = (self.held(&kx, pf.x, now), self.held(&ky, pf.y, now));
+        let mut close = false;
+        let mut moved: Option<(f64, f64)> = None;
+        ui.set_width(360.0);
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new(format!("Passion Fruit · {} {}", c.id, c.name)).size(16.0).color(col::TEXT));
+        });
+        ui.horizontal(|ui| {
+            if ui.add(egui::Button::new(if on { "On" } else { "Off" }).selected(on)).clicked() {
+                self.hold(&kon, if on { 0.0 } else { 1.0 }, now);
+                sink.send(&kon, &[("op", "passion"), ("ch", &chs), ("on", if on { "0" } else { "1" })]);
+            }
+            if ui.button("Centre").on_hover_text("Back to neutral").clicked() {
+                moved = Some((0.0, 0.0));
+            }
+            if ui.button("Close").clicked() {
+                close = true;
+            }
+        });
+        ui.add_space(8.0);
+        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 300.0), Sense::click_and_drag());
+        let words = pf_words(x, y);
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::Slider,
+                true,
+                if on { words.clone() } else { format!("off, {words}") },
+            )
+        });
+        let p = ui.painter().clone();
+        let (mid, rad) = (r.center(), 130.0_f32);
+        p.circle_filled(mid, rad, col::WELL);
+        // tint: warm left, bright right, presence on top
+        p.circle_filled(mid - vec2(rad * 0.45, 0.0), rad * 0.5, col::AMBER.gamma_multiply(0.10));
+        p.circle_filled(mid + vec2(rad * 0.45, 0.0), rad * 0.5, col::BLUE.gamma_multiply(0.10));
+        p.circle_filled(mid - vec2(0.0, rad * 0.45), rad * 0.5, col::PURPLE.gamma_multiply(0.10));
+        let ring = if on { col::PURPLE } else { col::EDGE };
+        p.circle_stroke(mid, rad, Stroke::new(2.0, ring));
+        p.circle_stroke(mid, rad * 0.5, Stroke::new(1.0, col::EDGE));
+        p.line_segment([mid - vec2(rad, 0.0), mid + vec2(rad, 0.0)], Stroke::new(1.0, col::EDGE));
+        p.line_segment([mid - vec2(0.0, rad), mid + vec2(0.0, rad)], Stroke::new(1.0, col::EDGE));
+        let f = FontId::proportional(11.0);
+        p.text(mid - vec2(rad + 6.0, 0.0), Align2::RIGHT_CENTER, "warm", f.clone(), col::DIM);
+        p.text(mid + vec2(rad + 6.0, 0.0), Align2::LEFT_CENTER, "bright", f.clone(), col::DIM);
+        p.text(mid - vec2(0.0, rad + 4.0), Align2::CENTER_BOTTOM, "presence + echo", f.clone(), col::DIM);
+        p.text(mid + vec2(0.0, rad + 4.0), Align2::CENTER_TOP, "soft", f, col::DIM);
+        let dot = mid + vec2(x as f32, -y as f32) * rad;
+        let dc = if on { col::AMBER } else { col::DIM };
+        p.circle_filled(dot, 11.0, col::PURPLE.gamma_multiply(if on { 1.0 } else { 0.4 }));
+        p.circle_filled(dot, 5.0, dc);
+        if resp.double_clicked() {
+            moved = Some((0.0, 0.0));
+        } else if (resp.dragged() || resp.clicked())
+            && let Some(at) = resp.interact_pointer_pos()
+        {
+            let d = (at - mid) / rad;
+            moved = Some((f64::from(d.x), f64::from(-d.y)));
+        }
+        if resp.has_focus() {
+            let step = if ui.input(|i| i.modifiers.shift) { 0.01 } else { 0.05 };
+            let (dx, dy) = ui.input(|i| {
+                let k = |key| if i.key_pressed(key) { 1.0 } else { 0.0 };
+                (k(egui::Key::ArrowRight) - k(egui::Key::ArrowLeft), k(egui::Key::ArrowUp) - k(egui::Key::ArrowDown))
+            });
+            if dx != 0.0 || dy != 0.0 {
+                moved = Some((x + dx * step, y + dy * step));
+            }
+            if ui.input(|i| i.key_pressed(egui::Key::Home)) {
+                moved = Some((0.0, 0.0));
+            }
+        }
+        if let Some((nx, ny)) = moved {
+            let (nx, ny) = pf_point(nx, ny);
+            self.hold(&kon, 1.0, now);
+            self.hold(&kx, nx, now);
+            self.hold(&ky, ny, now);
+            let (xs, ys) = (format!("{nx:.2}"), format!("{ny:.2}"));
+            sink.send(&format!("{kon}/pos"), &[("op", "passion"), ("ch", &chs), ("on", "1"), ("x", &xs), ("y", &ys)]);
+        }
+        ui.add_space(6.0);
+        let text = if on { words } else { format!("Off · {words}") };
+        ui.label(egui::RichText::new(text).size(13.0).color(col::TEXT));
+        ui.label(
+            egui::RichText::new(
+                "Drag the point. Left warm, right bright; up adds presence and a light echo, down softens. \
+                 Double-click or Home: back to the centre. Arrows move it, Shift for small steps.",
+            )
+            .size(11.0)
+            .color(col::DIM),
+        );
+        close
+    }
+
     /// An On/Off switch sending `fields` + `v`.
     fn switch(&mut self, ui: &mut Ui, sink: &dyn Sink, now: f64, key: &str, on: bool, fields: &[(&str, &str)]) {
         let on = self.held(key, if on { 1.0 } else { 0.0 }, now) > 0.5;
@@ -575,6 +680,28 @@ impl Mixer {
 /// of Amount 0-100 % all rounding to 0 (the suppressor off).
 fn is_log(lo: f64, hi: f64) -> bool {
     lo > 0.0 && hi / lo > 100.0
+}
+
+/// A point kept inside the unit circle and rounded to 0.01, as the mixer stores it.
+fn pf_point(x: f64, y: f64) -> (f64, f64) {
+    let r = x.hypot(y);
+    let (x, y) = if r > 1.0 { (x / r, y / r) } else { (x, y) };
+    ((x * 100.0).round() / 100.0, (y * 100.0).round() / 100.0)
+}
+
+/// What the pad does, in words (the same as the page).
+fn pf_words(x: f64, y: f64) -> String {
+    let pc = |v: f64| format!("{} %", (v.abs() * 100.0).round());
+    let mut parts = Vec::new();
+    if x.abs() >= 0.01 {
+        parts.push(format!("{}{}", if x < 0.0 { "warm " } else { "bright " }, pc(x)));
+    }
+    if y >= 0.01 {
+        parts.push(format!("presence and echo {}", pc(y)));
+    } else if y <= -0.01 {
+        parts.push(format!("soft {}", pc(y)));
+    }
+    if parts.is_empty() { "neutral".into() } else { parts.join(", ") }
 }
 
 fn net_key(f: &[(&str, &str)]) -> String {
@@ -646,6 +773,17 @@ fn gr(ui: &mut Ui, label: &str, db: f64, full: f64, text: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_pad_point_stays_in_the_circle_and_reads_as_the_page() {
+        assert_eq!(pf_point(2.0, 0.0), (1.0, 0.0));
+        let (x, y) = pf_point(1.0, 1.0);
+        assert!((x.hypot(y) - 1.0).abs() < 0.01 && x == y);
+        assert_eq!(pf_point(-0.304, 0.456), (-0.3, 0.46));
+        assert_eq!(pf_words(0.0, 0.0), "neutral");
+        assert_eq!(pf_words(-0.35, 0.5), "warm 35 %, presence and echo 50 %");
+        assert_eq!(pf_words(0.2, -0.4), "bright 20 %, soft 40 %");
+    }
 
     #[test]
     fn a_bell_peaks_at_its_gain() {

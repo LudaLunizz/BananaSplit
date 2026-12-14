@@ -540,7 +540,8 @@ impl Mixer {
         // GAIN, DYN, EQ
         let has_dyn = c.dynamics.is_some();
         let bw = if has_dyn { ((w - 4.0) / 2.0).clamp(18.0, 30.0) } else { 30.0_f32.min(w) };
-        let label_room = w - bw * if has_dyn { 2.0 } else { 1.0 } - 4.0;
+        let pf_w = if c.pf.is_some() { 20.0 } else { 0.0 }; // the round Passion Fruit button and its gap
+        let label_room = w - bw * if has_dyn { 2.0 } else { 1.0 } - 4.0 - pf_w;
         if label_room >= 30.0 {
             p.text(pos2(x0, y + 9.0), Align2::LEFT_CENTER, "GAIN", FontId::proportional(10.0), col::DIM);
         }
@@ -561,6 +562,26 @@ impl Mixer {
                 .clicked()
             {
                 self.open_editor(crate::editors::Editor::Dyn(ch));
+            }
+        }
+        if let Some(pf) = c.pf {
+            let right = x1 - bw * if has_dyn { 2.0 } else { 1.0 } - if has_dyn { 4.0 } else { 2.0 };
+            let r = Rect::from_center_size(pos2(right - 9.0, y + 9.0), vec2(18.0, 18.0));
+            let on = self.flag(cx, &format!("pf{ch}"), pf.on);
+            let resp = ui.interact(r, id(("pf", ch)), Sense::click());
+            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, "Passion Fruit"));
+            let fill = if on {
+                col::PURPLE
+            } else if resp.hovered() {
+                col::BTN.gamma_multiply(1.4)
+            } else {
+                col::BTN
+            };
+            p.circle_filled(r.center(), 9.0, fill);
+            p.circle_filled(r.center() + vec2(pf.x as f32, -pf.y as f32) * 5.0, 2.5, col::AMBER);
+            let st = if on { "on" } else { "off" };
+            if resp.on_hover_text(format!("Passion Fruit tone pad of {} is {st}: open it", c.id)).clicked() {
+                self.open_editor(crate::editors::Editor::Passion(ch));
             }
         }
         y += 24.0;

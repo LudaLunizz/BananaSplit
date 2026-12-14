@@ -236,6 +236,16 @@ pub fn apply(hub: &Hub, cmd: Cmd) -> Result<String, ApiError> {
             sh.eq(ch).store_bands(&DEFAULT_BANDS);
             Ok("EQ bands reset (flat)".into())
         }
+        Cmd::Passion { strip, on, x, y } => {
+            let p = &sh.strips[strip].passion;
+            let mut s = p.settings();
+            s.on = on.unwrap_or(s.on);
+            s.x = x.unwrap_or(s.x);
+            s.y = y.unwrap_or(s.y);
+            p.apply(&s);
+            let s = p.settings();
+            Ok(format!("Passion Fruit {} ({:+.2}, {:+.2})", if s.on { "on" } else { "off" }, s.x, s.y))
+        }
         Cmd::Gate { strip, on } => {
             sh.strips[strip].dynamics.gate_on.store(on, SeqCst);
             Ok(format!("Gate {}", if on { "on" } else { "off" }))

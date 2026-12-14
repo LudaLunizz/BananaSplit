@@ -88,6 +88,7 @@ use crate::dynamics::{CG_CEILING, DuckRt, DynParams, DynRt, GUARD, K_KEY, duck_k
 use crate::eq::{EqParams, EqRt};
 use crate::insert::{InsertTap, Slot};
 use crate::limiter::{LimitParams, LimitRt, TruePeakRt};
+use crate::passion::{PassionParams, PassionRt};
 use crate::player::{PlayRt, PlayTap};
 use crate::recorder::{RecRt, RecTap};
 use crate::util::ramp;
@@ -271,6 +272,8 @@ pub struct StripParams {
     pub eq: EqParams,
     /// Gate and compressor (before the EQ).
     pub dynamics: DynParams,
+    /// The Passion Fruit tone pad (after the EQ).
+    pub passion: PassionParams,
 }
 
 /// Settings and meters of one bus, shared between the control threads and the audio thread.
@@ -686,6 +689,8 @@ pub struct Engine {
     dynamics: [DynRt; NUM_STRIPS],
     /// Hum remover and noise suppressor, before the dynamics.
     clean: [CleanRt; NUM_STRIPS],
+    /// The Passion Fruit pads, after the EQ.
+    passion: [PassionRt; NUM_STRIPS],
     limiters: [TruePeakRt; NUM_BUSES],
     /// Per strip: the ducker and the clip guard (after the fader).
     ducks: [DuckRt; NUM_STRIPS],
@@ -726,6 +731,7 @@ impl Engine {
             eq: array::from_fn(|_| EqRt::new(48_000)),
             dynamics: array::from_fn(|_| DynRt::new(48_000)),
             clean: array::from_fn(|_| CleanRt::new(48_000)),
+            passion: array::from_fn(|_| PassionRt::new(48_000)),
             limiters: array::from_fn(|_| TruePeakRt::new(48_000)),
             ducks: array::from_fn(|_| DuckRt::new(48_000)),
             guards: array::from_fn(|_| LimitRt::new(48_000)),
@@ -759,6 +765,9 @@ impl Engine {
         }
         for c in &mut self.clean {
             c.set_sample_rate(sample_rate);
+        }
+        for p in &mut self.passion {
+            p.set_sample_rate(sample_rate);
         }
         for l in &mut self.limiters {
             l.set_sample_rate(sample_rate);
@@ -952,6 +961,7 @@ impl Engine {
                 p.input_peak[1].push(pr * trim);
                 self.route_gain[s] = route_target;
                 self.eq[s].reset(&p.eq);
+                self.passion[s].reset(&p.passion);
                 self.dynamics[s].reset(&p.dynamics);
                 // The ducker keeps following its key while the strip is silent
                 // (see the ducker loop), so unmuting under speech comes back ducked.
@@ -987,6 +997,7 @@ impl Engine {
             self.clean[s].process(&p.dynamics, l, r, mono);
             self.dynamics[s].process(&p.dynamics, l, r, trim);
             self.eq[s].process(&p.eq, l, r);
+            self.passion[s].process(&p.passion, l, r);
             if pre0 != 1.0 || pre != 1.0 {
                 for i in 0..n {
                     let g = ramp(pre0, pre, i, n);

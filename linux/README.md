@@ -110,7 +110,7 @@ Start **BananaSplit** from the app menu, or run `bananasplit --gui`. The window 
 * **MUTE** and **SOLO** (strips only; while any strip is soloed, only soloed strips are heard), with their lamps;
 * **TO**: where the strip goes, V1 V2 V3 B1 B2. On a bus, the other buses it feeds after its fader (its own chip is left out; one that would make a loop is greyed out).
 
-Click a strip to select it (green outline); then **M** mutes it, **S** solos it, **O** switches mono, **E** opens its EQ, **D** its clean-up and dynamics (strips), **1**–**5** route it (on a bus: its sends), **[** and **]** select the previous or next strip. **Space** plays or pauses. **Ctrl +**, **Ctrl −** and **Ctrl 0** zoom. Hold **Ctrl** while dragging or scrolling a fader, a GAIN knob or a LIM box to move the whole group (every strip, or every bus) to that level.
+Click a strip to select it (green outline); then **M** mutes it, **S** solos it, **O** switches mono, **E** opens its EQ, **D** its clean-up and dynamics (strips), **F** its Passion Fruit tone pad (strips), **1**–**5** route it (on a bus: its sends), **[** and **]** select the previous or next strip. **Space** plays or pauses. **Ctrl +**, **Ctrl −** and **Ctrl 0** zoom. Hold **Ctrl** while dragging or scrolling a fader, a GAIN knob or a LIM box to move the whole group (every strip, or every bus) to that level.
 
 **The recorder:** the **state** (ready, recording, playing, with the free disk space), the **waveform** of the selected recording (‹ › go through your takes; click into it to play from there; while recording it shows the armed channels' level), the **time code**, and **PLAY** (PAUSE while playing), **REC** and **STOP** (stops playback and recording). **PLAY BACK ON** chooses the buses recordings play on (V1 by default; it does not change what is recorded): playback joins those buses before their EQ and fader, so it is heard, recorded and sent like anything else on them. **ARMED TRACKS · RECORDED** are the channels that are recorded: MIX puts them into one stereo file, MULTI writes one file per channel. **FORMAT** is MP3 (the default), or 16-bit, 24-bit or 32-bit float WAV. **OPEN** opens the recordings folder; the bar at the bottom is the disk.
 
@@ -658,6 +658,10 @@ New in 2.6:
 ## Version history
 
 The changes in each version, newest first.
+
+### What's new in 2.9.44
+
+* **Passion Fruit tone pad** (#399). Every input strip has a small round button beside DYN and EQ (or **F** with the strip selected) that opens a round pad with one point in it. Left is warm (a low shelf at 250 Hz up, a high shelf at 5 kHz down, up to 6 dB each), right is bright (the other way round), up adds presence (a bell at 3 kHz, up to +5 dB) and a subtle 90 ms echo, down makes the voice softer (the same bell, down to −4 dB). It runs after the strip's EQ and before its VST 3 effect and fader (`core/src/passion.rs`); off or in the centre, the strip is unchanged bit for bit. Saved as `passion = on X Y` in the config and in scenes; `op=passion` in the local API, `pf` in the state. Windows and macOS have the same pad in their own window.
 
 ### What's new in 2.9.43
 

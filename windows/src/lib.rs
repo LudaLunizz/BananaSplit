@@ -7,6 +7,6 @@
 //! the WASAPI backend, VB-Audio cable handling, the GUI (`--gui`) and the updater.
 
 pub use bananasplit_core::{
-    DECK_PAGE, clock, config, dynamics, engine, eq, limiter, mp3, player, recorder, release, ring, scenes, tui, update,
-    vban,
+    DECK_PAGE, clock, config, dynamics, engine, eq, limiter, mp3, passion, player, recorder, release, ring, scenes,
+    tui, update, vban,
 };

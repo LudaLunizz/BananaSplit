@@ -74,6 +74,7 @@ plug-in does inside its `process`.
 | `engine.rs` | `Shared` (the settings and meters of 6 strips and 5 buses), `Engine` (turns the strip inputs into the bus outputs once per cycle), routing, gain and pan maths |
 | `eq.rs` | the 6-band EQ on every strip and bus |
 | `dynamics.rs` | gate and compressor on every input strip |
+| `passion.rs` | the Passion Fruit tone pad of every input strip: one point in a circle sets a tilt, a presence bell (through the EQ's filters) and a light echo |
 | `limiter.rs` | the true-peak look-ahead limiter, last stage of each bus, and the zero-latency clip guard of the strips |
 | `insert.rs` | the hand-over of a strip's plug-in effect (an `Insert`) to the audio thread and back, without allocating there |
 | `recorder.rs`, `mp3/` | recording to WAV or MP3, with the project's own MP3 encoder and decoder |

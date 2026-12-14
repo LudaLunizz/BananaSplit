@@ -33,6 +33,7 @@ pub mod error;
 pub mod insert;
 pub mod limiter;
 pub mod mp3;
+pub mod passion;
 pub mod player;
 pub mod recorder;
 pub mod release;

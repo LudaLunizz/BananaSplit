@@ -151,6 +151,9 @@ pub fn to_ini(sh: &Shared) -> String {
         let _ = writeln!(o, "routes = {}", format_routes(s.routes));
         write_eq(&mut o, &s.eq);
         write_dynamics(&mut o, &s.dynamics);
+        if s.passion != crate::passion::PassionSettings::default() {
+            let _ = writeln!(o, "passion = {}", s.passion.to_config());
+        }
     }
     for (i, b) in c.buses.iter().enumerate().filter(|&(i, _)| written(NUM_STRIPS + i)) {
         let _ = writeln!(o, "\n[bus.{}]", BUS_IDS[i]);
@@ -224,7 +227,9 @@ pub fn parse(text: &str) -> Result<Config, ParseError> {
             || (key.len() == 3 && key.starts_with("eq") && key.as_bytes()[2].is_ascii_digit());
         let ok = match section.as_str() {
             "recorder" => key == "links",
-            s if s.starts_with("strip") => mixer || key == "solo" || key == "routes" || is_dynamics_key(key),
+            s if s.starts_with("strip") => {
+                mixer || key == "solo" || key == "routes" || key == "passion" || is_dynamics_key(key)
+            }
             _ => mixer || key == "routes",
         };
         if !ok {
@@ -517,6 +522,7 @@ mod tests {
         sh.buses[B2].routes.store(0b00010, Relaxed); // B2 -> V2
         sh.strips[0].dynamics.gate_on.store(true, Relaxed);
         sh.strips[0].dynamics.comp[crate::dynamics::C_RATIO].store(6.5);
+        sh.strips[1].passion.apply(&crate::passion::PassionSettings { on: true, x: 0.5, y: -0.25 });
         sh.rec_links.store(0b100_0000_0001, Relaxed);
         store.save("Live Room", &sh).unwrap();
         store.save("acoustic", &Shared::new()).unwrap();

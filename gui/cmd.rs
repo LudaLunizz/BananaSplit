@@ -284,6 +284,13 @@ pub enum Cmd {
     EqReset {
         ch: usize,
     },
+    /// The Passion Fruit pad of an input strip; only the given fields change.
+    Passion {
+        strip: usize,
+        on: Option<bool>,
+        x: Option<f32>,
+        y: Option<f32>,
+    },
     Gate {
         strip: usize,
         on: bool,
@@ -534,6 +541,12 @@ impl Cmd {
                 Cmd::Band { ch, band, on, kind, freq, gain_db, q }
             }
             "eqreset" => Cmd::EqReset { ch: f.ch()? },
+            "passion" => Cmd::Passion {
+                strip: f.strip()?,
+                on: f.bool_of("on")?,
+                x: f.num_of("x", "x", -1.0, 1.0)?,
+                y: f.num_of("y", "y", -1.0, 1.0)?,
+            },
             "gate" => Cmd::Gate { strip: f.strip()?, on: f.flag()? },
             "comp" => Cmd::Comp { strip: f.strip()?, on: f.flag()? },
             "hum" => Cmd::Hum { strip: f.strip()?, hz: bananasplit::dynamics::parse_hum(f.req("v")?)? },
@@ -797,6 +810,12 @@ mod tests {
         assert!(p(&format!("op=limit&ch={V2}&v=nan")).is_err());
         assert_eq!(p("op=mute&ch=10&v=1"), Ok(Cmd::Mute { ch: 10, on: true }));
         assert_eq!(p("op=mono&ch=0&v=off"), Ok(Cmd::Mono { ch: 0, on: false }));
+        assert_eq!(
+            p("op=passion&ch=1&x=-0.5&y=0.25"),
+            Ok(Cmd::Passion { strip: 1, on: None, x: Some(-0.5), y: Some(0.25) })
+        );
+        assert!(p("op=passion&ch=0&x=2").is_err());
+        assert!(p(&format!("op=passion&ch={V1}&on=1")).is_err(), "strips only");
         assert_eq!(p("op=solo&ch=3&v=true"), Ok(Cmd::Solo { strip: 3, on: true }));
         assert_eq!(p("op=route&ch=7&bus=3&v=1"), Ok(Cmd::Route { ch: 7, bus: 3, on: true }));
         assert_eq!(p("op=dev&ch=0&client=Firefox&v=1"), Ok(Cmd::Dev { ch: 0, client: "Firefox".into(), on: true }));
