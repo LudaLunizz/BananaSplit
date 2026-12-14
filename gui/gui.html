@@ -1335,6 +1335,34 @@ html.sky-none[data-look="milkyway"] {
 <!-- The Soundboard pads in the recorder card (every look): the header's
      Soundboard button shows them and hides the multitrack controls; the
      recorder's state, time and transport stay. -->
+<style id="passion-css">
+#pfdlg { width: min(420px, calc(100vw - 32px)); }
+/* the strip's button: a small round fruit beside DYN and EQ, no text (three text pills overflow a narrow strip) */
+.gainrow .pills .pill.pfk { width: 18px; padding: 0; border-radius: 50%; position: relative; }
+.pill.pfk::after { content: ""; position: absolute; inset: 4px; border-radius: 50%; background: var(--purple); opacity: .55; }
+.pill.pfk[aria-pressed="true"]::after { background: radial-gradient(circle, var(--amber) 0 30%, var(--purple) 36%); opacity: 1; }
+.gainrow .pills:has(.pfk) { gap: 2px; margin-left: 2px; }
+.pfbody { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.pfpad { position: relative; width: min(320px, 70vw); aspect-ratio: 1; border-radius: 50%; border: 1px solid var(--card-edge); touch-action: none; cursor: crosshair;
+  background:
+    radial-gradient(circle, color-mix(in srgb, var(--text) 8%, transparent) 0 2px, transparent 3px),
+    linear-gradient(90deg, transparent calc(50% - .5px), var(--card-edge) calc(50% - .5px) calc(50% + .5px), transparent calc(50% + .5px)),
+    linear-gradient(0deg, transparent calc(50% - .5px), var(--card-edge) calc(50% - .5px) calc(50% + .5px), transparent calc(50% + .5px)),
+    radial-gradient(circle at 50% 0%, color-mix(in srgb, var(--purple) 30%, transparent), transparent 60%),
+    linear-gradient(90deg, color-mix(in srgb, var(--amber) 22%, transparent), transparent 45% 55%, color-mix(in srgb, var(--blue) 22%, transparent)),
+    var(--raised); }
+.pfpad:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.pfpad.off { filter: saturate(.25); opacity: .75; }
+.pfl { position: absolute; font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); pointer-events: none; }
+.pft { top: 10px; left: 50%; transform: translateX(-50%); }
+.pfb { bottom: 10px; left: 50%; transform: translateX(-50%); }
+.pfw { left: 10px; top: 50%; transform: translateY(-50%); }
+.pfr { right: 10px; top: 50%; transform: translateY(-50%); }
+/* the point: a passion fruit, purple rind and a yellow middle */
+.pfdot { position: absolute; left: 50%; top: 50%; width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, var(--amber) 0 35%, var(--purple) 40%); box-shadow: 0 0 0 2px var(--card), 0 1px 4px rgba(0, 0, 0, .5); }
+.pfread { margin: 0; color: var(--muted); font-size: 12px; min-height: 1.4em; text-align: center; }
+</style>
 <style id="soundboard-css">
 .sbpads { display: none; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(44px, 1fr); gap: 8px; margin-top: 16px; flex: 1 1 auto; min-height: 150px; }
 .recorder.sb .sbpads { display: grid; }
@@ -1536,6 +1564,23 @@ useLook(document.documentElement.dataset.look || "classic");
       <g id="eqgrid"></g><g id="eqones"></g><path class="sum" id="eqsum"></path><g id="eqhandles"></g>
     </svg>
     <div class="bands" id="eqbands"></div>
+  </div>
+</dialog>
+
+<dialog id="pfdlg" aria-labelledby="pf-h">
+  <div class="dlg-head">
+    <h3 id="pf-h">Passion Fruit</h3>
+    <button class="tool switch" id="pfon" aria-pressed="false">Off</button>
+    <button class="tool" id="pfcentre" title="Back to the centre: neutral">Centre</button>
+    <button class="tool" id="pfclose">Close</button>
+  </div>
+  <div class="dlg-body pfbody">
+    <div class="pfpad" id="pfpad" tabindex="0" role="slider" aria-valuemin="-1" aria-valuemax="1" aria-label="Voice colour: drag the point. Left warm, right bright, up presence and a light echo, down softer. Arrow keys move it, Home centres it">
+      <span class="pfl pft" aria-hidden="true">Presence · echo</span><span class="pfl pfb" aria-hidden="true">Soft</span>
+      <span class="pfl pfw" aria-hidden="true">Warm</span><span class="pfl pfr" aria-hidden="true">Bright</span>
+      <i class="pfdot" id="pfdot"></i>
+    </div>
+    <p class="pfread" id="pfread"></p>
   </div>
 </dialog>
 
@@ -2086,8 +2131,10 @@ function buildStrip(ch) {
   if (strip) {
     // gate + compressor (strips only)
     u.dyn = makeKey("pill", "DYN", "Clean-up and dynamics of " + id + ": open the editor", () => openDyn(ch));
+    u.pf = makeKey("pill pfk", "", "Passion Fruit of " + id + ": open the tone pad", () => openPf(ch));
     const pills = el("div", "pills");
-    pills.append(u.dyn, u.eq);
+    u.pf.setAttribute("aria-label", "Passion Fruit of " + id);
+    pills.append(u.pf, u.dyn, u.eq);
     gl.append(pills);
   } else gl.append(u.eq);
   const gr = el("div", "knobrow");
@@ -3727,6 +3774,7 @@ document.addEventListener("keydown", (e) => {
   else if (k === "o" || k === "O") u.mono.click();
   else if (k === "e" || k === "E") openEq(selected);
   else if ((k === "d" || k === "D") && u.dyn) openDyn(selected);
+  else if ((k === "f" || k === "F") && u.pf) openPf(selected);
   else if (k === "[") select(selected - 1);
   else if (k === "]") select(selected + 1);
   else if (k === "F2") startRename(u);
@@ -4025,6 +4073,10 @@ function render(S) {
       if (!held("mono" + ch)) setPressed(u.mono, c.mono);
       setPressed(u.eq, c.eq.on);
       setTitle(u.eq, "EQ of " + IDS[ch] + " is " + (c.eq.on ? "on" : "off") + ": open the editor");
+      if (u.pf && c.pf) {
+        setPressed(u.pf, c.pf.on);
+        setTitle(u.pf, "Passion Fruit of " + IDS[ch] + ": " + (c.pf.on ? pfWords(c.pf.x, c.pf.y) : "off") + ". Click to open the tone pad");
+      }
       if (u.dyn && c.dyn) {
         setPressed(u.dyn, !!(c.dyn.gate || c.dyn.comp || c.dyn.hum || c.dyn.dn || c.dyn.dk || c.dyn.cg));
         const parts = (c.dyn.hum ? ["hum remover " + c.dyn.hum + " Hz"] : []).concat(c.dyn.dn ? ["noise suppressor on"] : [], c.dyn.gate ? ["gate on"] : [], c.dyn.comp ? ["compressor on"] : [], c.dyn.dk ? ["ducked by strip " + Math.round(c.dyn.k[0])] : [], c.dyn.cg ? ["clip guard on"] : []);
@@ -4120,6 +4172,7 @@ function render(S) {
 
   renderEq(S);
   renderDyn(S);
+  renderPf(S);
   renderVban(S);
   renderSky(S);
   renderMidi(S);
@@ -4617,6 +4670,85 @@ function openDyn(ch) {
 }
 $("dynclose").addEventListener("click", () => $("dyndlg").close());
 $("dyndlg").addEventListener("close", () => { dynCh = -1; });
+
+// ---- Passion Fruit: a strip's round tone pad ----------------------------------------
+// x: -1 warm .. +1 bright; y: -1 softer .. +1 presence and a light echo. The
+// point stays inside the circle (passion.rs pulls it back too).
+let pfCh = -1;
+const pfPos = { x: 0, y: 0, on: false };
+function pfWords(x, y) {
+  const pc = (v) => Math.round(Math.abs(v) * 100) + " %";
+  const parts = [];
+  if (Math.abs(x) >= 0.01) parts.push((x < 0 ? "warm " : "bright ") + pc(x));
+  if (y >= 0.01) parts.push("presence and echo " + pc(y));
+  else if (y <= -0.01) parts.push("soft " + pc(y));
+  return parts.join(", ") || "neutral";
+}
+function pfDraw() {
+  $("pfdot").style.left = (50 + pfPos.x * 50).toFixed(2) + "%";
+  $("pfdot").style.top = (50 - pfPos.y * 50).toFixed(2) + "%";
+  $("pfpad").classList.toggle("off", !pfPos.on);
+  setPressed($("pfon"), pfPos.on); setText($("pfon"), pfPos.on ? "On" : "Off");
+  const w = pfWords(pfPos.x, pfPos.y);
+  setText($("pfread"), pfPos.on ? w : "Off · " + w);
+  $("pfpad").setAttribute("aria-valuetext", (pfPos.on ? "" : "off, ") + w);
+}
+// move the point (and switch the pad on: moving it means you want to hear it)
+function pfMove(x, y) {
+  if (pfCh < 0) return;
+  const r = Math.hypot(x, y);
+  if (r > 1) { x /= r; y /= r; }
+  pfPos.x = Math.round(x * 100) / 100; pfPos.y = Math.round(y * 100) / 100; pfPos.on = true;
+  pfDraw();
+  hold("pf" + pfCh, 800);
+  sendThrottled(ui[pfCh], "pf", { op: "passion", ch: pfCh, on: 1, x: pfPos.x, y: pfPos.y });
+}
+function renderPf(S) {
+  if (pfCh < 0 || !S || held("pf" + pfCh)) return;
+  const c = S.ch[pfCh];
+  if (!c || !c.pf) return;
+  setText($("pf-h"), "Passion Fruit · " + c.id + " " + (c.name || ""));
+  if (pfPos.x === c.pf.x && pfPos.y === c.pf.y && pfPos.on === c.pf.on) return;
+  Object.assign(pfPos, c.pf);
+  pfDraw();
+}
+function openPf(ch) {
+  if (ch < 0 || ch >= NUM_STRIPS) return;
+  pfCh = ch;
+  select(ch);
+  if (!$("pfdlg").open) $("pfdlg").showModal();
+  pfPos.on = !pfPos.on; // force a redraw
+  renderPf(last);
+}
+(function wirePf() {
+  const pad = $("pfpad");
+  const at = (e) => {
+    const b = pad.getBoundingClientRect();
+    pfMove(((e.clientX - b.left) / b.width) * 2 - 1, 1 - ((e.clientY - b.top) / b.height) * 2);
+  };
+  pad.addEventListener("pointerdown", (e) => { pad.setPointerCapture(e.pointerId); pad.focus(); at(e); });
+  pad.addEventListener("pointermove", (e) => { if (pad.hasPointerCapture(e.pointerId)) at(e); });
+  pad.addEventListener("dblclick", () => pfMove(0, 0));
+  pad.addEventListener("keydown", (e) => {
+    const st = e.shiftKey ? 0.01 : 0.05;
+    const d = { ArrowLeft: [-st, 0], ArrowRight: [st, 0], ArrowUp: [0, st], ArrowDown: [0, -st] }[e.key];
+    if (d) pfMove(pfPos.x + d[0], pfPos.y + d[1]);
+    else if (e.key === "Home") pfMove(0, 0);
+    else return;
+    e.preventDefault();
+  });
+  $("pfon").addEventListener("click", () => {
+    if (pfCh < 0) return;
+    pfPos.on = !pfPos.on;
+    pfDraw();
+    hold("pf" + pfCh, 800);
+    setPressed(ui[pfCh].pf, pfPos.on);
+    send({ op: "passion", ch: pfCh, on: pfPos.on ? 1 : 0 }, true);
+  });
+  $("pfcentre").addEventListener("click", () => pfMove(0, 0));
+  $("pfclose").addEventListener("click", () => $("pfdlg").close());
+  $("pfdlg").addEventListener("close", () => { pfCh = -1; });
+})();
 
 // ---- VST 3 effects on the strips (Linux) -------------------------------------
 // GET /api/vst3: what was found and what each strip runs; GET /api/vst3/<ch>: one

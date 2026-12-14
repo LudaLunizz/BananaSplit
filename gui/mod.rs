@@ -906,6 +906,13 @@ pub fn state_json(sh: &Shared, f: &Frame) -> String {
         }
         o.push_str("]}");
         if strip {
+            // Passion Fruit pad: on/off and the point in the circle
+            let pf = sh.strips[r].passion.settings();
+            let _ = write!(o, ",\"pf\":{{\"on\":{},\"x\":", pf.on);
+            jnum(&mut o, pf.x as f64, 2);
+            o.push_str(",\"y\":");
+            jnum(&mut o, pf.y as f64, 2);
+            o.push('}');
             // gate and compressor: on/off, settings in GATE / COMP order, and
             // their gain reduction in the last cycle (dB)
             let d = &sh.strips[r].dynamics;
@@ -1955,7 +1962,7 @@ mod tests {
             "{json}"
         );
         assert!(json.contains(r#""cables":8,"devRev":42,"#));
-        assert!(json.contains(r#"[1,"highshelf",10000,0.0,0.71]]},"dyn":{"gate":false,"g":[-50.0,-80.0,1.0,100.0,200.0],"comp":false,"c":[-18.0,3.0,6.0,10.0,150.0,0.0],"ggr":0.0,"cgr":0.0,"hum":0,"dn":false,"d":[100.0],"dgr":0.0,"dk":false,"k":[1.0,-40.0,-15.0,30.0,300.0,800.0],"kgr":0.0,"cg":false,"cgs":[-1.0],"cggr":0.0}},{"id":"2""#), "{json}");
+        assert!(json.contains(r#"[1,"highshelf",10000,0.0,0.71]]},"pf":{"on":false,"x":0.00,"y":0.00},"dyn":{"gate":false,"g":[-50.0,-80.0,1.0,100.0,200.0],"comp":false,"c":[-18.0,3.0,6.0,10.0,150.0,0.0],"ggr":0.0,"cgr":0.0,"hum":0,"dn":false,"d":[100.0],"dgr":0.0,"dk":false,"k":[1.0,-40.0,-15.0,30.0,300.0,800.0],"kgr":0.0,"cg":false,"cgs":[-1.0],"cggr":0.0}},{"id":"2""#), "{json}");
         assert!(json.contains(r#"[1,"highshelf",10000,0.0,0.71]]}},{"id":"V2""#), "a bus has no dyn: {json}");
         assert!(json.contains(r#""id":"3","name":"Desktop","strip":true,"gain":0.0,"trim":0.0,"pan":0.00,"mute":false,"mono":false,"link":false,"solo":false,"routes":0,"m":[-60.0,-12.5],"mi":[-30.0,-31.5],"conn":"","dev":"Not connected","cable":false,"apps":[],"eq":{"on":true"#), "{json}");
         assert!(

@@ -77,6 +77,9 @@
 //! `eq1` .. `eq6 = type freq_hz gain_db q [off]` (see [`crate::eq`]); a band
 //! that is not written is the flat default.
 //!
+//! Every strip may have `passion = on|off X Y`, the Passion Fruit tone pad
+//! (see [`crate::passion`]; not written while off at the centre).
+//!
 //! Every strip has `cable = on | off` too (its virtual output device, on by
 //! default); a bus's `cable` is a virtual microphone with the bus's mix (on
 //! by default for B1 and B2), so any channel can be a hardware or a virtual
@@ -106,6 +109,7 @@ use crate::engine::{BUS_IDS, Layout, NUM_BUSES, NUM_STRIPS, Shared, bus_index, c
 use crate::eq::{BANDS, Band, DEFAULT_BANDS, EqSettings};
 use crate::error::{IoError, into_string};
 use crate::limiter::{self, LIMIT_OFF_DB, parse_limit};
+use crate::passion::PassionSettings;
 use crate::recorder::{self, ALL_LINKS, Format, Mode, Settings};
 use crate::vban::{self, FromAddr, NUM_IN, NUM_OUT, SampleFormat, VbanConfig};
 use std::fmt::Write as _;
@@ -236,6 +240,8 @@ pub struct StripConfig {
     pub eq: EqSettings,
     /// Gate and compressor.
     pub dynamics: DynSettings,
+    /// The Passion Fruit tone pad (`passion = on|off X Y`).
+    pub passion: PassionSettings,
 }
 
 /// One `[bus.ID]` section (V1-V5, B1-B3): an output bus.
@@ -518,6 +524,7 @@ impl Default for Config {
             cable: true,
             eq: EqSettings::default(),
             dynamics: DynSettings::default(),
+            passion: PassionSettings::default(),
         };
         let bus = |name: &str, connect: &[&str], cable: bool| BusConfig {
             name: name.into(),
@@ -965,6 +972,7 @@ impl Config {
                         "mono" => s.mono = parse_bool(v).map_err(err)?,
                         "routes" => s.routes = parse_routes(v).map_err(err)?,
                         "cable" => s.cable = parse_bool(v).map_err(err)?,
+                        "passion" => s.passion = PassionSettings::parse(v).map_err(err)?,
                         "connect" => {
                             check_connect(v).map_err(err)?;
                             if !strip_seen[i] {
@@ -1183,6 +1191,9 @@ impl Config {
             }
             write_eq(&mut o, &s.eq);
             write_dynamics(&mut o, &s.dynamics);
+            if s.passion != PassionSettings::default() {
+                let _ = writeln!(o, "passion = {}", s.passion.to_config());
+            }
         }
         for (i, b) in self.buses.iter().enumerate().filter(|&(i, _)| written(NUM_STRIPS + i)) {
             let _ = writeln!(o, "\n[bus.{}]", BUS_IDS[i]);
@@ -1276,6 +1287,7 @@ impl Config {
             p.routes.store(s.routes & crate::engine::ALL_BUSES, Relaxed);
             p.eq.apply(&s.eq);
             p.dynamics.apply(&s.dynamics);
+            p.passion.apply(&s.passion);
         }
         for (i, (b, p)) in self.buses.iter().zip(&sh.buses).enumerate() {
             p.gain_db.store(clamp_db(b.gain_db));
@@ -1302,6 +1314,7 @@ impl Config {
             s.routes = p.routes.load(Relaxed);
             s.eq = p.eq.settings();
             s.dynamics = p.dynamics.settings();
+            s.passion = p.passion.settings();
         }
         let sends = sh.bus_routes();
         for (i, (b, p)) in self.buses.iter_mut().zip(&sh.buses).enumerate() {
@@ -1793,6 +1806,22 @@ mod tests {
         assert!(Config::parse("[strip1]\nhum = 55\n").unwrap_err().msg.contains("hum"));
         assert!(Config::parse("[strip1]\nhum = off\n").is_ok());
         assert!(Config::parse("[strip1]\ndenoise_amount = 101\n").unwrap_err().msg.contains("out of range"));
+    }
+
+    #[test]
+    fn passion_round_trip() {
+        let mut c = Config::default();
+        assert!(!c.to_ini().contains("\npassion = "), "the default is not written");
+        c.strips[1].passion = PassionSettings { on: true, x: -0.3, y: 0.45 };
+        let text = c.to_ini();
+        assert!(text.contains("\npassion = on -0.30 0.45\n"), "{text}");
+        assert_eq!(Config::parse(&text).unwrap(), c);
+        let sh = crate::engine::Shared::new();
+        c.apply(&sh);
+        let mut back = Config::default();
+        back.capture(&sh);
+        assert_eq!(back.strips[1].passion, c.strips[1].passion);
+        assert!(Config::parse("[strip1]\npassion = on 1\n").unwrap_err().msg.contains("passion"));
     }
 
     #[test]

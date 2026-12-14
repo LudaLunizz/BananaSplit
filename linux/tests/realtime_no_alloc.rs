@@ -64,6 +64,9 @@ fn process_never_allocates() {
         sh.strips[s].mute.store(cycle % 7 == 0, SeqCst);
         sh.strips[s].solo.store(cycle % 11 == 0, SeqCst);
         sh.strips[s].mono.store(cycle % 3 == 0, SeqCst);
+        // the Passion Fruit pad: on and off, its echo fading in and out
+        let y = [1.0, 0.0, -0.6, 0.4][cycle % 4];
+        sh.strips[s].passion.apply(&bananasplit::passion::PassionSettings { on: cycle % 9 != 0, x: 0.5 - y, y });
         sh.strips[s].routes.store((cycle % 32) as u8, SeqCst);
         sh.buses[cycle % NUM_BUSES].mute.store(cycle % 5 == 0, SeqCst);
         // bus sends, loops included (the engine must keep them open), and

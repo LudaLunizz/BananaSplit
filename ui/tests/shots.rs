@@ -71,6 +71,10 @@ fn busy() -> State {
         c.gain = gains[i];
         c.routes = bits(routes[i]);
     }
+    for c in s.ch.iter_mut().take(STRIPS) {
+        c.pf = Some(bananasplit_ui::state::Pf::default());
+    }
+    s.ch[0].pf = Some(bananasplit_ui::state::Pf { on: true, x: -0.35, y: 0.5 });
     s.ch[0].trim = 6.0;
     s.ch[0].mono = true;
     if let Some(d) = s.ch[2].dynamics.as_mut() {
@@ -350,6 +354,14 @@ fn the_editors_open_and_send() {
     h.get_by_label("Reset bands").click();
     h.step();
     assert_eq!(sent.0.borrow().last().unwrap(), "op=eqreset&ch=0");
+    h.get_by_label("Close").click();
+    h.run_steps(3);
+    h.get_all_by_label("Passion Fruit").next().unwrap().click();
+    h.run_steps(4);
+    save(&mut h, "editor-passion.png");
+    h.get_by_label("Centre").click();
+    h.step();
+    assert_eq!(sent.0.borrow().last().unwrap(), "op=passion&ch=0&on=1&x=0.00&y=0.00");
     h.get_by_label("Close").click();
     h.run_steps(3);
     h.get_all_by_label("DYN").next().unwrap().click();
