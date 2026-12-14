@@ -11,6 +11,10 @@ the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
 ## [Unreleased]
 
+## [2.9.45] - 2026-12-14
+
+* **Passion Fruit pad on MIDI and API v1** ([#399](https://github.com/LudaLunizz/BananaSplit/issues/399)). Three new paths per input strip: `/strips/N/passion` (on/off), `/strips/N/passion/x` (warm to bright) and `/strips/N/passion/y` (soft to presence and echo), -1 to 1. A MIDI button or knob can be bound to each in the MIDI list, and API v1 can set, step and fade them.
+
 ## [2.9.44] - 2026-12-14
 
 * **Passion Fruit tone pad on every input strip** ([#399](https://github.com/LudaLunizz/BananaSplit/issues/399)). A round pad (the small round button beside DYN and EQ, or F on Linux; Windows and macOS have the same round pad in their own window) shapes a voice with one point: left warm, right bright, up adds presence and a light echo, down makes it softer. The centre is neutral and off passes the strip unchanged. It is saved with the settings and in scenes, and the local API sets it with `op=passion`.
