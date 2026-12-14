@@ -156,7 +156,7 @@ try:
     check(v1st['api'] == 1 and isinstance(v1st['rev'], int) and set(v1st) - {'api', 'rev'} == set(st), 'v1 state = api, rev + the state')
     v1doc = doc[doc.index('## API v1'):doc.index('## Errors')]
     paths = json.loads(req('GET', '/api/v1/paths')[1])['paths']
-    check(len(paths) == 1039, f'1039 v1 paths (got {len(paths)})')
+    check(len(paths) == 1063, f'1063 v1 paths (got {len(paths)})')
     kind_fields = {'flag': set(), 'text': set(), 'choice': {'choices'}, 'number': {'min', 'max', 'step', 'unit', 'fade'}}
     for pth in paths:
         tail = pth['path'].split('/')[-1] if '/sends/' not in pth['path'] else 'sends'
