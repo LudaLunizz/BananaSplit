@@ -585,7 +585,7 @@ fn run_gui(ctx: &mut Ctx, cfg: &mut Config, notes: Vec<String>, opts: &GuiOpts) 
         let (trev, tlist) = takes.snapshot();
         let scene_list = hub.scene_list();
         let mut update_json = String::new();
-        updater.json(&mut update_json, cfg.gui.auto_update);
+        gui::updater::json(&updater, &mut update_json, cfg.gui.auto_update);
         let rec_status = rec.status();
         let rec_settings = rec.settings();
         let vst = ctx.vban.status();
@@ -695,6 +695,7 @@ fn main() -> ExitCode {
             return app_window::main(&argv[2..]);
         }
     }
+    update::register();
     // Restarted after an update: the BananaSplit it replaces lets go first.
     update::wait_for_previous();
     let args = match parse_args() {

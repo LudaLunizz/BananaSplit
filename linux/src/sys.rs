@@ -203,31 +203,6 @@ pub fn remove_file_logged(path: impl AsRef<std::path::Path>) {
     }
 }
 
-/// Remove the folder `path` and what is in it if there is one; a failure is
-/// noted, not fatal.
-pub fn remove_dir_all_logged(path: impl AsRef<std::path::Path>) {
-    let path = path.as_ref();
-    if let Err(e) = std::fs::remove_dir_all(path)
-        && e.kind() != std::io::ErrorKind::NotFound
-    {
-        eprintln!("bananasplit: cannot remove {}: {e}", path.display());
-    }
-}
-
-/// The entries of the folder `path`: `None` when it does not exist, and (with
-/// a note) when it cannot be listed.
-pub fn read_dir_logged(path: impl AsRef<std::path::Path>) -> Option<std::fs::ReadDir> {
-    let path = path.as_ref();
-    match std::fs::read_dir(path) {
-        Ok(d) => Some(d),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(e) => {
-            eprintln!("bananasplit: cannot list {}: {e}", path.display());
-            None
-        }
-    }
-}
-
 /// The descriptors this process has open; none (with a note) when /proc cannot be listed.
 fn open_fds() -> Vec<c_int> {
     match std::fs::read_dir("/proc/self/fd") {
