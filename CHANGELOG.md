@@ -11,6 +11,10 @@ the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
 ## [Unreleased]
 
+## [2.9.42] - 2026-12-14
+
+* **Internal clean-up, no change in what the app does.** The updater was three near-identical copies (Linux, Windows, macOS); it is now one file in the core crate, about 4,100 lines fewer. The GUI layer's `mod.rs` shed the recordings list, the Soundboard files and the code that finds a running BananaSplit into files of their own.
+
 ## [2.9.41] - 2026-12-11
 
 * **Final logo everywhere.** The app icon is now the final pixel banana with the `>_` prompt in a green frame, on Linux, Windows and macOS. The tray icon (and the Windows taskbar and window icon, which come from it) shows the same logo instead of the old faders, with the red dot while recording.
