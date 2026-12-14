@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.44" date="2026-12-14">
+      <description>
+        <p>New Passion Fruit tone pad on every input strip: drag one point in a circle to make a voice warmer or brighter, add presence with a subtle echo, or soften it.</p>
+      </description>
+    </release>
     <release version="2.9.43" date="2026-12-14">
       <description>
         <p>Linux: the local API now checks who owns a connection by asking the kernel about that one connection, instead of reading a whole system table on every request.</p>
