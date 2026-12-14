@@ -454,6 +454,8 @@ Added after 2.9.2: the EQ bands, the gate and compressor settings, VBAN and the 
 | `/strips/{1-8}/duck/attack_ms`, `hold_ms`, `release_ms` | 1 to 1000, 0 to 3000, 10 to 5000 ms |
 | `/strips/{1-8}/clipguard` | on/off: the clip guard (a ceiling at the end of the strip) |
 | `/strips/{1-8}/clipguard/ceiling_db` | -24 to 0 dBFS |
+| `/strips/{1-8}/passion` | on/off: the Passion Fruit tone pad |
+| `/strips/{1-8}/passion/x`, `y` | -1 to 1: the pad's point, `x` warm to bright, `y` softer to presence and echo. A point outside the circle is pulled onto its edge, so setting one axis near ±1 can move the other |
 | `/vban/on` | on/off: VBAN as a whole |
 | `/vban/port` | The UDP port it listens on, 1 to 65535 |
 | `/vban/in/{1-8}/on` | on/off: incoming stream 1 to 8 |
