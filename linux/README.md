@@ -659,6 +659,10 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### What's new in 2.9.43
+
+* **Cheaper "is this connection mine?" check** (#406, PR #407). The local API answers only your own user, and the Linux build checked this by reading all of `/proc/net/tcp` on every request (the server closes each connection, so that is one read per request). It now asks the kernel about that single connection through a netlink `SOCK_DIAG` request (`linux/src/sockdiag.rs`): about 7.8 µs instead of about 1.2 ms. If the kernel refuses, it falls back to `/proc/net/tcp`. Windows and macOS are unchanged.
+
 ### What's new in 2.9.42
 
 * **One updater for all three systems** (#400, PR #401). The Linux, Windows and macOS updaters were about 90% the same code, 6,492 lines in all. They are now one file in the core crate (`core/src/update.rs`); each app only hands it the few things that need the system (closing inherited file handles before a restart, checking a process is alive, the Flatpak and system-path checks). Updates work as before, and errors are now logged the same way on every system.
