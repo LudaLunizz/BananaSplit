@@ -11,6 +11,10 @@ the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
 ## [Unreleased]
 
+## [2.9.43] - 2026-12-14
+
+* **Faster local-API owner check (Linux).** The local API answers only your own user, so for every request the app checks who owns the connection. It used to read the whole `/proc/net/tcp` table each time (about 1.2 ms with 45 connections); it now asks the kernel about that one connection (about 7.8 µs). If the kernel refuses, it falls back to the old way.
+
 ## [2.9.42] - 2026-12-14
 
 * **Internal clean-up, no change in what the app does.** The updater was three near-identical copies (Linux, Windows, macOS); it is now one file in the core crate, about 4,100 lines fewer. The GUI layer's `mod.rs` shed the recordings list, the Soundboard files and the code that finds a running BananaSplit into files of their own.

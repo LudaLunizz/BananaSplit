@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.43" date="2026-12-14">
+      <description>
+        <p>Linux: the local API now checks who owns a connection by asking the kernel about that one connection, instead of reading a whole system table on every request.</p>
+      </description>
+    </release>
     <release version="2.9.42" date="2026-12-14">
       <description>
         <p>Internal clean-up: one shared updater for Linux, Windows and macOS, and the GUI layer split into smaller files. Nothing changes in how the app works.</p>
