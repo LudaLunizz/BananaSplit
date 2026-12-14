@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.42" date="2026-12-14">
+      <description>
+        <p>Internal clean-up: one shared updater for Linux, Windows and macOS, and the GUI layer split into smaller files. Nothing changes in how the app works.</p>
+      </description>
+    </release>
     <release version="2.9.41" date="2026-12-11">
       <description>
         <p>The final pixel-banana logo as the app icon and the tray icon on every platform.</p>

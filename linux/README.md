@@ -659,6 +659,11 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### What's new in 2.9.42
+
+* **One updater for all three systems** (#400, PR #401). The Linux, Windows and macOS updaters were about 90% the same code, 6,492 lines in all. They are now one file in the core crate (`core/src/update.rs`); each app only hands it the few things that need the system (closing inherited file handles before a restart, checking a process is alive, the Flatpak and system-path checks). Updates work as before, and errors are now logged the same way on every system.
+* **`gui/mod.rs` split** (#402, PR #403). The recordings list, the Soundboard files and the code that finds a running BananaSplit moved into `gui/takes.rs`, `gui/soundboard.rs` and `gui/running.rs`. Nothing changes for the user.
+
 ### What's new in 2.9.41
 
 * **Final logo everywhere** (#394, PR #396). The app icon on Linux, Windows and macOS is the final pixel banana with the `>_` prompt in a green frame. The tray icon shows the same logo instead of the old faders (a red dot while recording); on Windows the taskbar and window icon follow it.
