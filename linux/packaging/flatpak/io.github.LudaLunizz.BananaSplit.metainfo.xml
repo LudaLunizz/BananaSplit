@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.47" date="2026-12-19">
+      <description>
+        <p>Two pixel-art themes: Pixel Core, the mixer as pixel art over a night valley, and Pixel Core Live, the same with drifting clouds and a blinking beacon.</p>
+      </description>
+    </release>
     <release version="2.9.46" date="2026-12-19">
       <description>
         <p>A fifth theme, Fire: embers on charcoal with gold inputs, red and pink buses and a flame by the name, in dark and light.</p>
