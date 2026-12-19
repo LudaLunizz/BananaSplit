@@ -10,6 +10,7 @@ part of the page the scenario is about). Old and new pages are then compared fil
 """
 import base64, copy, json, os, shutil, subprocess, sys, threading, time, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import canned16
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 label, page_path, platform, outdir = sys.argv[1:5]
@@ -21,6 +22,10 @@ canned = lambda n: json.load(open(f'{HERE}/canned/{n}.json'))
 # ---- the fake backend ----------------------------------------------------------------------
 STATE = canned('state')
 DEVICES = canned('devices')
+# a page from Potato size on (16 slots) gets the canned channels moved onto its slots; older pages get them as they are
+SIXTEEN = 'NUM_CH = 16' in PAGE
+if SIXTEEN: STATE, DEVICES = canned16.state(STATE), canned16.devices(DEVICES)
+slot = lambda i: canned16.SLOT[i] if SIXTEEN else i  # old channel index -> this page's
 if platform == 'linux':
     pass
 else:
@@ -196,15 +201,15 @@ try:
     if platform == 'linux' and js('return !!document.getElementById("fxdlg")'):  # pages with plug-ins
         load(); js('openFx(0)'); wait('document.querySelector("#fxparams .fxrow")', 'the plug-in parameters'); snap('fx', '#fxdlg')
         js('document.getElementById("fxclose").click()')
-    load(); js('toggleChanMenu(0)'); wait('document.querySelector("#cmenu .ci")', 'the strip menu'); snap('chanmenu-strip', '#cmenu')
-    load(); js('toggleChanMenu(7)'); wait('document.querySelector("#cmenu .ci")', 'the bus menu'); snap('chanmenu-bus', '#cmenu')
+    load(); js(f'toggleChanMenu({slot(0)})'); wait('document.querySelector("#cmenu .ci")', 'the strip menu'); snap('chanmenu-strip', '#cmenu')
+    load(); js(f'toggleChanMenu({slot(7)})'); wait('document.querySelector("#cmenu .ci")', 'the bus menu'); snap('chanmenu-bus', '#cmenu')
     if platform != 'linux':
         load(); js('document.getElementById("menubtn").click()'); js('document.getElementById("m-cables").click()')
         wait('document.getElementById("cab-state").innerText.indexOf("Looking") < 0', 'the cables report'); snap('cables', '#cabdlg')
         load(welcome=True)
         wait('document.getElementById("cabdlg").open', 'the welcome dialog'); wait('document.getElementById("cab-state").innerText.indexOf("Looking") < 0', 'the cables report')
         snap('welcome', '#cabdlg')
-        load(nocables=True); js('toggleChanMenu(0)'); wait('document.querySelector("#cmenu .ci")', 'the strip menu'); snap('chanmenu-nocables', '#cmenu')
+        load(nocables=True); js(f'toggleChanMenu({slot(0)})'); wait('document.querySelector("#cmenu .ci")', 'the strip menu'); snap('chanmenu-nocables', '#cmenu')
         js('(function(){const b=[...document.querySelectorAll("#cmenu .ci")].find(x=>!x.disabled && /cable|BlackHole|Splitter|CABLE/i.test(x.innerText)); if(b) b.click();})()')
         time.sleep(0.6); snap('chanmenu-nocables-click', '#cabdlg')
     print(f'[{label}/{platform}] {len(os.listdir(outdir)) // 2} scenarios -> {outdir}')

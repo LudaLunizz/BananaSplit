@@ -21,6 +21,10 @@ done
 python3 compare.py out        # "ALL IDENTICAL", or what differs, per system and scenario
 ```
 
+The canned files are the 11 channels of before Potato size (6 inputs, V1-V3, B1-B2). For a page with 16 slots
+(8 inputs, V1-V5, B1-B3: `NUM_CH = 16`), `canned16.py` moves them onto their slots and adds the layout, as a real
+BananaSplit sends them; older pages get them unchanged, so old and new can still be compared.
+
 Needs Firefox and `geckodriver` on the PATH (the snap's `/snap/bin/geckodriver` is
 tried as well). Rendering is deterministic, so identical pixels mean identical
 pages; a difference you meant to make shows up as exactly that.

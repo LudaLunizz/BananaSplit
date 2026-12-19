@@ -10,6 +10,7 @@ take times are made up (192.0.2.x is the documentation range).
 """
 import base64, copy, glob, json, os, re, shutil, subprocess, sys, threading, time, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import canned16
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 outdir = sys.argv[1]
@@ -93,6 +94,8 @@ DEVICES = {'cables': {'ok': True, 'none': False, 'why': ''}, 'pulse': True,
     'ch': [{'id': IDS_[i], 'cable': {'on': i in (1, 2, 3, 4, 9, 10), 'name': CABLE(i)},
             'conn': {0: [YETI], 1: [], 6: [ALC], 7: [YETI], 10: ['OBS']}.get(i, []), 'connect': {0: ['@default']}.get(i, [])} for i in range(11)]}
 
+DEVICES = canned16.devices(DEVICES)
+
 
 def lived_in(s):
     s['sr'], s['cpu'], s['xruns'], s['rtt'], s['status'] = 48000, 3.2, 0, 8.0, ''
@@ -125,6 +128,7 @@ def lived_in(s):
 def state_json():
     s = copy.deepcopy(STATE)
     lived_in(s)
+    canned16.state(s)
     s['app']['platform'] = platform
     if platform != 'linux':
         s['app']['welcome'] = mode['welcome']
@@ -203,8 +207,11 @@ gd = subprocess.Popen([shutil.which('geckodriver') or '/snap/bin/geckodriver', '
 def call(method, path, body=None):
     req = urllib.request.Request(f'http://127.0.0.1:{GD}{path}', data=None if body is None else json.dumps(body).encode(),
                                  method=method, headers={'Content-Type': 'application/json'})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        return json.load(r)['value']
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return json.load(r)['value']
+    except urllib.error.HTTPError as e:  # WebDriver puts the real reason in the body
+        raise RuntimeError(f'{method} {path}: {e.read().decode(errors="replace")[:600]}') from None
 
 
 for _ in range(50):
@@ -266,7 +273,7 @@ try:
     go('dark'); shot('dark')
     go('light'); shot('light')
     go('dark'); js('toggleChanMenu(1)'); wait('document.querySelector("#cmenu .ci")', 'the strip menu'); shot('menu-strip')
-    go('dark'); js('toggleChanMenu(9)'); wait('document.querySelector("#cmenu .ci")', 'the bus menu'); shot('menu-bus')
+    go('dark'); js(f'toggleChanMenu({canned16.SLOT[9]})'); wait('document.querySelector("#cmenu .ci")', 'the bus menu'); shot('menu-bus')
     go('dark'); js('document.getElementById("vbanbtn").click()'); time.sleep(0.6); shot('vban')
     print(f'{len(os.listdir(outdir))} screenshots -> {outdir}')
 finally:
