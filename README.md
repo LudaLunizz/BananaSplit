@@ -327,7 +327,7 @@ Developed with help from Claude Code; every change is reviewed, tested in CI and
 
 ## License
 
-Copyright © 2026 the BananaSplit authors.
+Copyright © 2026 LudaLunizz and the BananaSplit authors.
 
 BananaSplit is free software: you can redistribute it and/or modify it under the terms of the [GNU General Public License](LICENSE) as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; see the license for details.
 
