@@ -11,6 +11,8 @@ the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
 ## [Unreleased]
 
+* **Two pixel-art themes, Pixel Core and Pixel Core Live** ([#420](https://github.com/LudaLunizz/BananaSplit/issues/420)): MENU ▸ Theme ▸ **Pixel Core**, the mixer drawn as pixel art over Console (square corners, stepped bevels, pixel faders and knobs) on a night valley rendered with the pixelcore engine. **Pixel Core Live** is the same with the valley moving: clouds drift and a beacon blinks, in a loop. It costs a little CPU while the window is open, and shows no backdrop with reduced motion. Two CSS files, `gui/themes/pixelcore.css` and `gui/themes/pixelcore-live.css`.
+
 ## [2.9.46] - 2026-12-19
 
 * **A fifth theme, Fire**: MENU ▸ Theme ▸ **Fire**, embers on charcoal over Classic, in Dark and Light: gold input strips, red and pink buses, orange recorder, meters from gold through orange to a glowing red, and a flame by the BananaSplit name that flickers three times at start and then stands still (not at all with reduced motion). One CSS file, `gui/themes/fire.css`.
