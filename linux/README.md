@@ -659,6 +659,11 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### What's new in 2.9.46
+
+* **A fifth theme, Fire** (#414). MENU ▸ Theme ▸ **Fire**: embers on charcoal over Classic, in Dark and Light. Gold input strips, red and pink buses, an orange recorder, meters from gold through orange to a glowing red, and a flame by the BananaSplit name that flickers three times at start and then stands still (not at all with reduced motion). One CSS file, `gui/themes/fire.css`.
+* **New README pictures** (#415). The screenshot scripts work again on the 16-slot page, and the pictures show the current window.
+
 ### What's new in 2.9.45
 
 * **Passion Fruit pad on MIDI and API v1** (#399). Each input strip has three new API v1 paths: `/strips/N/passion` (on/off), `/strips/N/passion/x` (warm −1 to bright +1) and `/strips/N/passion/y` (soft −1 to presence and echo +1). They are in the MIDI list, so a button can switch the pad and a knob or fader can move each axis; API v1 can set, step and fade them. A knob moves the point but does not switch the pad on. As in the pad, a point outside the circle is pulled onto its edge.

@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.46" date="2026-12-19">
+      <description>
+        <p>A fifth theme, Fire: embers on charcoal with gold inputs, red and pink buses and a flame by the name, in dark and light.</p>
+      </description>
+    </release>
     <release version="2.9.45" date="2026-12-14">
       <description>
         <p>The Passion Fruit tone pad can now be controlled from MIDI controllers and the scripting API: on/off and each axis of the pad.</p>

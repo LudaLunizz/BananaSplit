@@ -11,6 +11,8 @@ the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
 ## [Unreleased]
 
+## [2.9.46] - 2026-12-19
+
 * **A fifth theme, Fire**: MENU ▸ Theme ▸ **Fire**, embers on charcoal over Classic, in Dark and Light: gold input strips, red and pink buses, orange recorder, meters from gold through orange to a glowing red, and a flame by the BananaSplit name that flickers three times at start and then stands still (not at all with reduced motion). One CSS file, `gui/themes/fire.css`.
 
 ## [2.9.45] - 2026-12-14
