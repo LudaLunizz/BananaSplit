@@ -11,6 +11,8 @@ the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
 ## [Unreleased]
 
+## [2.9.48] - 2026-12-19
+
 * **Pixel Core: more see-through strips, and Pixel Core Live is gone** ([#424](https://github.com/LudaLunizz/BananaSplit/issues/424)). The strips and panels let more of the night valley through. The moving version added little for its CPU cost, so it was removed; if you had it picked, the mixer shows Classic until you pick another theme.
 
 ## [2.9.47] - 2026-12-19

@@ -659,6 +659,10 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### What's new in 2.9.48
+
+* **Pixel Core, clearer** (#424). The strips and panels of the Pixel Core theme are more see-through, so more of the night valley shows. **Pixel Core Live is removed**: the moving backdrop added little for its CPU cost. If you had it picked, the mixer shows Classic until you pick another theme.
+
 ### What's new in 2.9.47
 
 * **Two pixel-art themes, Pixel Core and Pixel Core Live** (#420). MENU ▸ Theme ▸ **Pixel Core**: the mixer drawn as pixel art over Console (square corners, stepped bevels, pixel faders and knobs) on a night valley made with the pixelcore engine. **Pixel Core Live** is the same valley in motion: clouds drift and a beacon blinks, in a loop. Live costs a little CPU while the window is open and shows no backdrop with reduced motion. Both are made for Dark mode. Two CSS files, `gui/themes/pixelcore.css` and `gui/themes/pixelcore-live.css`.
