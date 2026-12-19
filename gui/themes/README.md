@@ -65,7 +65,9 @@ also keep these, since the check cannot see them:
 - `content:` adds decoration, not text that could be taken for the app's own
   (no fake messages or buttons);
 - motion respects `@media (prefers-reduced-motion: reduce)`, and nothing moves
-  forever: the mixer runs all day, and repaints cost CPU.
+  forever: the mixer runs all day, and repaints cost CPU. The one exception is a
+  theme made to move, which says so in its name (like Pixel Core Live) and
+  stands still with reduced motion.
 
 ## Try it
 
