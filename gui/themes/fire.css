@@ -1,0 +1,60 @@
+/* name: Fire
+   author: LudaLunizz
+   base: classic
+*/
+/* Fire: embers on charcoal. Gold inputs, hot red and pink buses, orange brand.
+   Static: one short flicker of the flame at start, no endless motion. */
+:root[data-look] {
+  --bg:#0f0806; --panel:#170b07; --panel-edge:#3a1a0e;
+  --card:#1b0e09; --card-edge:#3f1f12; --sunk:#0a0504;
+  --raised:#2a140c; --raised-edge:#5a2a16; --row:#21110a; --chip:#24120b;
+  --off:#2e1a12; --wave-dim:#6a3418;
+  --knob:#2a150c; --knob-ring:#8a4420; --tick:#5a3020; --slot-line:#3d2216;
+  --cap:#ffe3c4; --cap-edge:#c9773d;
+  --text:#fbe9dc; --muted:#c79a80; --dim:#6e4a38;
+  --green:#ffc23d; --teal:#ff8a1f; --purple:#ff4d8d; --blue:#ff5a36;
+  --amber:#ffb020; --red:#ff3b30; --sel:#ff7a1a; --focus:#ffd24a;
+  --overlay:rgba(12,5,3,.82); --seg-muted:#7a5a4a;
+  --limit:#ffe066; --listen:#7ec8ff; --streamed:#ffe066;
+  --fire-glow:#ff5a1a; --fire-deep:#3a1206;
+  --fire-flame:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2032%22%3E%3Cpath%20fill%3D%22%23e8261c%22%20d%3D%22M12%201C13%207%2019%2010%2020%2018C21%2025%2017%2031%2012%2031C7%2031%203%2027%203%2021C3%2016%206%2014%207%209C9%2012%209%2014%2010%2015C11%2011%2011%206%2012%201Z%22%2F%3E%3Cpath%20fill%3D%22%23ff7a1a%22%20d%3D%22M12%2010C13%2014%2017%2017%2017%2022C17%2027%2015%2030%2012%2030C9%2030%207%2027%207%2024C7%2021%209%2020%2010%2017C11%2019%2011%2020%2012%2021C12%2018%2012%2014%2012%2010Z%22%2F%3E%3Cpath%20fill%3D%22%23ffd24a%22%20d%3D%22M12%2018C13%2021%2015%2023%2015%2026C15%2028.5%2013.5%2030%2012%2030C10.5%2030%209%2028.5%209%2027C9%2025%2010%2024%2011%2022.5C11.5%2023.5%2012%2024%2012%2024.5C12%2022%2012%2020%2012%2018Z%22%2F%3E%3C%2Fsvg%3E");
+  color-scheme:dark;
+}
+:root[data-look][data-theme="light"] {
+  --bg:#f8ece2; --panel:#fff6ee; --panel-edge:#ecc9ae; --card:#fffaf5; --card-edge:#efd2bc;
+  --sunk:#f1e0d2; --raised:#fbeadc; --raised-edge:#e2b796; --row:#fdf1e7; --chip:#f9e6d6;
+  --off:#ead2c0; --wave-dim:#f0b48a;
+  --knob:#f7e2d0; --knob-ring:#c98656; --tick:#d9ad8c; --slot-line:#e5c2a6;
+  --cap:#ffffff; --cap-edge:#c9773d;
+  --text:#2a120a; --muted:#7f5440; --dim:#c4a08a;
+  --green:#b86e00; --teal:#d2540a; --purple:#b8236a; --blue:#c43d1e;
+  --amber:#a86a00; --red:#c8221a; --sel:#d2540a; --focus:#9a4a00;
+  --overlay:rgba(248,236,226,.84); --seg-muted:#b39a8a;
+  --limit:#9a7a00; --listen:#1f6fd8; --streamed:#a88400;
+  --fire-glow:#ff9a5a; --fire-deep:#ffd9bd;
+  color-scheme:light;
+}
+/* the fire under the desk: a static glow from the bottom edge */
+html,body { background:radial-gradient(130% 55% at 50% 115%, var(--fire-deep) 0%, transparent 62%) var(--bg) fixed; }
+.top { background:linear-gradient(180deg, color-mix(in srgb, var(--fire-glow) 9%, var(--panel)), var(--panel)); border-top:2px solid color-mix(in srgb, var(--fire-glow) 55%, var(--panel-edge)); }
+.brand { position:relative; padding-left:38px; }
+.look-title { display:block; position:absolute; left:0; top:50%; width:28px; height:38px; margin-top:-21px; background:var(--fire-flame) center/contain no-repeat; transform-origin:50% 100%; animation:fire-flicker 1.4s ease-in-out 3; }
+@keyframes fire-flicker { 0%,100% { transform:scale(1,1); } 30% { transform:scale(.94,1.06) skewX(-2deg); } 65% { transform:scale(1.04,.96) skewX(2deg); } }
+.brand .logo { color:var(--teal); background:linear-gradient(180deg, var(--focus) 0%, var(--teal) 55%, var(--red) 100%); -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent; }
+.brand .logo #egg { -webkit-text-fill-color:var(--red); }
+.card, .strip { box-shadow:inset 0 1px 0 color-mix(in srgb, var(--fire-glow) 10%, transparent); }
+.strip.sel { box-shadow:0 0 0 1px var(--sel), 0 0 16px color-mix(in srgb, var(--sel) 35%, transparent); }
+.group > h2 { color:var(--teal); }
+.knob { box-shadow:inset 0 0 0 1.5px var(--knob-ring), 0 0 8px color-mix(in srgb, var(--fire-glow) 18%, transparent); }
+.knob::after { box-shadow:0 0 6px var(--acc); }
+.seg.g { background:var(--green); } .seg.a { background:#ff8a1f; } .seg.r { background:var(--red); box-shadow:0 0 6px var(--red); }
+:root[data-look][data-theme="light"] .seg.a { background:#e0640c; }
+.fader .capf { background:linear-gradient(180deg, var(--cap) 0%, color-mix(in srgb, var(--fire-glow) 30%, var(--cap)) 100%); }
+.fader .slot { box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--fire-glow) 18%, transparent); }
+.btn.mute[aria-pressed="true"] { box-shadow:0 0 10px color-mix(in srgb, var(--red) 40%, transparent); }
+.transport .t-rec.on { box-shadow:0 0 14px color-mix(in srgb, var(--red) 45%, transparent); }
+.tool.primary { color:#1a0a04; }
+.pill[aria-pressed="true"] { color:#1a0a04; }
+::selection { background:var(--teal); color:#1a0a04; }
+* { scrollbar-color:var(--raised-edge) var(--sunk); }
+@media (prefers-reduced-motion:reduce) { .look-title { animation:none; } }
