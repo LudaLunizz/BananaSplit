@@ -659,6 +659,10 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### What's new in 2.9.47
+
+* **Two pixel-art themes, Pixel Core and Pixel Core Live** (#420). MENU ▸ Theme ▸ **Pixel Core**: the mixer drawn as pixel art over Console (square corners, stepped bevels, pixel faders and knobs) on a night valley made with the pixelcore engine. **Pixel Core Live** is the same valley in motion: clouds drift and a beacon blinks, in a loop. Live costs a little CPU while the window is open and shows no backdrop with reduced motion. Both are made for Dark mode. Two CSS files, `gui/themes/pixelcore.css` and `gui/themes/pixelcore-live.css`.
+
 ### What's new in 2.9.46
 
 * **A fifth theme, Fire** (#414). MENU ▸ Theme ▸ **Fire**: embers on charcoal over Classic, in Dark and Light. Gold input strips, red and pink buses, an orange recorder, meters from gold through orange to a glowing red, and a flame by the BananaSplit name that flickers three times at start and then stands still (not at all with reduced motion). One CSS file, `gui/themes/fire.css`.
