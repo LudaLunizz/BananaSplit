@@ -33,7 +33,7 @@
 - **Multitrack recorder (MP3 or WAV) and player**, plus saved **scenes**. The recorder stops cleanly, and won't start, when less than 1 GB is free on its disk.
 - **Borders that tell you at a glance what a channel does.** Green: the selected channel. Blue: the buses playing to the output you listen on. Red: the channels being recorded. Yellow: the buses an app (Discord, OBS) takes sound from (Linux). Several can stack as rings.
 - **MIDI controllers.** Learn any fader, knob or button of a hardware MIDI controller to a fader, gain, pan, mute, solo, route, EQ (each band's frequency, gain and Q too), gate and compressor setting, limiter, record arm, player, VBAN stream or scene; motorised faders and LEDs follow along ([MIDI guide](docs/midi.md)). The same commands are open to scripts and decks through the documented [API v1](docs/api.md).
-- **Themes, and you can make your own.** Classic, Console, Milky Way (a moving night sky) and [STINKY.WAY](#themes), each in Dark and Light. A theme is one CSS file: [make one](gui/themes/README.md) and it ships with the next release, with your name on it.
+- **Themes, and you can make your own.** Classic, Console, Milky Way (a moving night sky), [STINKY.WAY](#themes) and [Fire](#themes), each in Dark and Light. A theme is one CSS file: [make one](gui/themes/README.md) and it ships with the next release, with your name on it.
 - **Desktop app** with its own window and tray icon. Also runs in a terminal or headless as a service.
 - **Updates itself** from the GitHub releases, installing only releases signed with BananaSplit's release key: on request (Menu ▸ Check for updates…), or automatically once you switch that on (off by default).
 
@@ -315,6 +315,7 @@ MENU ▸ Theme switches the whole look of the mixer page: the Linux window, and 
 | Console | BananaSplit |
 | Milky Way | BananaSplit |
 | STINKY.WAY: a black and green terminal look with a pixel skull | [StinkWind](https://github.com/StinkWind) |
+| Fire: embers on charcoal, gold inputs, red and pink buses, a flame by the name | [LudaLunizz](https://github.com/LudaLunizz) |
 
 **Make your own.** A theme is a single CSS file in [`gui/themes/`](gui/themes/README.md): no Rust, HTML or JavaScript to touch, and it shows up in the menu by itself. Every theme is checked on each build and in CI (CSS only, nothing loaded from outside) and read by a maintainer before it goes in. Send it as a pull request, or use the [Share a theme](https://github.com/LudaLunizz/BananaSplit/issues/new?template=theme.yml) form.
 

@@ -11,6 +11,8 @@ the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
 ## [Unreleased]
 
+* **A fifth theme, Fire**: MENU ▸ Theme ▸ **Fire**, embers on charcoal over Classic, in Dark and Light: gold input strips, red and pink buses, orange recorder, meters from gold through orange to a glowing red, and a flame by the BananaSplit name that flickers three times at start and then stands still (not at all with reduced motion). One CSS file, `gui/themes/fire.css`.
+
 ## [2.9.45] - 2026-12-14
 
 * **Passion Fruit pad on MIDI and API v1** ([#399](https://github.com/LudaLunizz/BananaSplit/issues/399)). Three new paths per input strip: `/strips/N/passion` (on/off), `/strips/N/passion/x` (warm to bright) and `/strips/N/passion/y` (soft to presence and echo), -1 to 1. A MIDI button or knob can be bound to each in the MIDI list, and API v1 can set, step and fade them.
