@@ -659,6 +659,10 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### What's new in 2.9.49
+
+* **MENU ▸ Theme is a dropdown list** (#428). With six themes the row of buttons had grown too wide; one list now holds every theme, and themes added later join it without widening the menu.
+
 ### What's new in 2.9.48
 
 * **Pixel Core, clearer** (#424). The strips and panels of the Pixel Core theme are more see-through, so more of the night valley shows. **Pixel Core Live is removed**: the moving backdrop added little for its CPU cost. If you had it picked, the mixer shows Classic until you pick another theme.

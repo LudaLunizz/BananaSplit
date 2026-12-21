@@ -11,6 +11,8 @@ the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
 ## [Unreleased]
 
+## [2.9.49] - 2026-12-21
+
 * **MENU ▸ Theme is a dropdown list** ([#428](https://github.com/LudaLunizz/BananaSplit/issues/428)). With six themes the row of buttons had grown too wide; one list now holds every theme, and new ones join it without widening the menu.
 
 ## [2.9.48] - 2026-12-19
