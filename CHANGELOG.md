@@ -11,6 +11,8 @@ the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
 ## [Unreleased]
 
+* **MENU ▸ Theme is a dropdown list** ([#428](https://github.com/LudaLunizz/BananaSplit/issues/428)). With six themes the row of buttons had grown too wide; one list now holds every theme, and new ones join it without widening the menu.
+
 ## [2.9.48] - 2026-12-19
 
 * **Pixel Core: more see-through strips, and Pixel Core Live is gone** ([#424](https://github.com/LudaLunizz/BananaSplit/issues/424)). The strips and panels let more of the night valley through. The moving version added little for its CPU cost, so it was removed; if you had it picked, the mixer shows Classic until you pick another theme.

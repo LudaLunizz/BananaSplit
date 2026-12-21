@@ -145,23 +145,19 @@ pub struct ThemeSheet {
 
 include!(concat!(env!("OUT_DIR"), "/themes.rs"));
 
-/// `html` with each theme's `<style>` and its button in MENU ▸ Theme.
+/// `html` with each theme's `<style>` and its entry in the MENU ▸ Theme list.
 /// Their text was checked at build time: no `<` in the CSS, plain words in the rest.
 fn with_themes(html: &str, themes: &[ThemeSheet]) -> String {
-    let (mut styles, mut buttons) = (String::new(), String::new());
+    let (mut styles, mut options) = (String::new(), String::new());
     for t in themes {
         let _ = writeln!(
             styles,
             "<style data-look=\"{}\" data-base=\"{}\" media=\"not all\">\n{}\n</style>",
             t.id, t.base, t.css
         );
-        let _ = write!(
-            buttons,
-            "<button data-look-v=\"{}\" title=\"{} by {}\">{}</button>",
-            t.id, t.name, t.author, t.name
-        );
+        let _ = write!(options, "<option value=\"{}\" title=\"{} by {}\">{}</option>", t.id, t.name, t.author, t.name);
     }
-    html.replacen("<!-- THEMES: ", &format!("{styles}<!-- THEMES: "), 1).replacen("<!-- THEME BUTTONS -->", &buttons, 1)
+    html.replacen("<!-- THEMES: ", &format!("{styles}<!-- THEMES: "), 1).replacen("<!-- THEME OPTIONS -->", &options, 1)
 }
 /// The touch deck at `/deck` (shared: `core/src/deck.html`).
 const DECK: &str = bananasplit::DECK_PAGE;
@@ -2988,10 +2984,10 @@ mod theme_tests {
                 PAGE.contains(&format!("<style data-look=\"{}\" data-base=\"{}\" media=\"not all\">", t.id, t.base))
             );
             assert!(PAGE.contains(&format!(
-                "<button data-look-v=\"{}\" title=\"{} by {}\">{}</button>",
+                "<option value=\"{}\" title=\"{} by {}\">{}</option>",
                 t.id, t.name, t.author, t.name
             )));
         }
-        assert!(!PAGE.contains("<!-- THEME BUTTONS -->"));
+        assert!(!PAGE.contains("<!-- THEME OPTIONS -->"));
     }
 }
