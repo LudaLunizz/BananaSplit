@@ -11,6 +11,12 @@
 //! V1 -16.2 -23.5 OnePlus Nord Buds 3 Pro + Starship/Matisse HD Audio Controller Analog Stereo
 //! ```
 //!
+//! Only real devices count (ports JACK flags as physical): an app's virtual
+//! sink such as `vencord-sink` comes and goes with the app and would give
+//! the bus other levels each time. A new set is used once it has held for
+//! a second, so a device that connects one port at a time gets no entry of
+//! its own for the half-connected set.
+//!
 //! While a set plays, what the user does with the fader and the limiter is
 //! remembered for that set; a bus with nothing connected is left alone. The
 //! menu item "Levels follow the output device" turns it off (`device_levels
@@ -19,8 +25,12 @@
 use bananasplit::engine::{BUS_IDS, NUM_BUSES, bus_index};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 const FILE: &str = "device-levels";
+
+/// How long a new device set must hold before its levels are used.
+const SETTLE: Duration = Duration::from_secs(1);
 
 /// A bus's fader and limiter, dB.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -35,12 +45,15 @@ pub struct DeviceLevels {
     slots: BTreeMap<(usize, String), Levels>,
     /// The device set each bus plays on now (`None`: not seen yet).
     current: [Option<String>; NUM_BUSES],
+    /// A new set each bus plays on, and since when (not used before [`SETTLE`]).
+    pending: [Option<(String, Instant)>; NUM_BUSES],
     dirty: bool,
 }
 
-/// The key of the devices a bus is connected to (`None`: none).
-pub fn key(clients: &[String]) -> Option<String> {
-    let mut names: Vec<&str> = clients.iter().map(|c| strip_serial(c)).collect();
+/// The key of the real devices a bus is connected to (`None`: none);
+/// `physical` holds the JACK clients with physical ports.
+pub fn key(clients: &[String], physical: &[String]) -> Option<String> {
+    let mut names: Vec<&str> = clients.iter().filter(|c| physical.contains(c)).map(|c| strip_serial(c)).collect();
     names.sort_unstable();
     names.dedup();
     (!names.is_empty()).then(|| names.join(" + "))
@@ -83,21 +96,33 @@ impl DeviceLevels {
     pub fn load(config: &Path) -> DeviceLevels {
         let path = config.parent().map_or_else(|| PathBuf::from(FILE), |d| d.join(FILE));
         let slots = std::fs::read_to_string(&path).map(|t| parse(&t)).unwrap_or_default();
-        DeviceLevels { path, slots, current: Default::default(), dirty: false }
+        DeviceLevels { path, slots, current: Default::default(), pending: Default::default(), dirty: false }
     }
 
     /// Forget which devices each bus was on (after the feature was off: the
     /// next look puts back the levels of what plays then).
     pub fn reset(&mut self) {
         self.current = Default::default();
+        self.pending = Default::default();
+    }
+
+    /// Drop the sets that hold `client`, a bus's connection that is no real
+    /// device (versions before 2.9.51 kept levels for those too).
+    pub fn forget(&mut self, client: &str) {
+        let name = strip_serial(client);
+        let before = self.slots.len();
+        self.slots.retain(|(_, dev), _| !dev.split(" + ").any(|d| d == name));
+        self.dirty |= self.slots.len() != before;
     }
 
     /// Bus `bus` plays on the devices `dev` with the levels `now`. Returns the
     /// levels to put on the bus when the devices changed to a set with
-    /// levels of its own; otherwise remembers `now` for this set.
-    pub fn step(&mut self, bus: usize, dev: Option<String>, now: Levels) -> Option<Levels> {
+    /// levels of its own; otherwise remembers `now` for this set. `at` is
+    /// the time of this look.
+    pub fn step(&mut self, bus: usize, dev: Option<String>, now: Levels, at: Instant) -> Option<Levels> {
         let dev = dev?; // nothing connected (or not yet): leave it alone
         if self.current[bus].as_ref() == Some(&dev) {
+            self.pending[bus] = None;
             let slot = self.slots.entry((bus, dev)).or_insert(now);
             if *slot != now {
                 *slot = now;
@@ -105,6 +130,19 @@ impl DeviceLevels {
             }
             return None;
         }
+        // a new set: used once it has held for SETTLE, remembered by nothing before
+        match &self.pending[bus] {
+            Some((p, since)) if *p == dev => {
+                if at.saturating_duration_since(*since) < SETTLE {
+                    return None;
+                }
+            }
+            _ => {
+                self.pending[bus] = Some((dev, at));
+                return None;
+            }
+        }
+        self.pending[bus] = None;
         self.current[bus] = Some(dev.clone());
         match self.slots.get(&(bus, dev.clone())) {
             Some(l) if *l != now => Some(*l),
@@ -137,13 +175,65 @@ mod tests {
         Levels { gain_db, limit_db }
     }
 
+    /// `step`, looked at twice a settling time apart (a new set is used then).
+    fn settled(d: &mut DeviceLevels, bus: usize, dev: Option<String>, now: Levels) -> Option<Levels> {
+        let t = Instant::now();
+        d.step(bus, dev.clone(), now, t);
+        d.step(bus, dev, now, t + SETTLE)
+    }
+
     #[test]
     fn the_key_drops_the_serial_and_sorts() {
-        let k = key(&["Starship Analog".into(), "OnePlus Nord Buds 3 Pro-283".into()]);
+        let devs: Vec<String> = vec!["Starship Analog".into(), "OnePlus Nord Buds 3 Pro-283".into()];
+        let k = key(&devs, &devs);
         assert_eq!(k.as_deref(), Some("OnePlus Nord Buds 3 Pro + Starship Analog"));
-        assert_eq!(key(&[]), None);
+        assert_eq!(key(&[], &devs), None);
         assert_eq!(strip_serial("USB-"), "USB-");
         assert_eq!(strip_serial("-12"), "-12");
+    }
+
+    #[test]
+    fn virtual_sinks_are_no_devices() {
+        let phys: Vec<String> = vec!["Spk".into()];
+        let with: Vec<String> = vec!["Spk".into(), "vencord-sink".into()];
+        assert_eq!(key(&with, &phys), key(&phys, &phys));
+        assert_eq!(key(&["vencord-sink".into()], &phys), None);
+        let mut d = DeviceLevels {
+            path: PathBuf::new(),
+            slots: parse("B2 0 -7.1 vencord-sink\nB2 0 -9.6 Spk + vencord-sink\nB2 0 1 Spk\n"),
+            current: Default::default(),
+            pending: Default::default(),
+            dirty: false,
+        };
+        d.forget("vencord-sink-12");
+        assert_eq!(d.slots.len(), 1);
+        assert!(d.dirty);
+    }
+
+    #[test]
+    fn a_set_that_does_not_hold_for_a_second_changes_nothing() {
+        let t = Instant::now();
+        let ms = |n| t + Duration::from_millis(n);
+        let mut d = DeviceLevels {
+            path: PathBuf::new(),
+            slots: BTreeMap::new(),
+            current: Default::default(),
+            pending: Default::default(),
+            dirty: false,
+        };
+        let (a, ab) = (Some("A".to_string()), Some("A + B".to_string()));
+        d.step(0, ab.clone(), lv(0.0, 0.0), ms(0));
+        d.step(0, ab.clone(), lv(0.0, 0.0), ms(1000)); // A + B in use
+        d.slots.insert((0, "A".into()), lv(-20.0, -20.0));
+        // B drops out for half a second
+        assert_eq!(d.step(0, a.clone(), lv(0.0, 0.0), ms(2000)), None);
+        assert_eq!(d.step(0, a.clone(), lv(5.0, 5.0), ms(2500)), None);
+        assert_eq!(d.step(0, ab.clone(), lv(5.0, 5.0), ms(2600)), None);
+        assert_eq!(d.slots[&(0, "A".to_string())], lv(-20.0, -20.0)); // A's levels untouched
+        assert_eq!(d.slots[&(0, "A + B".to_string())], lv(5.0, 5.0)); // the change stays with A + B
+        // B gone for good: A's levels after a second
+        assert_eq!(d.step(0, a.clone(), lv(5.0, 5.0), ms(3000)), None);
+        assert_eq!(d.step(0, a, lv(5.0, 5.0), ms(4000)), Some(lv(-20.0, -20.0)));
     }
 
     #[test]
@@ -152,18 +242,18 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let mut d = DeviceLevels::load(&dir.join("bananasplit.ini"));
         let (spk, both) = (Some("Spk".to_string()), Some("Buds + Spk".to_string()));
-        assert_eq!(d.step(0, None, lv(0.0, 12.0)), None); // nothing connected yet
-        assert_eq!(d.step(0, spk.clone(), lv(4.0, -6.0)), None); // first seen: remembered
-        assert_eq!(d.step(0, both.clone(), lv(4.0, -6.0)), None); // new set starts from the same
-        assert_eq!(d.step(0, both.clone(), lv(-16.0, -23.0)), None); // turned down with the buds on
-        assert_eq!(d.step(0, spk.clone(), lv(-16.0, -23.0)), Some(lv(4.0, -6.0))); // buds gone
-        assert_eq!(d.step(0, spk.clone(), lv(4.0, -6.0)), None);
-        assert_eq!(d.step(0, both.clone(), lv(4.0, -6.0)), Some(lv(-16.0, -23.0))); // buds back
+        assert_eq!(settled(&mut d, 0, None, lv(0.0, 12.0)), None); // nothing connected yet
+        assert_eq!(settled(&mut d, 0, spk.clone(), lv(4.0, -6.0)), None); // first seen: remembered
+        assert_eq!(settled(&mut d, 0, both.clone(), lv(4.0, -6.0)), None); // new set starts from the same
+        assert_eq!(settled(&mut d, 0, both.clone(), lv(-16.0, -23.0)), None); // turned down with the buds on
+        assert_eq!(settled(&mut d, 0, spk.clone(), lv(-16.0, -23.0)), Some(lv(4.0, -6.0))); // buds gone
+        assert_eq!(settled(&mut d, 0, spk.clone(), lv(4.0, -6.0)), None);
+        assert_eq!(settled(&mut d, 0, both.clone(), lv(4.0, -6.0)), Some(lv(-16.0, -23.0))); // buds back
         d.save().unwrap();
         // the file reads back the same
         let mut e = DeviceLevels::load(&dir.join("bananasplit.ini"));
         assert_eq!(e.slots, d.slots);
-        assert_eq!(e.step(0, both, lv(0.0, 12.0)), Some(lv(-16.0, -23.0))); // at the start too
+        assert_eq!(settled(&mut e, 0, both, lv(0.0, 12.0)), Some(lv(-16.0, -23.0))); // at the start too
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

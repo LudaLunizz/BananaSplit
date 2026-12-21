@@ -64,6 +64,9 @@ pub mod col {
     pub const RED: Color32 = Color32::from_rgb(0xec, 0x5b, 0x5b);
     /// Virtual buses V1-V5.
     pub const BLUE: Color32 = Color32::from_rgb(0x4a, 0x8c, 0xff);
+    /// The border of the buses that play to the output you listen on (the
+    /// page's `--listen`).
+    pub const LISTEN: Color32 = Color32::from_rgb(0x4f, 0x9d, 0xff);
     /// Output buses B1-B3, recorder choices.
     pub const PURPLE: Color32 = Color32::from_rgb(0xa8, 0x7c, 0xff);
     /// Output bus cards, VBAN on.
@@ -77,6 +80,12 @@ pub mod col {
 /// The fader and meter scale: dB to the fraction of the height from the top
 /// (+12 at the top, -60 at the bottom, more room around 0 dB).
 const SCALE: [(f64, f32); 6] = [(12.0, 0.0), (0.0, 0.2), (-12.0, 0.45), (-24.0, 0.7), (-36.0, 0.85), (-60.0, 1.0)];
+
+/// Does a bus connected to `conn` (clients joined by ` + `) play to the
+/// output `listen` you listen on? The page's `paintRing` asks the same.
+fn listens(listen: Option<&str>, conn: &str) -> bool {
+    listen.is_some_and(|l| !l.is_empty() && conn.split(" + ").any(|c| c == l))
+}
 
 /// `db` as a fraction of the scale's height, from the top.
 pub fn db_to_frac(db: f64) -> f32 {
@@ -477,6 +486,9 @@ impl Mixer {
             Stroke::new(1.0, if strip { col::EDGE } else { accent.gamma_multiply(0.7) }),
             StrokeKind::Inside,
         );
+        if !strip && listens(s.app.listen.as_deref(), &c.conn) {
+            p.rect_stroke(r, 6.0, Stroke::new(2.0, col::LISTEN), StrokeKind::Inside);
+        }
         p.line_segment(
             [pos2(r.min.x + 6.0, r.min.y + 1.0), pos2(r.max.x - 6.0, r.min.y + 1.0)],
             Stroke::new(2.0, accent),
@@ -1336,6 +1348,14 @@ fn fmt_bytes(b: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_blue_border_needs_the_listened_output_itself() {
+        assert!(listens(Some("Speakers"), "Buds + Speakers"));
+        assert!(!listens(Some("Speakers"), "Speakers 2"));
+        assert!(!listens(Some(""), ""));
+        assert!(!listens(None, "Speakers"));
+    }
 
     #[test]
     fn the_scale_goes_both_ways() {

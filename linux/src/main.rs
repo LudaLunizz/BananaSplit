@@ -1394,6 +1394,8 @@ fn run_gui(
     let mut seen = PulseSeen::new(ctx.path);
     let mut conns: Vec<Vec<String>> = vec![Vec::new(); cables::NUM_CHANNELS];
     let mut conns_at: Option<Instant> = None; // never: read at once
+    // the JACK clients with physical inputs: the real devices a bus can play on
+    let mut physical: Vec<String> = Vec::new();
     let mut pulse_rev = u64::MAX;
     let mut dev_rev = 0u64;
     let mut levels = devlevels::DeviceLevels::load(ctx.path);
@@ -1648,6 +1650,13 @@ fn run_gui(
             || clock::since(conns_at, Instant::now()) > Duration::from_secs(2)
         {
             let c = chanmenu::connections(backend, &ctx.cables.borrow());
+            physical = backend
+                .client()
+                .ports(None, jack::PORT_IS_INPUT | jack::PORT_IS_PHYSICAL)
+                .iter()
+                .map(|p| devices::client_of(p).to_string())
+                .collect();
+            physical.dedup();
             if c != conns {
                 conns = c;
                 dev_rev += 1;
@@ -1655,10 +1664,16 @@ fn run_gui(
             conns_at = Some(Instant::now());
         }
         if cfg.gui.device_levels {
+            let at = Instant::now();
             for (b, p) in shared.buses.iter().enumerate() {
-                let dev = devlevels::key(&conns[NUM_STRIPS + b]);
+                let on = &conns[NUM_STRIPS + b];
+                // (forget levels kept for a virtual sink by older versions)
+                for c in on.iter().filter(|c| !physical.contains(c)) {
+                    levels.forget(c);
+                }
+                let dev = devlevels::key(on, &physical);
                 let now = devlevels::Levels { gain_db: p.gain_db.load(), limit_db: p.limit.load() };
-                if let Some(l) = levels.step(b, dev.clone(), now) {
+                if let Some(l) = levels.step(b, dev.clone(), now, at) {
                     p.gain_db.store(l.gain_db);
                     p.limit.store(l.limit_db);
                     status = format!(

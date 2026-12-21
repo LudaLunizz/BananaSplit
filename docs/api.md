@@ -285,7 +285,7 @@ number.
 | `closetray` | `v` flag | "Closing the window keeps it running". | `ok` |
 | `skypause` | `v` flag | From 2.9.17: the Milky Way look's sky stands still (1) or moves again (0); 0 during an automatic pause also keeps that pause away for 5 minutes. Not saved. | `ok` |
 | `skyauto` | `v` flag | From 2.9.17: the sky pauses by itself while the graphics card is 60 % busy or more (default on; saved as `sky_autopause`). | `ok` |
-| `devlevels` | `v` flag | From 2.9.38 (Linux): each bus keeps its fader and limiter per set of output devices it plays on and puts them back when that set comes back (default on; saved as `device_levels`; the levels in `device-levels` next to the config). Off: they move only by hand. | `ok` |
+| `devlevels` | `v` flag | From 2.9.38 (Linux): each bus keeps its fader and limiter per set of output devices it plays on and puts them back when that set comes back; only real devices count (ports JACK flags as physical, not an app's virtual sink), and a new set is used once it has held for a second (default on; saved as `device_levels`; the levels in `device-levels` next to the config). Off: they move only by hand. | `ok` |
 | `skyseen` | | Next version: the page has the Milky Way sky on screen; it sends this every 2 s while it does. Only then is the graphics card's load read for the automatic pause (for 5 s after the last one). Not saved. | `ok` |
 | `autostart` | `v` flag | Start with the system. | what it did |
 | `install` | | Add BananaSplit to the application menu. | what it did |

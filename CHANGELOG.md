@@ -11,6 +11,10 @@ the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
 ## [Unreleased]
 
+* **Levels follow real output devices only (Linux).** An app's virtual sink, such as Discord's `vencord-sink` while you share your screen, no longer gives a bus a level set of its own, so the bus fader and limiter stop jumping when the app comes or goes. A new set of devices is used once it has held for a second. Sets kept for a virtual sink are dropped from `device-levels`.
+* **Windows uses the clean resampler between devices.** Every other device's ring is read through the windowed-sinc resampler macOS has used since 2.9.35, instead of linear interpolation that let the top octave swing by dBs with two clocks. It costs about 2 % of a core per stream and 1.06 ms, which the latency figures now include.
+* **The native window draws the blue border** (Windows, macOS): a bus that plays to the output you listen on (MENU ▸ Listening on…) gets it, as on the page.
+
 ## [2.9.50] - 2026-12-21
 
 * **The theme list is drawn in each theme's look** ([#432](https://github.com/LudaLunizz/BananaSplit/issues/432)). The MENU ▸ Theme dropdown takes the shape and width of the Mode buttons under it, with its arrow in the theme's colour: teal in Classic, lilac glass in Milky Way, an ember glow in Fire, a stepped pixel arrow in Pixel Core, phosphor green in STINKY.WAY.

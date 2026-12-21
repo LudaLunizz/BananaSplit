@@ -32,7 +32,7 @@ use bananasplit::config::Config;
 use bananasplit::engine::{AtomicF32, BUS_IDS, Engine, NUM_BUSES, NUM_STRIPS, Shared, guard_cycle};
 use bananasplit::player::PlayTap;
 use bananasplit::recorder::RecTap;
-use bananasplit::ring::{DriftReader, Producer, ring};
+use bananasplit::ring::{Producer, Reader, ring};
 use bananasplit::vban::VbanTap;
 use std::ffi::c_void;
 use std::sync::Arc;
@@ -625,15 +625,15 @@ impl Graph {
         for (b, s) in sink_streams {
             let (prod, cons) = ring(RING_FRAMES);
             let target = master_period + s.period_frames as usize + RING_MARGIN;
-            max_out_lat = max_out_lat.max((target as u32) + s.buffer_frames + s.latency_frames);
-            let rd = DriftReader::new(cons, target);
+            let rd = Reader::new(cons, target, rate, rate);
+            max_out_lat = max_out_lat.max((target as u32) + rd.delay() + s.buffer_frames + s.latency_frames);
             sink_prods.push((b, prod));
             let (stop, stats, shared) = (stop.clone(), stats.clone(), shared.clone());
             start(&mut threads, &halt, "vmix-sink", move || sink_thread(s, rd, &stop, &stats, &shared))?;
         }
 
         // ---- capture: device -> ring -> master -----------------------------
-        let mut readers: Vec<Vec<DriftReader>> = (0..NUM_STRIPS).map(|_| Vec::new()).collect();
+        let mut readers: Vec<Vec<Reader>> = (0..NUM_STRIPS).map(|_| Vec::new()).collect();
         let mut max_in_lat = asio_host.as_ref().map_or(0, |(_, o)| o.lat_in);
         for (st, idx) in strip_devs.iter().enumerate() {
             for &i in idx.iter().filter(|&&i| i < caps.len()) {
@@ -641,8 +641,9 @@ impl Graph {
                     Ok(s) => {
                         let (prod, cons) = ring(RING_FRAMES);
                         let target = master_period + s.period_frames as usize + RING_MARGIN;
-                        max_in_lat = max_in_lat.max(target as u32 + s.latency_frames);
-                        readers[st].push(DriftReader::new(cons, target));
+                        let rd = Reader::new(cons, target, rate, rate);
+                        max_in_lat = max_in_lat.max(target as u32 + rd.delay() + s.latency_frames);
+                        readers[st].push(rd);
                         let (stop, stats) = (stop.clone(), stats.clone());
                         start(&mut threads, &halt, "vmix-capture", move || capture_thread(s, prod, &stop, &stats))?;
                     }
@@ -810,7 +811,7 @@ fn feed_silence(since_packet: std::time::Duration, ring_len: usize, quiet: usize
     since_packet >= IDLE_AFTER && ring_len < quiet * 2
 }
 
-fn sink_thread(s: Stream, mut rd: DriftReader, stop: &AtomicBool, stats: &Stats, shared: &Shared) {
+fn sink_thread(s: Stream, mut rd: Reader, stop: &AtomicBool, stats: &Stats, shared: &Shared) {
     let Ok(_com) = ComInit::mta() else {
         stats.invalidated.store(true, Relaxed);
         return;
@@ -846,9 +847,9 @@ fn sink_thread(s: Stream, mut rd: DriftReader, stop: &AtomicBool, stats: &Stats,
             stats.invalidated.store(true, Relaxed);
             break;
         }
-        if rd.glitches != glitches {
-            shared.xruns.fetch_add(rd.glitches - glitches, Relaxed);
-            glitches = rd.glitches;
+        if rd.glitches() != glitches {
+            shared.xruns.fetch_add(rd.glitches() - glitches, Relaxed);
+            glitches = rd.glitches();
         }
     }
     s.stop();
@@ -860,7 +861,7 @@ fn sink_thread(s: Stream, mut rd: DriftReader, stop: &AtomicBool, stats: &Stats,
 /// in [`Cycle::new`], before the audio starts.
 struct Cycle {
     eng: Engine,
-    strips: Vec<Vec<DriftReader>>,
+    strips: Vec<Vec<Reader>>,
     glitch_seen: Vec<Vec<u32>>,
     /// per strip: the ASIO inputs it takes, as (left, right) places in the
     /// `asio_in` list handed to [`Cycle::run`] (empty without ASIO)
@@ -877,7 +878,7 @@ struct Cycle {
 impl Cycle {
     fn new(
         eng: Engine,
-        strips: Vec<Vec<DriftReader>>,
+        strips: Vec<Vec<Reader>>,
         sinks: Vec<(usize, Producer)>,
         stats: Arc<Stats>,
         shared: Arc<Shared>,
@@ -921,9 +922,9 @@ impl Cycle {
                 in_r[..n].fill(0.0);
                 for (k, rd) in readers.iter_mut().enumerate() {
                     rd.read(&mut in_l[..n], &mut in_r[..n], true);
-                    if rd.glitches != glitch_seen[s][k] {
-                        shared.xruns.fetch_add(rd.glitches - glitch_seen[s][k], Relaxed);
-                        glitch_seen[s][k] = rd.glitches;
+                    if rd.glitches() != glitch_seen[s][k] {
+                        shared.xruns.fetch_add(rd.glitches() - glitch_seen[s][k], Relaxed);
+                        glitch_seen[s][k] = rd.glitches();
                     }
                 }
                 for &(l, r) in from_asio {

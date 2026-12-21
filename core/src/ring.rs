@@ -7,16 +7,17 @@
 //! on its **own** clock.
 //! The mixer is driven by one of them (the "master"), and every other device
 //! is connected through one of these rings. The consumer side reads through
-//! a [`DriftReader`], which resamples by a tiny, continuously adjusted ratio
+//! a [`Reader`], which resamples by a tiny, continuously adjusted ratio
 //! (normally a few hundred ppm, ±0.5 % at most) to keep the ring at its target fill level, so
 //! the clocks never drift apart and the ring never runs dry or overflows.
 //!
-//! Unlike WASAPI shared mode, Core Audio hands every device's audio over at
-//! the rate the device runs at (44.1 kHz, 96 kHz, ...), while the mixer runs
-//! at 48 kHz. A ring between different rates is read through a
-//! [`RateReader`]: the same drift control around the ratio of the two rates,
-//! with a windowed-sinc kernel instead of linear interpolation. [`Reader`]
-//! picks the right one.
+//! Core Audio hands every device's audio over at the rate the device runs
+//! at (44.1 kHz, 96 kHz, ...), while the mixer runs at 48 kHz; WASAPI shared
+//! mode converts to the mixer's rate itself. The [`RateReader`] behind
+//! [`Reader`] handles both: the same drift control around the ratio of the
+//! two rates (which may be equal), with a windowed-sinc kernel. The older
+//! [`DriftReader`] (linear interpolation) is kept for the tests that
+//! compare against it.
 //!
 //! Real-time safe: after construction nothing allocates, locks or blocks.
 
@@ -300,19 +301,6 @@ impl DriftReader {
             }
         }
         true
-    }
-
-    /// Like [`read`](Self::read) but writes interleaved stereo into `out`
-    /// (`out.len() / 2` frames), using `scratch` (>= 2 * frames) as space.
-    pub fn read_interleaved(&mut self, out: &mut [f32], scratch_l: &mut [f32], scratch_r: &mut [f32]) -> bool {
-        let n = (out.len() / 2).min(scratch_l.len()).min(scratch_r.len());
-        let ok = self.read(&mut scratch_l[..n], &mut scratch_r[..n], false);
-        for i in 0..n {
-            out[2 * i] = scratch_l[i];
-            out[2 * i + 1] = scratch_r[i];
-        }
-        out[2 * n..].fill(0.0);
-        ok
     }
 }
 
@@ -619,6 +607,27 @@ impl Reader {
     pub fn read(&mut self, out_l: &mut [f32], out_r: &mut [f32], add: bool) -> bool {
         match self {
             Reader::Rate(r) => r.read(out_l, out_r, add),
+        }
+    }
+
+    /// Like [`read`](Self::read) but writes interleaved stereo into `out`
+    /// (`out.len() / 2` frames), using `scratch` (>= 2 * frames) as space.
+    pub fn read_interleaved(&mut self, out: &mut [f32], scratch_l: &mut [f32], scratch_r: &mut [f32]) -> bool {
+        let n = (out.len() / 2).min(scratch_l.len()).min(scratch_r.len());
+        let ok = self.read(&mut scratch_l[..n], &mut scratch_r[..n], false);
+        for i in 0..n {
+            out[2 * i] = scratch_l[i];
+            out[2 * i + 1] = scratch_r[i];
+        }
+        out[2 * n..].fill(0.0);
+        ok
+    }
+
+    /// The delay the kernel adds, in frames at the ring's rate: half its
+    /// width (51 frames, 1.06 ms, at 48 kHz in and out).
+    pub fn delay(&self) -> u32 {
+        match self {
+            Reader::Rate(r) => r.half.ceil() as u32,
         }
     }
 
@@ -975,6 +984,7 @@ mod tests {
             p,
         );
         assert!(spread < 0.1, "{spread} dB");
+        assert_eq!(rd.delay(), 51);
         // the linear reader this replaced swings by several dB on the same signal
         let (p, c) = ring(8192);
         let mut old = DriftReader::new(c, 400);
