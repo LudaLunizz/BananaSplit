@@ -51,3 +51,9 @@ button:focus-visible,input:focus-visible,select:focus-visible,.fader:focus-visib
 .transport .t-rec.on, .btn.mute[aria-pressed="true"] { box-shadow:inset 2px 2px 0 var(--px-lo), 0 0 0 2px var(--red); }
 ::selection { background:var(--green); color:var(--on-accent); }
 * { scrollbar-color:var(--raised-edge) var(--sunk); }
+/* the theme list: a bevelled block with a stepped pixel arrow */
+#looksel { border-width:2px; background-color:var(--raised); padding:0 24px 0 8px; font-size:9px; box-shadow:inset 1px 1px 0 var(--px-hi), inset -2px -2px 0 var(--px-lo), 2px 2px 0 var(--px-ink);
+  background-image:linear-gradient(var(--accent),var(--accent)), linear-gradient(var(--accent),var(--accent)), linear-gradient(var(--accent),var(--accent));
+  background-size:10px 2px, 6px 2px, 2px 2px; background-position:right 8px top calc(50% - 3px), right 10px top calc(50% - 1px), right 12px top calc(50% + 1px); }
+#looksel:hover, #looksel:focus-visible { border-color:var(--accent); }
+#looksel option { background:var(--sunk); color:var(--text); }

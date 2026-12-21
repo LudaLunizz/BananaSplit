@@ -171,3 +171,7 @@ input[type=checkbox],input[type=range] { accent-color:#88e746; }
 body:has(#eqdlg[open]) #app { visibility:hidden; }
 #eqdlg::backdrop { background:#000; }
 #eqsvg { transform:translateZ(0); }
+/* the theme list: phosphor text on black, green arrow */
+#looksel { --caret:var(--green); background-color:#000; border-color:#59864c; color:var(--green); text-shadow:0 0 6px rgba(84,255,61,.45); letter-spacing:.04em; }
+#looksel:hover, #looksel:focus-visible { border-color:var(--green); --caret:var(--focus); }
+#looksel option { background:#000; color:var(--text); text-shadow:none; }

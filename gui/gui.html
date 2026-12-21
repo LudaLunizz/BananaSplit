@@ -378,7 +378,10 @@ button { cursor: pointer; }
 .segs button + button { border-left: 1px solid var(--raised-edge); }
 .segs button[aria-pressed="true"] { background: var(--teal); color: #0b1015; }
 .segs button[disabled] { opacity: .5; cursor: default; }
-#looksel { margin-left: auto; border: 1px solid var(--raised-edge); border-radius: 6px; background: var(--chip); color: var(--text); height: 22px; padding: 0 6px; font-size: 9px; font-weight: 700; letter-spacing: .08em; }
+/* the theme list: the browser's own arrow drawn over in the look's colour (--caret), so every look can colour it */
+#looksel { appearance: none; -webkit-appearance: none; --caret: var(--teal); margin-left: auto; min-width: 112px; border: 1px solid var(--raised-edge); border-radius: 6px; background-color: var(--chip); color: var(--text); height: 22px; padding: 0 22px 0 9px; font-size: 9px; font-weight: 700; letter-spacing: .08em; cursor: pointer; background-image: linear-gradient(45deg, transparent 50%, var(--caret) 50%), linear-gradient(135deg, var(--caret) 50%, transparent 50%); background-position: right 12px center, right 8px center; background-size: 4px 4px; background-repeat: no-repeat; }
+#looksel:hover, #looksel:focus-visible { border-color: var(--caret); }
+#looksel option { background: var(--card); color: var(--text); }
 .playto { display: flex; gap: 3px; width: 160px; }
 .playto .rt { height: 20px; }
 .armed { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
@@ -989,7 +992,9 @@ button { cursor: pointer; }
 .segs button:hover:not([disabled]) { color: var(--text); }
 .segs button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
 .segs button[disabled] { opacity: .5; cursor: default; }
-#looksel { margin-left: auto; border: 1px solid var(--raised-edge); border-radius: 3px; background: var(--raised); color: var(--text); height: 22px; padding: 0 6px; font-size: 10px; font-weight: 600; }
+#looksel { appearance: none; -webkit-appearance: none; --caret: var(--muted); margin-left: auto; min-width: 112px; border: 1px solid var(--raised-edge); border-radius: 3px; background-color: var(--raised); color: var(--text); height: 22px; padding: 0 22px 0 8px; font-size: 10px; font-weight: 600; cursor: pointer; background-image: linear-gradient(45deg, transparent 50%, var(--caret) 50%), linear-gradient(135deg, var(--caret) 50%, transparent 50%); background-position: right 12px center, right 8px center; background-size: 4px 4px; background-repeat: no-repeat; }
+#looksel:hover, #looksel:focus-visible { border-color: var(--muted); --caret: var(--text); }
+#looksel option { background: var(--card); color: var(--text); }
 .playto { display: flex; gap: 2px; width: 160px; }
 .playto .rt { height: 20px; }
 .armed { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin-top: 7px; }
@@ -1314,6 +1319,8 @@ body { background: transparent; }
 .pill[aria-pressed="true"], .rt.a[aria-pressed="true"], .rt.b[aria-pressed="true"], .rt.in[aria-pressed="true"],
 .segs button[aria-pressed="true"], .switch[aria-pressed="true"], .tiny[aria-pressed="true"] { color: var(--on-acc); }
 .segs button[aria-pressed="true"] { background: var(--purple); }
+#looksel { --caret: var(--purple); box-shadow: inset 0 1px 0 var(--glass-hi); }
+#looksel option { background: var(--pop); }
 .eqgraph .h text { fill: var(--on-acc); }
 .knob { background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--knob) 80%, #fff), var(--knob)); }
 </style>
