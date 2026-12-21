@@ -127,6 +127,7 @@ button { cursor: pointer; }
 .mi:hover, .mi:focus-visible { background: var(--raised); }
 .mi .chk { width: 14px; color: var(--teal); flex: none; }
 .mi .kb { margin-left: auto; color: var(--muted); font-size: 10px; }
+#mainmenu .mi { white-space: nowrap; }
 .mi.danger { color: var(--red); }
 .mi[disabled] { opacity: .45; cursor: default; }
 .msep { height: 1px; background: var(--card-edge); margin: 5px 4px; }
@@ -377,6 +378,7 @@ button { cursor: pointer; }
 .segs button + button { border-left: 1px solid var(--raised-edge); }
 .segs button[aria-pressed="true"] { background: var(--teal); color: #0b1015; }
 .segs button[disabled] { opacity: .5; cursor: default; }
+#looksel { margin-left: auto; border: 1px solid var(--raised-edge); border-radius: 6px; background: var(--chip); color: var(--text); height: 22px; padding: 0 6px; font-size: 9px; font-weight: 700; letter-spacing: .08em; }
 .playto { display: flex; gap: 3px; width: 160px; }
 .playto .rt { height: 20px; }
 .armed { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
@@ -738,6 +740,7 @@ button { cursor: pointer; }
 .mi:hover, .mi:focus-visible { background: var(--raised); }
 .mi .chk { width: 14px; flex: none; }
 .mi .kb { margin-left: auto; color: var(--muted); font-size: 10px; }
+#mainmenu .mi { white-space: nowrap; }
 .mi.danger { color: var(--red); }
 .mi[disabled] { opacity: .45; cursor: default; }
 .msep { height: 1px; background: var(--card-edge); margin: 4px; }
@@ -986,6 +989,7 @@ button { cursor: pointer; }
 .segs button:hover:not([disabled]) { color: var(--text); }
 .segs button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
 .segs button[disabled] { opacity: .5; cursor: default; }
+#looksel { margin-left: auto; border: 1px solid var(--raised-edge); border-radius: 3px; background: var(--raised); color: var(--text); height: 22px; padding: 0 6px; font-size: 10px; font-weight: 600; }
 .playto { display: flex; gap: 2px; width: 160px; }
 .playto .rt { height: 20px; }
 .armed { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin-top: 7px; }
@@ -1461,7 +1465,7 @@ useLook(document.documentElement.dataset.look || "classic");
         <button class="mi" role="menuitem" data-op="deck"><span class="chk"></span>Open the touch deck</button>
         <button class="mi" role="menuitem" data-op="source"><span class="chk"></span>Source and credits…</button>
         <div class="msep"></div>
-        <div class="mrow caps">Theme <span class="segs" id="lookseg"><button data-look-v="classic">Classic</button><button data-look-v="console">Console</button><button data-look-v="milkyway">Milky Way</button><!-- THEME BUTTONS --></span></div>
+        <div class="mrow caps"><label for="looksel">Theme</label> <select id="looksel"><option value="classic">Classic</option><option value="console">Console</option><option value="milkyway">Milky Way</option><!-- THEME OPTIONS --></select></div>
         <div class="mrow caps">Mode <span class="segs" id="themeseg"><button data-theme-v="dark">Dark</button><button data-theme-v="light">Light</button><button data-theme-v="auto">Auto</button></span></div>
         <div class="mrow caps">Zoom <span class="segs"><button id="zoomout" aria-label="Smaller">−</button><button id="zoomval" aria-label="Normal size">100%</button><button id="zoomin" aria-label="Larger">+</button></span></div>
         <div class="msep"></div>
@@ -3623,16 +3627,16 @@ function renderSky(S) {
 // The look (theme set): its own stylesheet, so sizes change: lay out again.
 function applyLook(l) {
   l = useLook(l);
-  document.querySelectorAll("[data-look-v]").forEach((b) => setPressed(b, b.dataset.lookV === l));
+  $("looksel").value = l;
   sky.show(l === "milkyway");
   layout();
 }
-document.querySelectorAll("[data-look-v]").forEach((b) => b.addEventListener("click", (e) => {
-  e.stopPropagation();
+$("looksel").addEventListener("change", (e) => {
+  const v = e.target.value;
   hold("look", 1500);
-  applyLook(b.dataset.lookV);
-  send({ op: "look", v: b.dataset.lookV }, true);
-}));
+  applyLook(v);
+  send({ op: "look", v }, true);
+});
 // A name too long for its strip gets a smaller font (down to 9px) before it
 // is cut with an ellipsis. (Measured unrounded: scrollWidth rounds.)
 // Measuring lays the page out again, several times per name: a name is only
