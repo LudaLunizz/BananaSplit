@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.50" date="2026-12-21">
+      <description>
+        <p>The MENU ▸ Theme dropdown is drawn in each theme's own look.</p>
+      </description>
+    </release>
     <release version="2.9.49" date="2026-12-21">
       <description>
         <p>MENU ▸ Theme is a dropdown list that holds every theme, instead of a row of buttons.</p>

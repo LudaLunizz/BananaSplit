@@ -659,6 +659,10 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### What's new in 2.9.50
+
+* **The theme list is drawn in each theme's look** (#432). The MENU ▸ Theme dropdown takes the shape and width of the Mode buttons under it, with its arrow in the theme's colour: teal in Classic, lilac glass in Milky Way, an ember glow in Fire, a stepped pixel arrow in Pixel Core, phosphor green in STINKY.WAY.
+
 ### What's new in 2.9.49
 
 * **MENU ▸ Theme is a dropdown list** (#428). With six themes the row of buttons had grown too wide; one list now holds every theme, and themes added later join it without widening the menu.
