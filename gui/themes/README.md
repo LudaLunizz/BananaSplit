@@ -42,6 +42,10 @@ There is one empty element for you: `<div class="look-title" hidden>` at the top
 left, before the BananaSplit name. Give it `display: block` and a picture as
 its background to show a title or logo. `stinkyway.css` does that.
 
+The theme list in MENU is `#looksel`. Set `--caret` on it to colour its arrow
+(`#looksel { --caret: var(--green); }`), or draw your own arrow as its
+`background-image`, as `pixelcore.css` does.
+
 ## The rules (checked on every build)
 
 A theme can come from anyone, so it may only change how the page looks. The
