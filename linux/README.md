@@ -659,6 +659,12 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### What's new in 2.9.51
+
+* **Levels follow real output devices only (Linux, #436).** An app's virtual sink, such as Discord's `vencord-sink` while you share your screen, no longer gives a bus a level set of its own, so the bus fader and limiter stop jumping when the app comes or goes. A new set of devices is used once it has held for a second.
+* **Windows uses the clean resampler between devices.** Every other device's ring is read through the windowed-sinc resampler instead of linear interpolation; it adds 1.06 ms, which the latency figures now include.
+* **The native window draws the blue border** (Windows, macOS) on a bus that plays to the output you listen on, as on the page.
+
 ### What's new in 2.9.50
 
 * **The theme list is drawn in each theme's look** (#432). The MENU ▸ Theme dropdown takes the shape and width of the Mode buttons under it, with its arrow in the theme's colour: teal in Classic, lilac glass in Milky Way, an ember glow in Fire, a stepped pixel arrow in Pixel Core, phosphor green in STINKY.WAY.
