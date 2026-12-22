@@ -28,6 +28,9 @@ jobs:
       - name: Check the crates' dependencies and the GUI contract
         run: sh scripts/check-structure.sh
 
+      - name: Check that releases are signed only for a build of the tag's commit
+        run: sh linux/packaging/test-sign-release.sh
+
   # Themes come from anyone: every file in gui/themes/ must be plain CSS
   # that loads nothing (gui/theme_check.rs; each app's build checks it too).
   themes:

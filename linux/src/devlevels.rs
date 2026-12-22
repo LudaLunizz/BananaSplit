@@ -155,6 +155,17 @@ impl DeviceLevels {
         }
     }
 
+    /// Remember `now` for bus `bus` on the devices `dev` (`None`: nothing),
+    /// set where the devices are not followed (the terminal view), so it
+    /// is what the next start with the window puts back for them.
+    pub fn keep(&mut self, bus: usize, dev: Option<String>, now: Levels) {
+        if let Some(dev) = dev
+            && self.slots.insert((bus, dev), now) != Some(now)
+        {
+            self.dirty = true;
+        }
+    }
+
     /// Write the file if something changed.
     pub fn save(&mut self) -> Result<(), String> {
         if !self.dirty {
@@ -254,6 +265,21 @@ mod tests {
         let mut e = DeviceLevels::load(&dir.join("bananasplit.ini"));
         assert_eq!(e.slots, d.slots);
         assert_eq!(settled(&mut e, 0, both, lv(0.0, 12.0)), Some(lv(-16.0, -23.0))); // at the start too
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn levels_set_in_the_terminal_view_win_at_the_next_start() {
+        let dir = std::env::temp_dir().join(format!("bs-devlevels-keep-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ini = dir.join("bananasplit.ini");
+        std::fs::write(dir.join(FILE), "V1 -16.0 -23.0 Spk\n").unwrap();
+        let mut t = DeviceLevels::load(&ini);
+        t.keep(0, None, lv(1.0, 1.0)); // nothing connected: nothing kept
+        t.keep(0, Some("Spk".into()), lv(-30.0, -40.0));
+        t.save().unwrap();
+        let mut g = DeviceLevels::load(&ini);
+        assert_eq!(settled(&mut g, 0, Some("Spk".into()), lv(-30.0, -40.0)), None, "nothing put back over it");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

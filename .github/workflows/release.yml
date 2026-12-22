@@ -7,7 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing tag to build and publish, e.g. v2.7.0
+        # run it on the tag itself (gh workflow run release.yml --ref v2.7.0 -f tag=v2.7.0):
+        # it builds the commit it runs on, and sign-release.sh signs only a build of the tag's commit
+        description: Existing tag to build and publish, e.g. v2.7.0 (run it with --ref set to the same tag)
         required: true
 
 permissions:
@@ -27,7 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
 
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch, toolchain stable
@@ -63,7 +65,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
 
       - name: Install flatpak-builder
@@ -88,7 +90,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ github.sha }}
 
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch, toolchain stable
         with:
@@ -156,7 +158,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ github.sha }}
 
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch, toolchain stable
         with:

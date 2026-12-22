@@ -12,7 +12,8 @@
 //! Plug-ins run in the mixer's own process, as in any audio program: one
 //! that crashes takes BananaSplit with it. Two guards: a plug-in is tried in
 //! a helper process before it is first loaded, and a plug-in that was being
-//! loaded at start-up when BananaSplit stopped is not loaded again by itself.
+//! loaded at start-up when BananaSplit stopped is not loaded again by itself
+//! (`blocked` in `strips.ini`, until the user loads or removes it).
 
 pub mod abi;
 pub mod host;
@@ -105,6 +106,9 @@ struct Saved {
     cid: [u8; 16],
     name: String,
     bypass: bool,
+    /// It stopped BananaSplit while it loaded at a start: not loaded by
+    /// itself again, at any later start, until Load or Remove.
+    blocked: bool,
 }
 
 /// One strip's plug-in on the host thread.
@@ -356,18 +360,29 @@ impl Host {
     /// Load what each strip ran last time.
     fn restore(&mut self) {
         let Some(text) = crate::sys::read_text(self.list_path()) else { return };
-        let saved = parse_list(&text);
+        let mut saved = parse_list(&text);
         // the engine's rate (the backend has started; wait for it a moment)
         wait_for(Duration::from_secs(5), || self.rate() != 0);
         let rate = self.rate();
         let mark = self.loading_mark();
-        let crashed = crate::sys::read_text(&mark);
+        // the plug-in BananaSplit stopped on as it loaded last time: blocked
+        // in the list before the mark goes, so it stays off at every start
+        if let Some(sv) = crate::sys::read_text(&mark)
+            .and_then(|m| m.trim().parse::<usize>().ok())
+            .and_then(|n| saved.get_mut(n.checked_sub(1)?)?.as_mut())
+            && !sv.blocked
+        {
+            sv.blocked = true;
+            if let Err(e) = write_atomic(&self.list_path(), list_text(&saved).as_bytes()) {
+                eprintln!("bananasplit: cannot note the plug-in that stopped BananaSplit: {e}");
+            }
+        }
         for (s, sv) in saved.into_iter().enumerate().take(NUM_STRIPS) {
             let Some(sv) = sv else { continue };
             self.strips[s].saved = Some(sv.clone());
-            if crashed.as_deref().is_some_and(|m| m.trim() == (s + 1).to_string()) {
+            if sv.blocked {
                 self.strips[s].error = Some(format!(
-                    "not loaded: BananaSplit stopped while it loaded {} last time; load it again to try",
+                    "not loaded: BananaSplit stopped while it loaded {} at a start; load it again to try",
                     sv.name
                 ));
                 continue;
@@ -473,7 +488,7 @@ impl Host {
                 ])
                 // lint-allow(flattened-error): the error type here is a String shown to the user
                 .map_err(|e| format!("{} did not pass its check: {e}", found.class.name))?;
-                let saved = Saved { bundle, cid, name: found.class.name.clone(), bypass: false };
+                let saved = Saved { bundle, cid, name: found.class.name.clone(), bypass: false, blocked: false };
                 let inst = Self::make(&saved, rate, None)?;
                 self.change(s, Some(inst))?;
                 let st = &mut self.strips[s];
@@ -669,12 +684,14 @@ fn list_text(saved: &[Option<Saved>]) -> String {
         let line = |v: &str| v.replace(['\n', '\r'], " ");
         let _ = write!(
             o,
-            "\n[strip {}]\npath = {}\nclass = {}\nname = {}\nbypass = {}\n",
+            "\n[strip {}]\npath = {}\nclass = {}\nname = {}\nbypass = {}\n{}",
             s + 1,
             line(&sv.bundle.to_string_lossy()),
             cid_hex(&sv.cid),
             line(&sv.name),
-            sv.bypass
+            sv.bypass,
+            // (older versions skip the line, and load it)
+            if sv.blocked { "blocked = true\n" } else { "" }
         );
     }
     o
@@ -683,12 +700,12 @@ fn list_text(saved: &[Option<Saved>]) -> String {
 /// Read `strips.ini` back (a section it cannot read is left out).
 fn parse_list(text: &str) -> Vec<Option<Saved>> {
     let mut out: Vec<Option<Saved>> = vec![None; NUM_STRIPS];
-    /// A section being read: strip, path, class, name, bypass.
-    type Section = (usize, Option<PathBuf>, Option<[u8; 16]>, String, bool);
+    /// A section being read: strip, path, class, name, bypass, blocked.
+    type Section = (usize, Option<PathBuf>, Option<[u8; 16]>, String, bool, bool);
     let mut cur: Option<Section> = None;
     let finish = |c: Option<Section>, out: &mut Vec<Option<Saved>>| {
-        if let Some((s, Some(bundle), Some(cid), name, bypass)) = c {
-            out[s] = Some(Saved { bundle, cid, name, bypass });
+        if let Some((s, Some(bundle), Some(cid), name, bypass, blocked)) = c {
+            out[s] = Some(Saved { bundle, cid, name, bypass, blocked });
         }
     };
     for line in text.lines().map(str::trim) {
@@ -702,7 +719,7 @@ fn parse_list(text: &str) -> Vec<Option<Saved>> {
                 .parse::<usize>()
                 .ok()
                 .filter(|n| (1..=NUM_STRIPS).contains(n))
-                .map(|n| (n - 1, None, None, String::new(), false));
+                .map(|n| (n - 1, None, None, String::new(), false, false));
             continue;
         }
         let (Some(c), Some((k, v))) = (cur.as_mut(), line.split_once('=')) else { continue };
@@ -712,6 +729,7 @@ fn parse_list(text: &str) -> Vec<Option<Saved>> {
             "class" => c.2 = cid_from_hex(v),
             "name" => c.3 = v.to_string(),
             "bypass" => c.4 = v == "true",
+            "blocked" => c.5 = v == "true",
             _ => {}
         }
     }
@@ -762,8 +780,15 @@ mod tests {
             cid: [1; 16],
             name: "Hall = big\nreverb".into(),
             bypass: true,
+            blocked: false,
         };
-        let b = Saved { bundle: "/home/x/.vst3/B b.vst3".into(), cid: [0xFE; 16], name: "B".into(), bypass: false };
+        let b = Saved {
+            bundle: "/home/x/.vst3/B b.vst3".into(),
+            cid: [0xFE; 16],
+            name: "B".into(),
+            bypass: false,
+            blocked: true,
+        };
         let saved = vec![Some(a.clone()), None, None, None, None, Some(b.clone())];
         let back = parse_list(&list_text(&saved));
         assert_eq!(back[0], Some(Saved { name: "Hall = big reverb".into(), ..a }));
@@ -782,6 +807,31 @@ mod tests {
         assert_eq!(z.bundle, PathBuf::from("/z.vst3"));
         assert_eq!(z.cid[15], 0x0F);
         assert_eq!(z.name, "Z");
+    }
+
+    #[test]
+    fn a_plug_in_that_stopped_a_start_stays_off_at_every_later_start() {
+        let dir = std::env::temp_dir().join(format!("bs-vst3-blocked-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let sv = Saved {
+            bundle: "/nowhere/Crash.vst3".into(),
+            cid: [7; 16],
+            name: "Crash".into(),
+            bypass: false,
+            blocked: false,
+        };
+        std::fs::write(dir.join("strips.ini"), list_text(&[None, Some(sv)])).unwrap();
+        std::fs::write(dir.join("loading"), "2").unwrap(); // it was loading strip 2 when BananaSplit stopped
+        for start in 1..=2 {
+            let shared = Shared::new();
+            shared.sample_rate.store(48_000, Relaxed);
+            let mut h = Host::new(InsertTap::new(), shared, dir.clone());
+            h.restore();
+            let err = h.strips[1].error.as_deref().unwrap_or_default();
+            assert!(err.contains("stopped while it loaded Crash"), "start {start}: {err}");
+            assert!(!dir.join("loading").exists(), "start {start}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

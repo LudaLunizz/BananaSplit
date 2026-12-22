@@ -164,7 +164,7 @@ fn real_plugin_on_a_running_engine() {
     let scratch = bananasplit_core::scratch::Scratch::new("vst3-host");
     let dir = scratch.path();
     let mut h = Host::new(tap.clone(), shared.clone(), dir.to_path_buf());
-    let saved = Saved { bundle, cid: c.cid, name: c.name.clone(), bypass: false };
+    let saved = Saved { bundle, cid: c.cid, name: c.name.clone(), bypass: false, blocked: false };
     // on, off and on again, with the engine running all the time
     for round in 0..3 {
         let inst = Host::make(&saved, 48_000, None).unwrap();

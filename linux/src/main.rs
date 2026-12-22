@@ -1009,8 +1009,78 @@ fn rec_line(rec: &Recorder, shared: &Shared) -> tui::RecLine {
     }
 }
 
+/// The JACK clients with physical inputs: the real devices a bus can play on.
+fn physical_clients(backend: &Backend) -> Vec<String> {
+    let mut v: Vec<String> = backend
+        .client()
+        .ports(None, jack::PORT_IS_INPUT | jack::PORT_IS_PHYSICAL)
+        .iter()
+        .map(|p| devices::client_of(p).to_string())
+        .collect();
+    v.dedup();
+    v
+}
+
+/// A bus's fader and limiter now.
+fn bus_levels(p: &bananasplit::engine::BusParams) -> devlevels::Levels {
+    devlevels::Levels { gain_db: p.gain_db.load(), limit_db: p.limit.load() }
+}
+
+/// One look of "levels follow the output device" (see `devlevels`): each
+/// bus's levels are remembered for the devices it plays on (`conns`, the
+/// channels' connections), or put back when those changed. The status line
+/// for a bus whose levels were put back.
+fn follow_levels(
+    levels: &mut devlevels::DeviceLevels,
+    shared: &Shared,
+    conns: &[Vec<String>],
+    physical: &[String],
+) -> Option<String> {
+    let at = Instant::now();
+    let mut status = None;
+    for (b, p) in shared.buses.iter().enumerate() {
+        let on = &conns[NUM_STRIPS + b];
+        // (forget levels kept for a virtual sink by older versions)
+        for c in on.iter().filter(|c| !physical.contains(c)) {
+            levels.forget(c);
+        }
+        let dev = devlevels::key(on, physical);
+        if let Some(l) = levels.step(b, dev.clone(), bus_levels(p), at) {
+            p.gain_db.store(l.gain_db);
+            p.limit.store(l.limit_db);
+            status = Some(format!(
+                "bus {}: fader {:+.1} dB and limit {:+.1} dB as last set for {}",
+                recorder::source_id(NUM_STRIPS + b),
+                l.gain_db,
+                l.limit_db,
+                dev.unwrap_or_default()
+            ));
+        }
+    }
+    status
+}
+
+/// The terminal view does not follow the output devices: the levels changed
+/// in it (from `start`) are kept for the devices each bus plays on as it
+/// quits, so the next start with the window does not put older ones back.
+fn keep_levels(ctx: &Ctx, start: &[devlevels::Levels]) {
+    let conns = chanmenu::connections(ctx.backend, &ctx.cables.borrow());
+    let physical = physical_clients(ctx.backend);
+    let mut levels = devlevels::DeviceLevels::load(ctx.path);
+    for ((b, p), was) in ctx.shared.buses.iter().enumerate().zip(start) {
+        let now = bus_levels(p);
+        if now != *was {
+            levels.keep(b, devlevels::key(&conns[NUM_STRIPS + b], &physical), now);
+        }
+    }
+    if let Err(e) = levels.save() {
+        eprintln!("bananasplit: {e}");
+    }
+}
+
 fn run_tui(ctx: &Ctx, cfg: &mut Config, rec: &Recorder, notes: Vec<String>) -> Result<(), String> {
     let (backend, path, shared, vban) = (ctx.backend, ctx.path, &**ctx.shared, &**ctx.vban);
+    let start: Vec<devlevels::Levels> = shared.buses.iter().map(bus_levels).collect();
     let _term = sys::RawTerminal::enter()?;
 
     let (tx, rx) = mpsc::channel::<Vec<u8>>();
@@ -1163,6 +1233,10 @@ fn run_tui(ctx: &Ctx, cfg: &mut Config, rec: &Recorder, notes: Vec<String>) -> R
         }
     };
 
+    // (not when the audio server went away: there is nothing to ask)
+    if cfg.gui.device_levels && !backend.ctl.shutdown.load(Relaxed) {
+        keep_levels(ctx, &start);
+    }
     // Remember the mixer state for next time, also when the audio server
     // went away: every setting is still here.
     capture_all(cfg, shared, rec, vban);
@@ -1650,41 +1724,17 @@ fn run_gui(
             || clock::since(conns_at, Instant::now()) > Duration::from_secs(2)
         {
             let c = chanmenu::connections(backend, &ctx.cables.borrow());
-            physical = backend
-                .client()
-                .ports(None, jack::PORT_IS_INPUT | jack::PORT_IS_PHYSICAL)
-                .iter()
-                .map(|p| devices::client_of(p).to_string())
-                .collect();
-            physical.dedup();
+            physical = physical_clients(backend);
             if c != conns {
                 conns = c;
                 dev_rev += 1;
             }
             conns_at = Some(Instant::now());
         }
-        if cfg.gui.device_levels {
-            let at = Instant::now();
-            for (b, p) in shared.buses.iter().enumerate() {
-                let on = &conns[NUM_STRIPS + b];
-                // (forget levels kept for a virtual sink by older versions)
-                for c in on.iter().filter(|c| !physical.contains(c)) {
-                    levels.forget(c);
-                }
-                let dev = devlevels::key(on, &physical);
-                let now = devlevels::Levels { gain_db: p.gain_db.load(), limit_db: p.limit.load() };
-                if let Some(l) = levels.step(b, dev.clone(), now, at) {
-                    p.gain_db.store(l.gain_db);
-                    p.limit.store(l.limit_db);
-                    status = format!(
-                        "bus {}: fader {:+.1} dB and limit {:+.1} dB as last set for {}",
-                        recorder::source_id(NUM_STRIPS + b),
-                        l.gain_db,
-                        l.limit_db,
-                        dev.unwrap_or_default()
-                    );
-                }
-            }
+        if cfg.gui.device_levels
+            && let Some(s) = follow_levels(&mut levels, shared, &conns, &physical)
+        {
+            status = s;
         }
         let (rev, info) = pulse.snapshot();
         if rev != pulse_rev {
@@ -1792,6 +1842,14 @@ fn run_gui(
         if let gui::FromWindow::Size(w, h) = m {
             cfg.gui.window = Some((w.clamp(640, 16384), h.clamp(480, 16384)));
         }
+    }
+    // a level set in the last moments (after the last look or the last 2 s
+    // save) is kept for its devices, or the next start puts the old one back
+    if cfg.gui.device_levels {
+        follow_levels(&mut levels, shared, &conns, &physical);
+    }
+    if let Err(e) = levels.save() {
+        eprintln!("bananasplit: {e}");
     }
     takes.shutdown();
     pulse.shutdown();

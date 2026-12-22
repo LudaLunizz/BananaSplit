@@ -11,6 +11,11 @@ the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
 ## [Unreleased]
 
+* **A level set just before Quit is kept (Linux).** "Levels follow the output device" saved its file every 2 seconds only, so a bus turned down right before quitting came back at its old, louder level at the next start. It is saved as BananaSplit quits now, and levels changed in the terminal view are kept for the devices each bus plays on, so the next start with the window does not put older ones back.
+* **Editing a Soundboard pad never empties the board.** A `soundboard.json` that could not be read (damaged, or over 4 MB) was written over with nine empty pads, and pads past the ninth and fields of other versions were dropped. Now such a board is left as it is and the edit says why; otherwise only the pad you change is touched.
+* **A plug-in that stopped BananaSplit at a start stays off (Linux).** It was skipped at the next start but loaded again at the one after, so the mixer crashed every second start. It now stays off, with a note in the FX window, until you load or remove it (`blocked = true` in `vst3/strips.ini`).
+* **Releases are signed only for a build of the tag's commit.** `sign-release.sh` now also checks which commit the release workflow built, against the tag in the maintainer's own clone, and `release.yml` builds the commit it runs on, so a moved tag or an altered workflow run from a branch is refused before signing.
+
 ## [2.9.51] - 2026-12-22
 
 * **Levels follow real output devices only (Linux, [#436](https://github.com/LudaLunizz/BananaSplit/issues/436)).** An app's virtual sink, such as Discord's `vencord-sink` while you share your screen, no longer gives a bus a level set of its own, so the bus fader and limiter stop jumping when the app comes or goes. A new set of devices is used once it has held for a second. Sets kept for a virtual sink are dropped from `device-levels`.
