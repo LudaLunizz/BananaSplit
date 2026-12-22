@@ -4124,7 +4124,7 @@ function render(S) {
       if (u.dyn && c.dyn) {
         setPressed(u.dyn, !!(c.dyn.gate || c.dyn.comp || c.dyn.hum || c.dyn.dn || c.dyn.dk || c.dyn.cg));
         const parts = (c.dyn.hum ? ["hum remover " + c.dyn.hum + " Hz"] : []).concat(c.dyn.dn ? ["noise suppressor on"] : [], c.dyn.gate ? ["gate on"] : [], c.dyn.comp ? ["compressor on"] : [], c.dyn.dk ? ["ducked by strip " + Math.round(c.dyn.k[0])] : [], c.dyn.cg ? ["clip guard on"] : []);
-        setTitle(u.dyn, "Clean-up and dynamics of " + IDS[ch] + ": " + (parts.join(", ") || "off") + ". Click to open the editor");
+        setTitle(u.dyn, "Clean-up and dynamics of " + IDS[ch] + ": " + (parts.join(", ") || "off (hum remover, noise suppressor, gate, compressor, ducker, clip guard)") + ". Click to open the editor");
       }
       u.routes.forEach((k, b) => { if (!held("route" + ch + b)) setPressed(k, (c.routes >> b) & 1); });
       if (c.strip) {

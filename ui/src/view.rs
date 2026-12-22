@@ -570,7 +570,7 @@ impl Mixer {
         if let Some(d) = &c.dynamics {
             let dyn_r = Rect::from_min_size(pos2(x1 - 2.0 * bw - 2.0, y), vec2(bw, 18.0));
             if button(ui, id(("dyn", ch)), dyn_r, "DYN", d.any(), col::GREEN)
-                .on_hover_text("Clean-up and dynamics: open the editor")
+                .on_hover_text("Clean-up and dynamics (hum remover, noise suppressor, gate, compressor, ducker, clip guard): open the editor")
                 .clicked()
             {
                 self.open_editor(crate::editors::Editor::Dyn(ch));
