@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.52" date="2026-12-22">
+      <description>
+        <p>A level set just before Quit is kept, editing a Soundboard pad never empties the board, and a plug-in that stopped a start stays off.</p>
+      </description>
+    </release>
     <release version="2.9.51" date="2026-12-22">
       <description>
         <p>Bus levels follow real output devices only, so a fader no longer jumps when an app's virtual sink comes or goes.</p>
