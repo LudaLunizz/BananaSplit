@@ -25,7 +25,7 @@
 # made by someone who got into the GitHub account. Without the key, no new
 # release can be installed by the updater (users install one by hand).
 #
-# Needs: openssl 1.1.1 or newer, od; gh and sha256sum for --release.
+# Needs: openssl 1.1.1 or newer, od; gh, git and sha256sum for --release.
 set -eu
 umask 077
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -91,25 +91,36 @@ case "${1:-}" in
     case $TAG in 0.*) VER=${TAG#0.} ;; esac
     command -v gh >/dev/null || fail "--release needs gh (GitHub's command line)"
     command -v sha256sum >/dev/null || fail "--release needs sha256sum"
+    command -v git >/dev/null || fail "--release needs git"
     REPO=LudaLunizz/BananaSplit
+    # Only files built from the commit the tag names in this clone are
+    # signed: someone who got into the GitHub account could move the tag
+    # there, or run an altered release.yml from a branch.
+    COMMIT=$(git -C "$HERE" rev-parse --verify --quiet "$TAG^{commit}") \
+      || fail "no tag $TAG in this clone ($HERE): make or fetch it first"
     WORK=$(mktemp -d)
     trap 'rm -rf "$WORK"' EXIT
     NAME="bananasplit-$TAG"
     # The files release.yml left for the tag (the newest run, if it ran more
     # than once), into $1: only from a finished, successful run of
     # release.yml in this repository (a pull request's run could leave files
-    # of the same name). Sets RUN; empty when there are none (expired after
-    # 90 days, or not run).
+    # of the same name) that built $COMMIT. Sets RUN; empty when there are
+    # none (expired after 90 days, or not run).
     run_files() {
       RUN=$(gh api "repos/$REPO/actions/artifacts?name=$NAME" \
         --jq '[.artifacts[] | select(.expired | not)] | sort_by(.created_at) | last | .workflow_run.id // empty')
       [ -n "$RUN" ] || return 0
-      FROM=$(gh api "repos/$REPO/actions/runs/$RUN" --jq '"\(.path) \(.event) \(.conclusion) \(.head_repository.full_name)"')
+      FROM=$(run_from "$RUN")
       case "$FROM" in
-        ".github/workflows/release.yml push success $REPO" | ".github/workflows/release.yml workflow_dispatch success $REPO") ;;
-        *) fail "$NAME is from run $RUN ($FROM), not a successful run of release.yml" ;;
+        ".github/workflows/release.yml push success $REPO $COMMIT" | ".github/workflows/release.yml workflow_dispatch success $REPO $COMMIT") ;;
+        *) fail "$NAME is from run $RUN ($FROM), not a successful run of release.yml on $TAG's commit $COMMIT (start a rebuild with --ref $TAG)" ;;
       esac
       gh run download "$RUN" --repo "$REPO" --name "$NAME" --dir "$1"
+    }
+    # what built run $1: ".github/workflows/release.yml <event> <result> <repository> <commit>"
+    run_from() {
+      gh api "repos/$REPO/actions/runs/$1" \
+        --jq '"\(.path) \(.event) \(.conclusion) \(.head_repository.full_name) \(.head_sha)"'
     }
     if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
       # a release that exists already (the workflow made them up to 2.8.2)
@@ -138,9 +149,9 @@ case "${1:-}" in
       MATCH=
       CHECKED=0
       for RUN in $RUNS; do
-        FROM=$(gh api "repos/$REPO/actions/runs/$RUN" --jq '"\(.path) \(.event) \(.conclusion) \(.head_repository.full_name)"') || continue
+        FROM=$(run_from "$RUN") || continue
         case "$FROM" in
-          ".github/workflows/release.yml push success $REPO" | ".github/workflows/release.yml workflow_dispatch success $REPO") ;;
+          ".github/workflows/release.yml push success $REPO $COMMIT" | ".github/workflows/release.yml workflow_dispatch success $REPO $COMMIT") ;;
           *) continue ;;
         esac
         # (one that cannot be downloaded: try the next)

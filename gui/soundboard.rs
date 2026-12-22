@@ -61,13 +61,23 @@ fn sb_seed(board: &std::path::Path) -> std::io::Result<()> {
 
 /// The 9 pads of the board (empty ones for a missing or unreadable board).
 fn sb_read() -> Vec<SbPad> {
-    let path = sb_board_path();
-    if let Err(e) = sb_seed(&path) {
+    sb_parse(sb_load(&sb_board_path()).ok().flatten().as_deref())
+}
+
+/// The board's text (`None`: there is none), after writing the starter board
+/// when there is none yet.
+fn sb_load(path: &std::path::Path) -> Result<Option<String>, String> {
+    if let Err(e) = sb_seed(path) {
         eprintln!("BananaSplit: starter soundboard not written: {e}");
     }
-    let text =
-        std::fs::metadata(&path).ok().filter(|m| m.len() <= 4 << 20).and_then(|_| std::fs::read_to_string(&path).ok());
-    sb_parse(text.as_deref())
+    match std::fs::metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Ok(m) if m.len() > 4 << 20 => Err("it is over 4 MB".into()),
+        // lint-allow(flattened-error): the String is shown to the user as the toast
+        Err(e) => Err(e.to_string()),
+        // lint-allow(flattened-error): the String is shown to the user as the toast
+        Ok(_) => std::fs::read_to_string(path).map(Some).map_err(|e| e.to_string()),
+    }
 }
 
 /// [`sb_read`] from the board's text.
@@ -99,15 +109,59 @@ fn sb_text(pads: &[SbPad]) -> String {
     o
 }
 
+/// One change of the board at a time (each reads it, changes it, writes it).
+static SB_EDIT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Change pad `n` (1 = first) of the board with `edit` and save it (written
 /// next to it, then moved over it, so a crash never leaves half a board).
+/// A board that cannot be read is left as it is.
 fn sb_edit(n: u8, edit: impl FnOnce(&mut SbPad)) -> Result<(), String> {
-    let mut pads = sb_read();
-    edit(&mut pads[usize::from(n) - 1]);
+    let _one = SB_EDIT.lock().unwrap_or_else(|e| e.into_inner());
     let path = sb_board_path();
+    let text = sb_load(&path)
+        .and_then(|t| sb_edited(t.as_deref(), n, edit))
+        .map_err(|e| format!("{} was not changed: {e}", path.display()))?;
     let tmp = path.with_extension("json.tmp");
     // lint-allow(flattened-error): the String is shown to the user as the toast
-    std::fs::write(&tmp, sb_text(&pads)).and_then(|()| std::fs::rename(&tmp, &path)).map_err(|e| e.to_string())
+    std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, &path)).map_err(|e| e.to_string())
+}
+
+/// The text of `board` (`None`: there is none) with pad `n` changed by
+/// `edit`; the rest of it (more pads, fields of other versions) is kept.
+fn sb_edited(board: Option<&str>, n: u8, edit: impl FnOnce(&mut SbPad)) -> Result<String, String> {
+    let Some(board) = board else {
+        let mut pads = vec![SbPad::default(); SB_PADS];
+        edit(&mut pads[usize::from(n) - 1]);
+        return Ok(sb_text(&pads));
+    };
+    let mut board = json::parse(board)?;
+    let json::Value::Obj(fields) = &mut board else { return Err("it is not a board".into()) };
+    let Some((_, json::Value::Arr(list))) = fields.iter_mut().find(|(k, _)| k == "pads") else {
+        return Err("it has no pads".into());
+    };
+    let i = usize::from(n) - 1;
+    if list.len() <= i {
+        list.resize(i + 1, json::Value::Obj(Vec::new()));
+    }
+    let text = |k| list[i].get(k).and_then(json::Value::as_str).unwrap_or("").to_string();
+    let mut pad = SbPad { name: text("name"), icon: text("icon"), path: text("path") };
+    edit(&mut pad);
+    // (a pad that is no object becomes one)
+    let mut f = match std::mem::replace(&mut list[i], json::Value::Null) {
+        json::Value::Obj(f) => f,
+        _ => Vec::new(),
+    };
+    for (k, v) in [("name", pad.name), ("icon", pad.icon), ("path", pad.path)] {
+        match f.iter_mut().find(|(name, _)| name == k) {
+            Some((_, old)) => *old = json::Value::Str(v),
+            None => f.push((k.to_string(), json::Value::Str(v))),
+        }
+    }
+    list[i] = json::Value::Obj(f);
+    let mut o = String::new();
+    json::write(&mut o, &board);
+    o.push('\n');
+    Ok(o)
 }
 
 /// `GET /api/soundboard`: the pads' names and icons, `{"pads":[{"name":"Air horn","icon":"📣"},...]}`
@@ -225,6 +279,27 @@ mod tests {
         assert_eq!(sb_parse(Some(&sb_text(&pads))), pads, "what is written reads back the same");
         let many = format!(r#"{{"pads":[{}]}}"#, [r#"{"name":"a","path":"/a.wav"}"#; 12].join(","));
         assert_eq!(sb_parse(Some(&many)).len(), 9, "the first 9");
+    }
+
+    #[test]
+    fn a_pad_edit_keeps_the_rest_of_the_board_and_never_wipes_it() {
+        let set = |p: &mut SbPad| p.path = "/new.wav".into();
+        for bad in ["not json", "[]", r#"{"pads":3}"#, r#"{"other":[]}"#] {
+            assert!(sb_edited(Some(bad), 1, set).is_err(), "{bad}");
+        }
+        let pad = |i| format!(r#"{{"name":"p{i}","icon":"x","path":"/{i}.wav","volume_db":-3}}"#);
+        let board = format!(r#"{{"version":2,"pads":[{}]}}"#, (1..=12).map(pad).collect::<Vec<_>>().join(","));
+        let out = json::parse(&sb_edited(Some(&board), 1, set).unwrap()).unwrap();
+        let Some(json::Value::Arr(list)) = out.get("pads") else { panic!("{out:?}") };
+        assert_eq!(list.len(), 12, "pads past 9 are kept");
+        assert_eq!(list[0].get("path"), Some(&json::Value::Str("/new.wav".into())));
+        assert_eq!(list[0].get("volume_db"), Some(&json::Value::Num(-3.0)), "fields of other versions are kept");
+        assert_eq!(list[11], json::parse(&pad(12)).unwrap());
+        assert_eq!(out.get("version"), Some(&json::Value::Num(2.0)));
+        // a short board grows to the pad; no board gets 9 pads
+        let short = sb_edited(Some(r#"{"pads":[]}"#), 3, set).unwrap();
+        assert_eq!(sb_parse(Some(&short))[2].path, "/new.wav");
+        assert_eq!(sb_parse(Some(&sb_edited(None, 9, set).unwrap()))[8].path, "/new.wav");
     }
 
     #[test]
