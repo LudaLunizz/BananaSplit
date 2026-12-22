@@ -3,7 +3,8 @@
 //! It reads the state over the real event stream, mutes strip 2 by clicking,
 //! sees the mixer's state follow, unmutes it, and renders what it showed
 //! (to `BS_UI_SHOTS` if set). Run it against a test mixer (the e2e suite's
-//! mock JACK), never the one you use.
+//! mock JACK), never the one you use: `tests/live.sh` starts one and runs
+//! it (CI does, in the Linux GUI job).
 
 use bananasplit_ui::net::{Conn, Link};
 use bananasplit_ui::state::{BUSES, STRIPS};

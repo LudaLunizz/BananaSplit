@@ -244,14 +244,16 @@ impl Mixer {
     }
 
     /// A text field that keeps what is typed until Enter or leaving it;
-    /// then gives the text if it changed.
+    /// then gives the text if it changed. Escape gives it up, as in
+    /// [`crate::menus::edit_field`].
     fn field(&mut self, ui: &mut Ui, key: &str, server: &str, width: f32, hint: &str) -> Option<String> {
         let buf = self.dlg.edits.entry(key.to_string()).or_insert_with(|| server.to_string());
         let resp = ui.add_sized([width, 20.0], egui::TextEdit::singleline(buf).hint_text(hint));
         if resp.lost_focus() {
             let v = buf.trim().to_string();
             *buf = server.to_string();
-            return (v != server).then_some(v);
+            let escaped = ui.input(|i| i.key_pressed(egui::Key::Escape));
+            return (v != server && !escaped).then_some(v);
         }
         if !resp.has_focus() {
             *buf = server.to_string();
