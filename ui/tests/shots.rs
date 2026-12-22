@@ -450,6 +450,115 @@ fn the_takes_browse_and_play() {
     assert!(last.starts_with("op=play&key=b&from=1655"), "the middle of 3310 s: {last}");
 }
 
+/// The bus limiter is set in the window too: its box dragged down the meter
+/// lowers it, a double-click turns it off (as on the page).
+#[test]
+fn the_limiter_is_dragged_and_turned_off() {
+    let (mixer, state, sent) = (RefCell::new(Mixer::default()), busy(), Sent::default());
+    let mut h = harness(&mixer, &state, &sent);
+    h.run();
+    let from = h.get_by_label("V1 limiter").rect().center(); // -3 dB in `busy`
+    h.hover_at(from);
+    h.drag_at(from);
+    h.step();
+    for k in 1..=6 {
+        h.hover_at(from + egui::vec2(0.0, 10.0 * k as f32));
+        h.step();
+    }
+    h.drop_at(from + egui::vec2(0.0, 60.0));
+    h.run();
+    let last = sent.0.borrow().last().cloned().unwrap_or_default();
+    let db: f64 = last.strip_prefix("op=limit&ch=8&v=").and_then(|v| v.parse().ok()).expect(&last);
+    assert!((-40.0..-4.0).contains(&db), "dragged 60 points down from -3 dB: {last}");
+    drop(h);
+
+    // a window of its own (the dragged level is held a moment, which moves
+    // the box), at 60 frames a second: two clicks 0.3 s apart are no double-click
+    let (mixer, sent) = (RefCell::new(Mixer::default()), Sent::default());
+    let mut h = Harness::builder()
+        .with_context_setup(bananasplit_ui::setup)
+        .with_size([1920.0, 1080.0])
+        .with_step_dt(1.0 / 60.0)
+        .wgpu()
+        .build_ui(|ui| mixer.borrow_mut().show(ui, Some(&state), true, None, &sent));
+    h.run();
+    let lim = h.get_by_label("V1 limiter");
+    lim.click();
+    lim.click();
+    h.run();
+    assert_eq!(*sent.0.borrow(), ["op=limit&ch=8&v=off"]);
+}
+
+/// Every channel in use (8 strips, V1-V5, B1-B3): the TO and FROM buttons
+/// wrap into two rows, so each stays wide enough for its label.
+#[test]
+fn the_route_buttons_fit_with_every_channel() {
+    let (mixer, mut state, sent) = (RefCell::new(Mixer::default()), busy(), Sent::default());
+    state.layout = bananasplit_ui::state::Layout::MAX;
+    let mut h = harness(&mixer, &state, &sent);
+    h.run();
+    save(&mut h, "max.png");
+    let mut n = 0;
+    for label in (1..=STRIPS).map(|i| i.to_string()).chain(BUS_IDS.map(String::from)) {
+        for b in h.get_all_by_label(&label) {
+            assert!(b.rect().width() >= 14.0, "{label}: {} points wide", b.rect().width());
+            n += 1;
+        }
+    }
+    // 8 strips x 8 TO, and 8 buses x (8 inputs + the 7 other buses)
+    assert!(n >= 8 * 8 + 8 * 15, "{n} route buttons");
+}
+
+/// Escape in a VBAN field gives up what was typed (it saved it); Enter
+/// sends it.
+#[test]
+fn escape_in_a_vban_field_gives_it_up() {
+    let (mixer, mut state, sent) = (RefCell::new(Mixer::default()), busy(), Sent::default());
+    state.vban.port = 6980;
+    let mut h = harness(&mixer, &state, &sent);
+    h.run();
+    for key in [egui::Key::Escape, egui::Key::Enter] {
+        h.get_by_label("VBAN").click();
+        h.run_steps(4);
+        h.get_all_by_value("6980").next().unwrap().click(); // UDP PORT
+        h.step();
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        h.event(egui::Event::Text("7000".into()));
+        h.step();
+        h.key_press(key);
+        h.run_steps(4);
+        if key == egui::Key::Escape {
+            assert!(!sent.0.borrow().iter().any(|c| c.starts_with("op=vbanport")), "{:?}", sent.0.borrow());
+            if let Some(close) = h.query_by_label("Close") {
+                close.click(); // (Escape may have closed it already)
+                h.run_steps(3);
+            }
+        }
+    }
+    assert_eq!(sent.0.borrow().last().map(String::as_str), Some("op=vbanport&v=7000"));
+}
+
+/// A slow drag still turns the pan knob: at 250 % display scaling one pixel
+/// is 0.4 points, a step of 0.004 that rounding to 0.01 used to undo.
+#[test]
+fn a_slow_drag_turns_the_pan_knob() {
+    let (mixer, state, sent) = (RefCell::new(Mixer::default()), busy(), Sent::default());
+    let mut h = harness(&mixer, &state, &sent);
+    h.run();
+    let from = h.get_by_label("1 pan").rect().center();
+    h.drag_at(from);
+    h.step();
+    for k in 1..=60 {
+        h.hover_at(from - egui::vec2(0.0, 0.4 * k as f32)); // up: to the right
+        h.step();
+    }
+    h.drop_at(from - egui::vec2(0.0, 24.0));
+    h.run();
+    let last = sent.0.borrow().last().cloned().unwrap_or_default();
+    let pan: f64 = last.strip_prefix("op=pan&ch=0&v=").and_then(|v| v.parse().ok()).expect(&last);
+    assert!(pan >= 0.1, "24 points up in 0.4-point steps: {last}");
+}
+
 /// A small screen (the CI runner's 1024x768): nothing may overlap or run out
 /// of its card; the picture is looked at by eye (BS_UI_SHOTS), the test
 /// keeps it from panicking.

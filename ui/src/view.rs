@@ -253,6 +253,18 @@ const STRIP_W: f32 = 86.0;
 /// How long a control keeps its own value after it was let go, s.
 const HOLD: f64 = 0.8;
 
+/// A bus limiter dragged on the meter goes from -40 to 0 dB (as on the
+/// page); off is +12 dB, the top of the scale.
+const LIM_MIN: f64 = -40.0;
+const LIM_OFF: f64 = 12.0;
+
+/// Route buttons in one row, at most: more wrap into two rows [`ROW_GAP`]
+/// apart (8 in one row leave each too narrow for its label). A bus's id
+/// needs more room than a strip's digit.
+const ROW_MAX_BUSES: usize = 5;
+const ROW_MAX_STRIPS: usize = 6;
+const ROW_GAP: f32 = 3.0;
+
 struct Ctx<'a> {
     now: f64,
     sink: &'a dyn Sink,
@@ -602,8 +614,10 @@ impl Mixer {
         let tk = format!("trim{ch}");
         let trim = self.held(&tk, c.trim, cx.now);
         let kr = Rect::from_min_size(pos2(x0, y), vec2(30.0, 30.0));
-        if let Some(v) = knob(ui, id(("trim", ch)), kr, trim, -24.0, 24.0, 0.0, 0.2, accent) {
-            let v = (v * 10.0).round() / 10.0;
+        let label = format!("{} input gain", c.id);
+        if let Some(v) = knob(ui, id(("trim", ch)), kr, trim, -24.0, 24.0, 0.0, 0.2, accent, &label) {
+            // held unrounded (only what is sent is rounded): else the steps
+            // of a slow drag at high display scaling round away and it sticks
             self.hold(&tk, v, cx.now);
             cx.sink.send(&tk, &[("op", "trim"), ("ch", &ch.to_string()), ("v", &format!("{v:.1}"))]);
         }
@@ -614,13 +628,13 @@ impl Mixer {
         let mut yb = inner.max.y;
         let rb = 18.0;
         if strip {
-            let row = Rect::from_min_max(pos2(x0, yb - rb), pos2(x1, yb));
-            yb -= rb + 2.0;
             let buses: Vec<usize> = (0..BUSES).filter(|&b| s.in_use(STRIPS + b)).collect();
+            let block = Rect::from_min_max(pos2(x0, yb - rows_h(buses.len(), ROW_MAX_BUSES, rb)), pos2(x1, yb));
+            yb = block.min.y - 2.0;
             for (k, &b) in buses.iter().enumerate() {
                 let key = format!("route{ch}_{b}");
                 let on = self.flag(cx, &key, (c.routes >> b) & 1 == 1);
-                let cr = cell(row, k, buses.len(), 3.0);
+                let cr = route_cell(block, k, buses.len(), ROW_MAX_BUSES, 3.0);
                 let tint = if b < NV { col::BLUE } else { col::PURPLE };
                 let tip = format!("Send {} to {}", name_of(s, ch), name_of(s, STRIPS + b));
                 if button(ui, id(("route", ch, b)), cr, BUS_IDS[b], on, tint).on_hover_text(tip).clicked() {
@@ -631,21 +645,22 @@ impl Mixer {
             yb -= 16.0;
         } else {
             let mine = reach(s, me);
-            let row2 = Rect::from_min_max(pos2(x0 + 12.0, yb - rb), pos2(x1, yb));
-            let row1 = Rect::from_min_max(pos2(x0 + 12.0, yb - 2.0 * rb - 3.0), pos2(x1, yb - rb - 3.0));
-            yb -= 2.0 * rb + 6.0;
             let ins: Vec<usize> = (0..STRIPS).filter(|&i| s.in_use(i)).collect();
             let others: Vec<usize> = (0..BUSES).filter(|&b| b != me && s.in_use(STRIPS + b)).collect();
+            // the inputs above the other buses, each in one row or two
+            let row2 = Rect::from_min_max(pos2(x0 + 12.0, yb - rows_h(others.len(), ROW_MAX_BUSES, rb)), pos2(x1, yb));
+            let row1 = Rect::from_min_max(
+                pos2(x0 + 12.0, row2.min.y - ROW_GAP - rows_h(ins.len(), ROW_MAX_STRIPS, rb)),
+                pos2(x1, row2.min.y - ROW_GAP),
+            );
+            yb = row1.min.y - 3.0;
             let srcs: Vec<(usize, Rect, String)> = ins
                 .iter()
                 .enumerate()
-                .map(|(k, &i)| (i, cell(row1, k, ins.len(), 2.0), (i + 1).to_string()))
-                .chain(
-                    others
-                        .iter()
-                        .enumerate()
-                        .map(|(k, &b)| (STRIPS + b, cell(row2, k, others.len(), 2.0), BUS_IDS[b].to_string())),
-                )
+                .map(|(k, &i)| (i, route_cell(row1, k, ins.len(), ROW_MAX_STRIPS, 2.0), (i + 1).to_string()))
+                .chain(others.iter().enumerate().map(|(k, &b)| {
+                    (STRIPS + b, route_cell(row2, k, others.len(), ROW_MAX_BUSES, 2.0), BUS_IDS[b].to_string())
+                }))
                 .collect();
             for (src, cr, txt) in srcs {
                 let key = format!("route{src}_{me}");
@@ -708,9 +723,9 @@ impl Mixer {
         let pk = format!("pan{ch}");
         let pan = self.held(&pk, c.pan, cx.now);
         let kr = Rect::from_min_size(pos2(x0, yb - 30.0), vec2(30.0, 30.0));
-        if let Some(v) = knob(ui, id(("pan", ch)), kr, pan, -1.0, 1.0, 0.0, 0.01, accent) {
-            let v = (v * 100.0).round() / 100.0;
-            self.hold(&pk, v, cx.now);
+        let label = format!("{} {}", c.id, if strip { "pan" } else { "balance" });
+        if let Some(v) = knob(ui, id(("pan", ch)), kr, pan, -1.0, 1.0, 0.0, 0.01, accent, &label) {
+            self.hold(&pk, v, cx.now); // unrounded, as the input gain
             cx.sink.send(&pk, &[("op", "pan"), ("ch", &ch.to_string()), ("v", &format!("{v:.2}"))]);
         }
         p.text(pos2(x0 + 38.0, yb - 15.0), Align2::LEFT_CENTER, fmt_pan(pan), FontId::proportional(12.0), col::TEXT);
@@ -757,10 +772,54 @@ impl Mixer {
                 cx.sink.send(&gk, &[("op", "gain"), ("ch", &ch.to_string()), ("v", &format!("{v:.1}"))]);
             }
             if !strip {
-                let off = c.limit >= 11.95;
-                let t = if off { "LIM\noff".to_string() } else { format!("LIM\n{:.1}", c.limit) };
-                let ly = area.min.y + area.height() * db_to_frac(c.limit.min(12.0)) - 14.0;
-                let lr = Rect::from_min_size(pos2(meter.min.x - 1.0, ly.max(area.min.y)), vec2(mw + 10.0, 28.0));
+                // the limiter: its box sits on its level; drag it, double-click for off
+                let lk = format!("limit{ch}");
+                let held = self.held(&lk, c.limit, cx.now);
+                let box_at = |db: f64| {
+                    let ly = area.min.y + area.height() * db_to_frac(db.min(LIM_OFF)) - 14.0;
+                    Rect::from_min_size(pos2(meter.min.x - 1.0, ly.max(area.min.y)), vec2(mw + 10.0, 28.0))
+                };
+                let tip = if held >= LIM_OFF - 0.05 {
+                    format!("Limiter of {0}: off. Drag it down to set a level {0} never goes over", c.id)
+                } else {
+                    format!(
+                        "Limiter of {0}: {held:.1} dB. Nothing leaves {0} louder than this, whatever the fader \
+                         says. Drag to change it; double-click: off",
+                        c.id
+                    )
+                };
+                let resp = ui.interact(box_at(held), id(("lim", ch)), Sense::click_and_drag()).on_hover_text(tip);
+                resp.widget_info(|| egui::WidgetInfo::slider(true, held, format!("{} limiter", c.id)));
+                let grab = id(("limgrab", ch));
+                if resp.drag_started()
+                    && let Some(o) = ui.input(|i| i.pointer.press_origin())
+                {
+                    // the point grabbed stays under the pointer: the box does not jump
+                    ui.data_mut(|d| d.insert_temp(grab, o.y - box_at(held).center().y));
+                }
+                let new = if resp.double_clicked() {
+                    Some(LIM_OFF)
+                } else if resp.dragged()
+                    && let Some(pos) = resp.interact_pointer_pos()
+                {
+                    let y = pos.y - ui.data(|d| d.get_temp::<f32>(grab)).unwrap_or(0.0);
+                    let v = frac_to_db((y - area.min.y) / area.height());
+                    Some(if v > 1.0 { LIM_OFF } else { v.clamp(LIM_MIN, 0.0) }) // past 0 dB (and a bit): off
+                } else {
+                    None
+                };
+                let limit = match new.filter(|v| (v - held).abs() >= 0.05) {
+                    Some(v) => {
+                        self.hold(&lk, v, cx.now);
+                        let t = if v >= LIM_OFF { "off".to_string() } else { format!("{v:.1}") };
+                        cx.sink.send(&lk, &[("op", "limit"), ("ch", &ch.to_string()), ("v", &t)]);
+                        v
+                    }
+                    None => held,
+                };
+                let off = limit >= LIM_OFF - 0.05;
+                let t = if off { "LIM\noff".to_string() } else { format!("LIM\n{limit:.1}") };
+                let lr = box_at(limit);
                 let tint = if off { col::FAINT } else { col::AMBER };
                 let limiting = !off && c.lim_gr > 0.5;
                 p.rect_filled(lr, 3.0, if limiting { col::AMBER.gamma_multiply(0.35) } else { col::WELL });
@@ -1172,6 +1231,27 @@ fn cell(r: Rect, i: usize, n: usize, gap: f32) -> Rect {
     Rect::from_min_size(pos2(r.min.x + i as f32 * (w + gap), r.min.y), vec2(w, r.height()))
 }
 
+/// How many rows `n` route buttons take, `max` to a row.
+fn rows_for(n: usize, max: usize) -> usize {
+    n.div_ceil(max).max(1)
+}
+
+/// The height of `n` route buttons' rows, each `h` high.
+fn rows_h(n: usize, max: usize, h: f32) -> f32 {
+    rows_for(n, max) as f32 * (h + ROW_GAP) - ROW_GAP
+}
+
+/// The `i`th of `n` route buttons in `r`: one row `gap` apart, or, past
+/// `max`, rows of equal cells (the first ones full) 1 point apart, as the
+/// page's crowded rows.
+fn route_cell(r: Rect, i: usize, n: usize, max: usize, gap: f32) -> Rect {
+    let rows = rows_for(n, max);
+    let cols = n.div_ceil(rows);
+    let h = (r.height() - ROW_GAP * (rows - 1) as f32) / rows as f32;
+    let row = Rect::from_min_size(pos2(r.min.x, r.min.y + (i / cols) as f32 * (h + ROW_GAP)), vec2(r.width(), h));
+    cell(row, i % cols, cols, if rows > 1 { 1.0 } else { gap })
+}
+
 /// A push button: lit in `tint` when `on`.
 fn button(ui: &mut Ui, id: Id, r: Rect, text: &str, on: bool, tint: Color32) -> Response {
     let resp = ui.interact(r, id, Sense::click());
@@ -1227,9 +1307,21 @@ fn track(ui: &mut Ui, id: Id, r: Rect, ch_id: &str, name: &str, on: bool) -> Res
 }
 
 /// A knob: drag up or down by `per_px` a pixel, double-click for `home`.
-/// Returns the new value while it is changed.
+/// Returns the new value while it is changed. `label` names it for screen
+/// readers (the page's `aria-label`).
 #[allow(clippy::too_many_arguments)]
-fn knob(ui: &mut Ui, id: Id, r: Rect, v: f64, lo: f64, hi: f64, home: f64, per_px: f64, tint: Color32) -> Option<f64> {
+fn knob(
+    ui: &mut Ui,
+    id: Id,
+    r: Rect,
+    v: f64,
+    lo: f64,
+    hi: f64,
+    home: f64,
+    per_px: f64,
+    tint: Color32,
+    label: &str,
+) -> Option<f64> {
     let resp = ui.interact(r, id, Sense::click_and_drag());
     let mut out = None;
     if resp.double_clicked() {
@@ -1241,6 +1333,7 @@ fn knob(ui: &mut Ui, id: Id, r: Rect, v: f64, lo: f64, hi: f64, home: f64, per_p
         }
     }
     let shown = out.unwrap_or(v);
+    resp.widget_info(|| egui::WidgetInfo::slider(true, shown, label));
     let p = ui.painter();
     let c = r.center();
     let rad = r.width().min(r.height()) / 2.0 - 1.0;

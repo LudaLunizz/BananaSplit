@@ -11,6 +11,10 @@ the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
 ## [Unreleased]
 
+* **The native window sets the bus limiter** (Windows, macOS): drag a bus's LIM box down its meter for a level, double-click it for off, as on the page. It could only be set from the page, MIDI or the API.
+* **The native window's routing buttons stay readable with many channels.** With 6 or more buses a strip's TO buttons wrap into two rows, and so do a bus's FROM buttons with 7 or 8 strips or 6 or more other buses, instead of eight buttons too narrow for their names in one row.
+* **Smaller fixes (Windows and macOS window).** Escape in a VBAN field gives up what was typed instead of saving it. The pan and input gain knobs no longer stick on a slow drag at high display scaling. The knobs and the limiter have names for screen readers.
+
 ## [2.9.54] - 2026-12-22
 
 * **Unmuting a strip with a Passion Fruit echo no longer plays old sound ([#449](https://github.com/LudaLunizz/BananaSplit/issues/449)).** The echo kept what it had heard before a mute, or before another strip's solo, and played it when the strip came back, even minutes later.
