@@ -641,6 +641,9 @@ pub struct Graph {
     pub cables: usize,
     /// Input devices it records.
     pub inputs: usize,
+    /// Devices that did not start because another app used them
+    /// exclusively: reconnected once they are free (`Session::take_changed`).
+    pub hogged: Vec<AudioObjectID>,
     /// Each IOProc's cycle count at the last stall check, and for how many
     /// checks in a row it stood still.
     last: Vec<(u64, u32)>,
@@ -784,6 +787,7 @@ impl Graph {
             master.map_or(0, |(_, d)| to_mixer(frames(d) + ffi::latency_frames(d.id, /* input = */ false), d.rate));
 
         let mut procs: Vec<Box<dyn Running>> = Vec::new();
+        let mut hogged = Vec::new();
 
         // Every ring's reader starts before its writer (and stops before it,
         // see Drop), so no ring fills up while its reader isn't there yet,
@@ -816,7 +820,10 @@ impl Graph {
                         target as u32 + to_mixer(dev_frames + ffi::latency_frames(d.id, /* input = */ false), d.rate),
                     );
                 }
-                Err((e, _)) => errs.push(format!("bus {}: {}: {e}", BUS_IDS[b], d.info.name)),
+                Err((e, _)) => {
+                    errs.push(format!("bus {}: {}: {e}", BUS_IDS[b], d.info.name));
+                    hogged.extend(Some(d.id).filter(|&id| ffi::hogged_by_other(id)));
+                }
             }
         }
 
@@ -870,6 +877,7 @@ impl Graph {
                     Err((e, state)) => {
                         // The other devices go on without it.
                         errs.push(format!("bus {}: {}: {e}", BUS_IDS[b], d.info.name));
+                        hogged.extend(Some(d.id).filter(|&id| ffi::hogged_by_other(id)));
                         let Master { mix, .. } = state;
                         Some(mix)
                     }
@@ -903,7 +911,10 @@ impl Graph {
                         max_in_lat.max(to_mixer(target as u32 + ffi::latency_frames(d.id, /* input = */ true), d.rate));
                 }
                 // (its reader in the mixer stays silent: nothing fills its ring)
-                Err((e, _)) => errs.push(format!("strip {}: {}: {e}", s + 1, d.info.name)),
+                Err((e, _)) => {
+                    errs.push(format!("strip {}: {}: {e}", s + 1, d.info.name));
+                    hogged.extend(Some(d.id).filter(|&id| ffi::hogged_by_other(id)));
+                }
             }
         }
         stats.lat_in.store(max_in_lat, Relaxed);
@@ -923,6 +934,7 @@ impl Graph {
             errs,
             cables: cables.len(),
             inputs,
+            hogged,
             last: Vec::new(),
             _rates,
         })

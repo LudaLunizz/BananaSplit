@@ -88,9 +88,25 @@ fn xml_unescape(s: &str) -> String {
     s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
 }
 
+/// The config file this run was started with (`--config`), when it is not the
+/// default one: what the autostart entry must pass on, else the next login
+/// starts the default mixer instead of this one.
+static CONFIG: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Note the `--config` of this run (once), as an absolute path: login does
+/// not start in today's folder.
+pub fn remember_config(path: &Path, default: &Path) {
+    if path != default {
+        let _ = CONFIG.set(std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()));
+    }
+}
+
 /// The LaunchAgent that starts `exe` at login, in the background (only
-/// the menu bar icon shows).
-pub fn agent_plist(exe: &Path) -> String {
+/// the menu bar icon shows), with the `--config` it was started with.
+pub fn agent_plist(exe: &Path, config: Option<&Path>) -> String {
+    let config = config
+        .map(|c| format!("\n\t\t<string>--config</string>\n\t\t<string>{}</string>", xml_escape(&c.to_string_lossy())))
+        .unwrap_or_default();
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -101,7 +117,7 @@ pub fn agent_plist(exe: &Path) -> String {
 	<key>ProgramArguments</key>
 	<array>
 		<string>{}</string>
-		<string>--no-open</string>
+		<string>--no-open</string>{config}
 	</array>
 	<key>RunAtLoad</key>
 	<true/>
@@ -137,7 +153,7 @@ pub fn set_autostart(enable: bool) -> Result<String, String> {
             // lint-allow(flattened-error): the text is shown to the user and names the folder
             std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
         }
-        bananasplit::config::write_replacing(&f, &agent_plist(&exe))?;
+        bananasplit::config::write_replacing(&f, &agent_plist(&exe, CONFIG.get().map(PathBuf::as_path)))?;
         Ok("BananaSplit will start when you log in, in the menu bar.".into())
     } else {
         match std::fs::remove_file(&f) {
@@ -245,7 +261,7 @@ mod tests {
     #[test]
     fn launch_agent_round_trip() {
         let exe = Path::new("/Applications/Banana & Split <2>.app/Contents/MacOS/bananasplit");
-        let p = agent_plist(exe);
+        let p = agent_plist(exe, None);
         assert!(
             p.contains("<string>/Applications/Banana &amp; Split &lt;2&gt;.app/Contents/MacOS/bananasplit</string>"),
             "{p}"
@@ -253,6 +269,9 @@ mod tests {
         assert!(p.contains(&format!("<string>{APP_ID}</string>")) && p.contains("<string>--no-open</string>"));
         assert_eq!(agent_program(&p).as_deref(), Some(exe.to_str().unwrap()));
         assert_eq!(agent_program("<plist><dict></dict></plist>"), None);
+        let p = agent_plist(exe, Some(Path::new("/Users/me/studio <1>.ini")));
+        assert!(p.contains("<string>--no-open</string>\n\t\t<string>--config</string>\n\t\t<string>/Users/me/studio &lt;1&gt;.ini</string>\n\t</array>"), "{p}");
+        assert_eq!(agent_program(&p).as_deref(), Some(exe.to_str().unwrap()), "still the program first");
     }
 
     #[test]

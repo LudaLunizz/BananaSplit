@@ -233,11 +233,14 @@ impl eframe::App for HostedApp {
         // read before `input`: a call on `ctx` inside its closure would wait
         // for the lock the closure holds
         let zoom = ctx.zoom_factor();
-        let (size, minimized, maximized) = ctx.input(|i| {
+        // (a full-screen window's size, as on a Mac's green button, is not
+        // the normal size either)
+        let (size, not_normal) = ctx.input(|i| {
             let v = i.viewport();
-            (v.inner_rect.map(|r| logical_size(r, zoom)), v.minimized.unwrap_or(false), v.maximized.unwrap_or(false))
+            let flag = |f: Option<bool>| f.unwrap_or(false);
+            (v.inner_rect.map(|r| logical_size(r, zoom)), flag(v.minimized) || flag(v.maximized) || flag(v.fullscreen))
         });
-        if let Some(sz) = size.filter(|s| s.0 > 0 && s.1 > 0 && !minimized && !maximized) {
+        if let Some(sz) = size.filter(|s| s.0 > 0 && s.1 > 0 && !not_normal) {
             if self.told.is_none() {
                 self.told = Some(sz); // the size it opened with is not the user's choice
             }

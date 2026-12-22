@@ -351,18 +351,6 @@ fn wait_for_running(mut probe: impl FnMut() -> Option<u16>, tries: u32, pause: D
     None
 }
 
-/// The client name `--quit` looks for. A config the user named that cannot
-/// be read is an error: falling back to the default name quit the other
-/// mixer (the default one) instead. The default config falls back, so the
-/// app menu's Quit still works with a broken one.
-fn quit_client(path: &Path, default: &Path) -> Result<String, String> {
-    match Config::load_or_default(path) {
-        Ok(c) => Ok(c.client_name),
-        Err(_) if path == default => Ok(Config::default().client_name),
-        Err(e) => Err(format!("{e}: not quitting anything (which BananaSplit would that be?)")),
-    }
-}
-
 fn run(args: Args) -> Result<(), String> {
     desktop::remember_config(&args.config, &Config::default_path());
     match args.mode {
@@ -378,17 +366,7 @@ fn run(args: Args) -> Result<(), String> {
             return Ok(());
         }
         Mode::Update => return update::cli(/* running = */ false),
-        Mode::QuitRunning => {
-            let client = quit_client(&args.config, &Config::default_path())?;
-            let Some(port) = gui::find_running(&client, args.gui_port) else {
-                return Err("no BananaSplit GUI is running".into());
-            };
-            return match gui::request_quit(&client, port) {
-                Some((200, _)) => Ok(()),
-                Some((code, body)) => Err(format!("the BananaSplit on port {port} answered {code}: {body}")),
-                None => Err(format!("no BananaSplit GUI is running on port {port}")),
-            };
-        }
+        Mode::QuitRunning => return gui::quit_running(&args.config, &Config::default_path(), args.gui_port),
         Mode::Run => {}
     }
     // Upgrading from vmix (2.4 and older): bring its settings along once.
@@ -1904,19 +1882,6 @@ mod tests {
         assert_eq!(wait_for_running(|| None, 4, Duration::from_millis(1)), None, "gives up");
     }
 
-    #[test]
-    fn quit_with_a_broken_config_quits_nothing() {
-        let scratch = bananasplit_core::scratch::Scratch::new("quit-client");
-        let d = scratch.path();
-        let (studio, broken, default) = (d.join("studio.ini"), d.join("broken.ini"), d.join("bananasplit.ini"));
-        std::fs::write(&studio, "[global]\nclient_name = Studio\n").unwrap();
-        std::fs::write(&broken, "[global]\nclient_name = Studio\nnot a line\n").unwrap();
-        assert_eq!(quit_client(&studio, &default).unwrap(), "Studio");
-        assert!(quit_client(&broken, &default).is_err(), "not the default mixer's name");
-        assert_eq!(quit_client(&d.join("missing.ini"), &default).unwrap(), "BananaSplit", "no file: the default");
-        std::fs::write(&default, "not a line\n").unwrap();
-        assert_eq!(quit_client(&default, &default).unwrap(), "BananaSplit", "the default config may be broken");
-    }
     use std::ffi::OsString;
     use std::os::unix::ffi::OsStringExt;
 

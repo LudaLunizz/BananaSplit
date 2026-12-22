@@ -33,7 +33,9 @@ struct Family {
 
 fn is_vb_pair_base(name: &str) -> Option<String> {
     let n = name.to_ascii_lowercase();
-    if !n.contains("vb-audio") {
+    // "CABLE In 16ch" is a second, 16-channel end of CABLE: it must not take
+    // the place of "CABLE Input" (the last one listed won).
+    if !n.contains("vb-audio") || n.contains(" 16ch") {
         return None;
     }
     // Hi-Fi Cable is a pair of its own ("Hi-Fi Cable Input (VB-Audio Hi-Fi
@@ -727,6 +729,7 @@ mod tests {
         }
         assert_eq!(is_vb_pair_base("Hi-Fi Cable Input (VB-Audio Hi-Fi Cable)").as_deref(), Some("Hi-Fi Cable"));
         assert_eq!(is_vb_pair_base("Speakers (Realtek(R) Audio)"), None);
+        assert_eq!(is_vb_pair_base("CABLE In 16ch (VB-Audio Virtual Cable)"), None, "not CABLE's stereo end");
     }
 
     #[test]

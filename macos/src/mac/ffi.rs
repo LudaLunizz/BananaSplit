@@ -301,6 +301,12 @@ pub fn nominal_rate(device: AudioObjectID) -> f64 {
         .unwrap_or(0.0)
 }
 
+/// Another app uses the device exclusively (hog mode: its pid, -1 = nobody).
+pub fn hogged_by_other(device: AudioObjectID) -> bool {
+    get::<i32>(device, kAudioDevicePropertyHogMode, kAudioObjectPropertyScopeGlobal)
+        .is_some_and(|pid| pid != -1 && pid != std::process::id() as i32)
+}
+
 /// A software device (transport type "virtual").
 pub fn is_virtual(device: AudioObjectID) -> bool {
     get::<u32>(device, kAudioDevicePropertyTransportType, kAudioObjectPropertyScopeGlobal)
