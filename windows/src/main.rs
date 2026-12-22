@@ -351,7 +351,7 @@ impl Window {
 
 fn run_gui(ctx: &mut Ctx, cfg: &mut Config, notes: Vec<String>, opts: &GuiOpts) -> Result<(), String> {
     let rec = ctx.rec.clone();
-    let folder = rec_folder(&rec);
+    let mut folder = rec_folder(&rec);
     let takes = gui::Takes::start(folder.clone());
     let scenes = SceneStore::for_config(&ctx.path);
     if !cfg.gui.scene.is_empty() && !scenes.exists(&cfg.gui.scene) {
@@ -562,6 +562,13 @@ fn run_gui(ctx: &mut Ctx, cfg: &mut Config, notes: Vec<String>, opts: &GuiOpts) 
         if clock::since(last_slow, Instant::now()) >= Duration::from_secs(2) {
             last_slow = Some(Instant::now());
             ips = sys::local_ipv4();
+            // the recordings folder chosen in the page: the takes and the
+            // free space follow it
+            let f = rec_folder(&rec);
+            if f != folder {
+                takes.set_folder(f.clone());
+                folder = f;
+            }
             disk = sys::disk_space(&folder);
             hub.autostart.store(desktop::autostart_enabled(), SeqCst);
             hub.installed.store(desktop::menu_installed(), SeqCst);
@@ -710,6 +717,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    desktop::remember_config(&args.path, &Config::default_path());
     // The command-line uses print to the terminal they were run from.
     if args.print_default || args.list || args.quit || args.headless || args.update {
         win::console::attach_parent();
@@ -745,21 +753,13 @@ fn main() -> ExitCode {
         };
     }
     if args.quit {
-        let defq = Config::default();
-        if let Some(p) = gui::find_running(&defq.client_name, args.explicit_port.then_some(args.port))
-            && let Some((code, _)) = gui::request_quit(&defq.client_name, p)
-            && code == 200
-        {
-            return ExitCode::SUCCESS;
-        }
-        if let Ok(c) = Config::load_or_default(&args.path)
-            && let Some(p) = gui::find_running(&c.client_name, args.explicit_port.then_some(args.port))
-        {
-            let _ = gui::request_quit(&c.client_name, p);
-            return ExitCode::SUCCESS;
-        }
-        eprintln!("no running BananaSplit found");
-        return ExitCode::SUCCESS;
+        return match gui::quit_running(&args.path, &Config::default_path(), args.explicit_port.then_some(args.port)) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("bananasplit: {e}");
+                error_main()
+            }
+        };
     }
 
     let mut notes = Vec::new();

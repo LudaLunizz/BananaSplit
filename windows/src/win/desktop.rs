@@ -78,12 +78,32 @@ pub fn open_folder(path: &Path) -> Result<(), String> {
     }
 }
 
+/// The config file this run was started with (`--config`), when it is not the
+/// default one: what the autostart entry must pass on, else the next login
+/// starts the default mixer instead of this one.
+static CONFIG: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Note the `--config` of this run (once), as an absolute path: login does
+/// not start in today's folder.
+pub fn remember_config(path: &Path, default: &Path) {
+    if path != default {
+        let _ = CONFIG.set(std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()));
+    }
+}
+
+/// The `Run` entry's command line for `exe` (and the `--config` it was
+/// started with). A Windows path cannot hold `"`, so quoting is enough.
+pub fn run_command(exe: &Path, config: Option<&Path>) -> String {
+    let config = config.map(|c| format!(" --config \"{}\"", c.display())).unwrap_or_default();
+    format!("\"{}\" --gui --no-open{config}", exe.display())
+}
+
 /// Start with Windows: the `Run` entry, with the registry functions (rather
 /// than `reg.exe`: `autostart_enabled` is asked every two seconds).
 fn reg_set_run(enable: bool) -> Result<(), String> {
     let (sub, name) = (wide(RUN_KEY), wide(RUN_VALUE));
     if enable {
-        let cmd = wide(&format!("\"{}\" --gui --no-open", exe_path().display()));
+        let cmd = wide(&run_command(&exe_path(), CONFIG.get().map(PathBuf::as_path)));
         // SAFETY: NUL-terminated UTF-16 strings; `len` is the data's size in bytes, NUL included.
         let r = unsafe {
             RegSetKeyValueW(hkcu(), sub.as_ptr(), name.as_ptr(), REG_SZ, cmd.as_ptr().cast(), (cmd.len() * 2) as u32)
@@ -316,6 +336,18 @@ mod tests {
         assert!(approved(&[]), "nothing there: on");
         assert!(!approved(&[3, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8]), "03: switched off");
         assert!(!approved(&[7, 0, 0, 0]), "07: off");
+    }
+
+    #[test]
+    fn the_run_entry_keeps_the_config() {
+        let exe = Path::new(r"C:\Program Files\BananaSplit\bananasplit.exe");
+        let cmd = run_command(exe, Some(Path::new(r"D:\mixes\studio 2.ini")));
+        assert_eq!(
+            cmd,
+            r#""C:\Program Files\BananaSplit\bananasplit.exe" --gui --no-open --config "D:\mixes\studio 2.ini""#
+        );
+        assert!(run_targets(&cmd, exe), "still counts as this program's entry");
+        assert_eq!(run_command(exe, None), r#""C:\Program Files\BananaSplit\bananasplit.exe" --gui --no-open"#);
     }
 
     #[test]

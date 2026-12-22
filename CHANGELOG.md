@@ -13,6 +13,11 @@ the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
 * **Unmuting a strip with a Passion Fruit echo no longer plays old sound.** The echo kept what it had heard before a mute, or before another strip's solo, and played it when the strip came back, even minutes later.
 * **The noise suppressor no longer does extra work in silence.** After sound stopped, its input filter settled on a tiny number that processors handle slowly, and stayed there for good: about 15 % more work on a Ryzen during silence, more on many Intel processors.
+* **Windows: a device another app held comes back by itself.** A strip or bus whose device could not be opened (another app had it in exclusive mode) stayed silent until Reconnect. BananaSplit now tries that device again after 2, 4, 8 and 16 seconds and then every 30, on its own, so the other devices play on until it opens.
+* **macOS: the same for a device another app used exclusively.** BananaSplit reconnects as soon as that app lets go of it.
+* **`--quit` quits only the mixer of its config (Windows, macOS).** `--config studio.ini --quit` could stop the default mixer when both ran, and when it found nothing it still ended with success. It now works as on Linux: only that config's mixer, and an error when none runs or the named config cannot be read.
+* **Windows: a new recordings folder is followed** by the takes list and the free-space line at once, not after a restart.
+* **Smaller fixes.** "Start with the system" keeps the `--config` BananaSplit was started with on Windows and macOS, and on Linux as a full path. Windows: after sleep, the 10 ms timer that runs when no output device is open goes on from now instead of running every missed cycle at once; VB-Audio's "CABLE In 16ch" can no longer take the place of "CABLE Input"; an ASIO driver that stops calling back is reconnected once, and one that hangs while closing no longer holds up BananaSplit; the tray can no longer stop BananaSplit when Explorer restarts while recording starts or stops. macOS: a full-screen window's size is no longer kept as its normal size.
 
 ## [2.9.53] - 2026-12-22
 

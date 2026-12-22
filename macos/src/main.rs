@@ -661,6 +661,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    desktop::remember_config(&args.path, &Config::default_path());
     if args.update {
         // A running app would go on with the old version.
         let client = Config::load_or_default(&args.path)
@@ -716,21 +717,13 @@ fn main() -> ExitCode {
         };
     }
     if args.quit {
-        let defq = Config::default();
-        if let Some(p) = gui::find_running(&defq.client_name, args.explicit_port.then_some(args.port))
-            && let Some((code, _)) = gui::request_quit(&defq.client_name, p)
-            && code == 200
-        {
-            return ExitCode::SUCCESS;
-        }
-        if let Ok(c) = Config::load_or_default(&args.path)
-            && let Some(p) = gui::find_running(&c.client_name, args.explicit_port.then_some(args.port))
-        {
-            let _ = gui::request_quit(&c.client_name, p);
-            return ExitCode::SUCCESS;
-        }
-        eprintln!("no running BananaSplit found");
-        return ExitCode::SUCCESS;
+        return match gui::quit_running(&args.path, &Config::default_path(), args.explicit_port.then_some(args.port)) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("bananasplit: {e}");
+                ExitCode::FAILURE
+            }
+        };
     }
 
     let mut notes = Vec::new();

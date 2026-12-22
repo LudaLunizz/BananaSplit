@@ -461,6 +461,10 @@ pub struct Graph {
     pub desc: Vec<String>,
     pub errs: Vec<String>,
     pub cables: usize,
+    /// Devices that did not open (capture?, endpoint ID), e.g. held by
+    /// another app in exclusive mode; retried by `a_failed_device_opens`.
+    pub failed: Vec<(bool, String)>,
+    rate: u32,
 }
 
 impl Drop for Graph {
@@ -596,13 +600,17 @@ impl Graph {
         // ---- open render streams: first one becomes the master clock ------
         // (unless an ASIO driver is: then every one goes through a ring)
         let mut master: Option<(usize, Stream)> = None;
+        let mut failed = Vec::new();
         let mut sink_streams: Vec<(usize, Stream)> = Vec::new();
         for (b, idx) in bus_devs.iter().enumerate() {
             for &i in idx.iter().filter(|&&i| i < rens.len()) {
                 match open_stream(&rens[i], /* capture = */ false, rate) {
                     Ok(s) if master.is_none() && !asio_on => master = Some((b, s)),
                     Ok(s) => sink_streams.push((b, s)),
-                    Err(e) => errs.push(format!("bus {}: {e}", BUS_IDS[b])),
+                    Err(e) => {
+                        errs.push(format!("bus {}: {e}", BUS_IDS[b]));
+                        failed.push((false, rens[i].info.id.clone()));
+                    }
                 }
             }
         }
@@ -647,7 +655,10 @@ impl Graph {
                         let (stop, stats) = (stop.clone(), stats.clone());
                         start(&mut threads, &halt, "vmix-capture", move || capture_thread(s, prod, &stop, &stats))?;
                     }
-                    Err(e) => errs.push(format!("strip {}: {e}", st + 1)),
+                    Err(e) => {
+                        errs.push(format!("strip {}: {e}", st + 1));
+                        failed.push((true, caps[i].info.id.clone()));
+                    }
                 }
             }
         }
@@ -683,7 +694,16 @@ impl Graph {
             }
         };
 
-        Ok(Graph { asio, stop, threads, desc, errs, cables: cables.len() })
+        Ok(Graph { asio, stop, threads, desc, errs, cables: cables.len(), failed, rate })
+    }
+
+    /// Would a device that failed to open in `build` open now? Each is opened
+    /// alone and closed again, so the running streams are not interrupted.
+    pub fn a_failed_device_opens(&self, en: &Enumerator) -> bool {
+        self.failed.iter().any(|(capture, id)| {
+            en.devices(*capture)
+                .is_ok_and(|ds| ds.iter().any(|d| &d.info.id == id && open_stream(d, *capture, self.rate).is_ok()))
+        })
     }
 }
 
@@ -1010,6 +1030,10 @@ fn master_thread(out: Option<Stream>, mut cy: Cycle, master_bus: usize, stop: &A
                     std::thread::sleep(next_tick - now);
                 }
                 next_tick += tick;
+                // Far behind (the computer slept): go on from now, not catch up.
+                if Instant::now() > next_tick + tick * 10 {
+                    next_tick = Instant::now() + tick;
+                }
                 RATE as usize / 100
             }
         };

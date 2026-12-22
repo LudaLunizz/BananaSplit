@@ -37,6 +37,12 @@ pub const SERVER_GONE: &str = "the Windows audio service stopped";
 /// How often to look for added/removed devices and default-device changes.
 const RESCAN: Duration = Duration::from_secs(2);
 
+/// The wait before the `n`th new try of a device that did not open: 2, 4,
+/// 8, 16, then every 30 s.
+fn retry_delay(n: u32) -> Duration {
+    Duration::from_secs((2u64 << n.min(4)).min(30))
+}
+
 pub struct Status {
     pub sample_rate: u32,
     pub buffer_size: u32,
@@ -105,6 +111,9 @@ pub struct Session {
     last_scan: Instant,
     dirty: bool,
     built_at: Instant,
+    /// New tries of the devices in `Graph::failed` so far, and the next one.
+    retries: u32,
+    retry_at: Instant,
     rec_tap: Arc<RecTap>,
     vban_tap: Arc<VbanTap>,
     play_tap: Option<Arc<PlayTap>>,
@@ -146,6 +155,8 @@ impl Session {
             last_scan: Instant::now(),
             dirty: false,
             built_at: Instant::now(),
+            retries: 0,
+            retry_at: Instant::now(),
             _com: com,
         })
     }
@@ -177,6 +188,17 @@ impl Session {
             } else if self.graph.is_none() || self.dirty {
                 self.dirty = true; // retry a failed build now and then
                 fresh = true;
+            } else if let Some(g) = self.graph.as_ref().filter(|g| !g.failed.is_empty())
+                && Instant::now() >= self.retry_at
+            {
+                // A device another app held: rebuild (which interrupts all
+                // audio) only once it opens again.
+                self.retries += 1;
+                self.retry_at = Instant::now() + retry_delay(self.retries);
+                if g.a_failed_device_opens(&self.en) {
+                    self.dirty = true;
+                    fresh = true;
+                }
             }
         }
         fresh
@@ -201,7 +223,13 @@ impl Session {
                 self.vban_tap.clone(),
                 self.play_tap.clone(),
             ) {
-                Ok(g) => self.graph = Some(g),
+                Ok(g) => {
+                    if g.failed.is_empty() {
+                        self.retries = 0;
+                    }
+                    self.retry_at = Instant::now() + retry_delay(self.retries);
+                    self.graph = Some(g);
+                }
                 Err(e) => return (Vec::new(), vec![e]),
             }
         }
@@ -238,5 +266,17 @@ impl Drop for Session {
     fn drop(&mut self) {
         self.graph = None;
         console::CLEAN_EXIT.store(true, SeqCst);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_device_that_did_not_open_is_tried_again_less_and_less_often() {
+        let secs: Vec<u64> = (0..7).map(|n| retry_delay(n).as_secs()).collect();
+        assert_eq!(secs, [2, 4, 8, 16, 30, 30, 30]);
+        assert_eq!(retry_delay(u32::MAX).as_secs(), 30, "no overflow");
     }
 }

@@ -38,7 +38,7 @@ use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering::Relaxed, Ord
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The mixer's sample rate (the same as WASAPI's: `wasapi::RATE`).
 const RATE: f64 = super::wasapi::RATE as f64;
@@ -384,7 +384,20 @@ impl Drop for Host {
         self.stop.store(true, SeqCst);
         self.proc_tx = None; // a thread still waiting for `run` ends
         if let Some(t) = self.thread.take() {
-            let _ = t.join();
+            // A driver that hangs in `stop` must not hang BananaSplit: it is
+            // left to its thread (which still owns it), and stays open.
+            let t0 = Instant::now();
+            while !t.is_finished() && t0.elapsed() < STOP_WAIT {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            if t.is_finished() {
+                let _ = t.join();
+            } else {
+                eprintln!(
+                    "bananasplit: the ASIO driver did not stop within {} s; going on without it",
+                    STOP_WAIT.as_secs()
+                );
+            }
         }
     }
 }
@@ -447,6 +460,18 @@ struct Ctx {
 static CTX: AtomicPtr<Ctx> = AtomicPtr::new(std::ptr::null_mut());
 /// True while a callback uses `CTX`; teardown waits for it.
 static BUSY: AtomicBool = AtomicBool::new(false);
+/// Buffer switches so far: the driver still calls back while it grows.
+static SWITCHES: AtomicU64 = AtomicU64::new(0);
+/// The devices were reconnected because the driver went silent: a driver
+/// that is silent again is then left alone (no reconnect every few seconds)
+/// until it calls back.
+static WAS_SILENT: AtomicBool = AtomicBool::new(false);
+
+/// No buffer switch for this long: the driver stopped calling back (its
+/// device was unplugged, or it hangs), so the devices are reconnected.
+const SILENT_DRIVER: Duration = Duration::from_secs(3);
+/// How long closing waits for a driver's thread before leaving it behind.
+const STOP_WAIT: Duration = Duration::from_secs(2);
 
 fn host_thread(
     d: Driver,
@@ -516,6 +541,7 @@ fn host_thread(
         stats.invalidated.store(true, Relaxed);
     } else {
         // Pump this thread's messages (some drivers post to it) until the graph stops.
+        let (mut seen, mut moved_at, mut told) = (SWITCHES.load(Relaxed), Instant::now(), WAS_SILENT.load(Relaxed));
         while !stop.load(SeqCst) {
             // SAFETY: `msg` is a local MSG; PeekMessageW with PM_REMOVE never blocks.
             unsafe {
@@ -527,6 +553,15 @@ fn host_thread(
             }
             if RESET.swap(false, SeqCst) {
                 // rebuilt by the session: reopened with the driver's new settings
+                stats.invalidated.store(true, Relaxed);
+            }
+            let now = SWITCHES.load(Relaxed);
+            if now != seen {
+                (seen, moved_at, told) = (now, Instant::now(), false);
+                WAS_SILENT.store(false, Relaxed);
+            } else if !told && moved_at.elapsed() >= SILENT_DRIVER {
+                told = true;
+                WAS_SILENT.store(true, Relaxed);
                 stats.invalidated.store(true, Relaxed);
             }
             std::thread::sleep(Duration::from_millis(20));
@@ -654,6 +689,7 @@ fn setup(drv: &Drv, name: &str, ins: &[usize], outs: &[usize]) -> Result<(Buffer
 /// One period: half `index` of every buffer is the driver's to read/fill now.
 fn switch(index: i32) {
     BUSY.store(true, SeqCst);
+    SWITCHES.fetch_add(1, Relaxed);
     let p = CTX.load(SeqCst);
     if !p.is_null() {
         // SAFETY: `p` is the live context: teardown nulls CTX and then waits

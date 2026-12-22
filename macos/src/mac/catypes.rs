@@ -130,6 +130,7 @@ pub const kAudioDevicePropertyTransportType: u32 = 0x7472_616e; // 'tran'
 pub const kAudioDevicePropertyIsHidden: u32 = 0x6869_646e; // 'hidn'
 pub const kAudioDevicePropertyPreferredChannelsForStereo: u32 = 0x6463_6832; // 'dch2'
 pub const kAudioDevicePropertyIOProcStreamUsage: u32 = 0x7375_7365; // 'suse'
+pub const kAudioDevicePropertyHogMode: u32 = 0x6f69_6e6b; // 'oink'
 pub const kAudioStreamPropertyVirtualFormat: u32 = 0x7366_6d74; // 'sfmt'
 /// Same selector as the device's latency, asked of a stream.
 pub const kAudioStreamPropertyLatency: u32 = kAudioDevicePropertyLatency;
@@ -450,6 +451,7 @@ mod tests {
         assert_eq!(kAudioDevicePropertyDeviceUID, code(b"uid "));
         assert_eq!(kAudioDevicePropertyStreamConfiguration, code(b"slay"));
         assert_eq!(kAudioDevicePropertyNominalSampleRate, code(b"nsrt"));
+        assert_eq!(kAudioDevicePropertyHogMode, code(b"oink"));
         assert_eq!(kAudioDevicePropertyBufferFrameSize, code(b"fsiz"));
         assert_eq!(kAudioDevicePropertyBufferFrameSizeRange, code(b"fsz#"));
         assert_eq!(kAudioDevicePropertyLatency, code(b"ltnc"));

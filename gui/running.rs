@@ -124,6 +124,32 @@ pub fn request_quit(client: &str, port: u16) -> Option<(u16, String)> {
     post_cmd(port, "op=quit", running_token(client).as_deref())
 }
 
+/// `--quit`: ask the BananaSplit of the config at `path` (`explicit` port if
+/// given) to quit. Err when nothing quit, so the exit code says so.
+pub fn quit_running(path: &std::path::Path, default: &std::path::Path, explicit: Option<u16>) -> Result<(), String> {
+    let client = quit_client(path, default)?;
+    let Some(port) = find_running(&client, explicit) else {
+        return Err("no BananaSplit GUI is running".into());
+    };
+    match request_quit(&client, port) {
+        Some((200, _)) => Ok(()),
+        Some((code, body)) => Err(format!("the BananaSplit on port {port} answered {code}: {body}")),
+        None => Err(format!("no BananaSplit GUI is running on port {port}")),
+    }
+}
+
+/// The client name `--quit` looks for. A config the user named that cannot
+/// be read is an error: falling back to the default name quit the other
+/// mixer (the default one) instead. The default config falls back, so the
+/// app menu's Quit still works with a broken one.
+fn quit_client(path: &std::path::Path, default: &std::path::Path) -> Result<String, String> {
+    match Config::load_or_default(path) {
+        Ok(c) => Ok(c.client_name),
+        Err(_) if path == default => Ok(Config::default().client_name),
+        Err(e) => Err(format!("{e}: not quitting anything (which BananaSplit would that be?)")),
+    }
+}
+
 pub(super) fn url_encode(s: &str) -> String {
     let mut o = String::new();
     for b in s.bytes() {
@@ -157,4 +183,23 @@ pub(super) fn post_cmd(port: u16, body: &str, api_token: Option<&str>) -> Option
     let code = text.strip_prefix("HTTP/1.1 ")?.get(..3)?.parse().ok()?;
     let body = text.split_once("\r\n\r\n").map_or("", |(_, b)| b).to_string();
     Some((code, body))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quit_with_a_broken_config_quits_nothing() {
+        let scratch = bananasplit_core::scratch::Scratch::new("quit-client");
+        let d = scratch.path();
+        let (studio, broken, default) = (d.join("studio.ini"), d.join("broken.ini"), d.join("bananasplit.ini"));
+        std::fs::write(&studio, "[global]\nclient_name = Studio\n").unwrap();
+        std::fs::write(&broken, "[global]\nclient_name = Studio\nnot a line\n").unwrap();
+        assert_eq!(quit_client(&studio, &default).unwrap(), "Studio");
+        assert!(quit_client(&broken, &default).is_err(), "not the default mixer's name");
+        assert_eq!(quit_client(&d.join("missing.ini"), &default).unwrap(), "BananaSplit", "no file: the default");
+        std::fs::write(&default, "not a line\n").unwrap();
+        assert_eq!(quit_client(&default, &default).unwrap(), "BananaSplit", "the default config may be broken");
+    }
 }

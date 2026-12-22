@@ -399,6 +399,11 @@ impl Session {
             }
             return false;
         }
+        if self.graph.as_ref().is_some_and(|g| g.hogged.iter().any(|&d| !ffi::hogged_by_other(d))) {
+            self.dirty = true;
+            self.note = Some("a device another app used exclusively is free again: reconnecting the devices".into());
+            return true;
+        }
         if self.guard_retried.is_none_or(|t| t.elapsed() >= STALL_REARM) {
             let bad = self.stats.bad_cycles.load(Relaxed);
             let note = if self.stats.poisoned.swap(false, SeqCst) {

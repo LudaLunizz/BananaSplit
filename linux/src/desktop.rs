@@ -187,10 +187,11 @@ pub fn menu_entry(exec: &str) -> String {
 /// starts the default mixer instead of this one.
 static CONFIG: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
-/// Note the `--config` of this run (once).
+/// Note the `--config` of this run (once), as an absolute path: login does
+/// not start in today's folder.
 pub fn remember_config(path: &Path, default: &Path) {
     if path != default {
-        let _ = CONFIG.set(path.to_path_buf());
+        let _ = CONFIG.set(std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()));
     }
 }
 

@@ -63,6 +63,8 @@ struct State {
 
 thread_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
+    /// A recording icon asked for while STATE was borrowed (see `show_recording`).
+    static WANT_REC: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
 const IDLE: [(u32, &[u8]); 4] = [
@@ -156,6 +158,34 @@ fn peek<T, R>(cell: &std::cell::RefCell<T>, f: impl FnOnce(&T) -> R) -> Option<R
 /// [`peek`] for a change.
 fn poke<T, R>(cell: &std::cell::RefCell<T>, f: impl FnOnce(&mut T) -> R) -> Option<R> {
     cell.try_borrow_mut().ok().map(|mut b| f(&mut b))
+}
+
+/// Show the recording icon if `on`. Asked for from inside one of our calls
+/// into Explorer (another window's message dispatched while it waits), the
+/// state is borrowed: the wish waits, and that call applies it when done.
+fn show_recording(on: Option<bool>) {
+    if let Some(on) = on {
+        WANT_REC.with(|w| w.set(Some(on)));
+    }
+    while let Some(on) = WANT_REC.with(std::cell::Cell::take) {
+        let done = STATE.with(|s| {
+            poke(s, |st| {
+                if let Some(st) = st.as_mut()
+                    && st.recording != on
+                {
+                    st.recording = on;
+                    // Not shown yet: it is added with the right icon later.
+                    if st.shown {
+                        notify(st, NIM_MODIFY);
+                    }
+                }
+            })
+        });
+        if done.is_none() {
+            WANT_REC.with(|w| w.set(Some(on)));
+            return;
+        }
+    }
 }
 
 /// Put the icon in the notification area with `call(message)`. Windows can
@@ -274,6 +304,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, w: usize, l: isize) -> i
                 }
             })
         });
+        show_recording(None);
         return 0;
     }
     // SAFETY: forwards exactly the arguments Windows passed to this window procedure.
@@ -345,22 +376,12 @@ impl Tray {
 
     /// Show the recording icon, tooltip and menu entry.
     pub fn set_recording(&self, on: bool) {
-        STATE.with(|s| {
-            if let Some(st) = s.borrow_mut().as_mut()
-                && st.recording != on
-            {
-                st.recording = on;
-                // Not shown yet: it is added with the right icon later.
-                if st.shown {
-                    notify(st, NIM_MODIFY);
-                }
-            }
-        });
+        show_recording(Some(on));
     }
 
-    /// Is the icon in the notification area now?
+    /// Is the icon in the notification area now? (No while it is being added.)
     pub fn shown(&self) -> bool {
-        STATE.with(|s| s.borrow().as_ref().is_some_and(|st| st.shown))
+        STATE.with(|s| peek(s, |st| st.as_ref().is_some_and(|st| st.shown))).unwrap_or(false)
     }
 }
 
@@ -412,6 +433,18 @@ mod tests {
             assert_eq!(peek(&cell, |v| *v), Some(9), "reading twice is fine");
             assert_eq!(poke(&cell, |v| *v), None);
         }
+    }
+
+    #[test]
+    fn a_recording_change_while_the_state_is_borrowed_waits() {
+        let held = STATE.with(|s| {
+            let _inside_try_add = s.borrow_mut();
+            show_recording(Some(true)); // a plain borrow_mut panicked here
+            WANT_REC.with(std::cell::Cell::get)
+        });
+        assert_eq!(held, Some(true), "kept for later");
+        show_recording(None);
+        assert_eq!(WANT_REC.with(std::cell::Cell::get), None, "applied once the state is free");
     }
 
     #[test]
