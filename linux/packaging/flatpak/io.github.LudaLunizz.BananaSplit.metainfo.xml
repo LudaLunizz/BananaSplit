@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.54" date="2026-12-22">
+      <description>
+        <p>Unmuting a strip with a Passion Fruit echo no longer plays old sound, and the noise suppressor does no extra work in silence.</p>
+      </description>
+    </release>
     <release version="2.9.53" date="2026-12-22">
       <description>
         <p>The FX window offers the strip's own plug-in, the Soundboard pad menu stays inside the window and can empty a pad, a hidden channel is not recorded, and the To keys fit with 7 or 8 buses.</p>
