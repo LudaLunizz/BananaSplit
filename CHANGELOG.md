@@ -11,7 +11,9 @@ the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
 ## [Unreleased]
 
-* **The FX window offers the strip's own plug-in (Linux).** Opening FX on one strip after another showed the plug-in of the strip before, and Load put that one on this strip.
+## [2.9.53] - 2026-12-22
+
+* **The FX window offers the strip's own plug-in (Linux, [#445](https://github.com/LudaLunizz/BananaSplit/issues/445)).** Opening FX on one strip after another showed the plug-in of the strip before, and Load put that one on this strip.
 * **The Soundboard pad menu stays inside the window**, next to its pad, at any window size and zoom. Escape closes it. A blank path no longer empties a pad, so Enter in the empty box changes nothing; **Empty this pad** in the menu does it.
 * **A channel the layout hides is not recorded.** An armed strip taken away with − was still recorded, as a silent track, with no armed track in sight. It keeps its arm for when it comes back.
 * **The "To" keys fit their strip with 7 or 8 buses**, with smaller text, instead of running into the next strip; so do a bus's FROM keys.
