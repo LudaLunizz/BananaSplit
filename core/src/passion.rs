@@ -210,10 +210,11 @@ impl PassionRt {
     }
 
     /// A silent cycle: jump to the settings at once (nothing can be heard).
+    /// The echo is emptied too, so an unmute never replays old sound.
     pub fn reset(&mut self, p: &PassionParams) {
         self.tone.reset(&p.tone);
         self.wet = target(p);
-        if self.wet == 0.0 && self.dirty {
+        if self.dirty {
             self.clear();
         }
     }
@@ -337,5 +338,20 @@ mod tests {
         rt.process(&p, &mut l, &mut r); // ramps out
         rt.process(&p, &mut l, &mut r); // idle: clears
         assert!(rt.line.iter().all(|&v| v == 0.0));
+    }
+
+    #[test]
+    fn a_silent_cycle_empties_the_echo() {
+        // A mute (or another strip's solo) must not keep old sound for the unmute.
+        let p = set(true, 0.0, 1.0);
+        let mut rt = PassionRt::new(48_000);
+        let (mut l, mut r) = (vec![0.5f32; 512], vec![0.5f32; 512]);
+        rt.process(&p, &mut l, &mut r);
+        rt.reset(&p);
+        for _ in 0..20 {
+            let (mut l, mut r) = (vec![0.0f32; 512], vec![0.0f32; 512]);
+            rt.process(&p, &mut l, &mut r);
+            assert!(l.iter().chain(&r).all(|&v| v == 0.0), "old sound came back");
+        }
     }
 }

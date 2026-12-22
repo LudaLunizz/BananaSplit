@@ -11,6 +11,9 @@ the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
 ## [Unreleased]
 
+* **Unmuting a strip with a Passion Fruit echo no longer plays old sound.** The echo kept what it had heard before a mute, or before another strip's solo, and played it when the strip came back, even minutes later.
+* **The noise suppressor no longer does extra work in silence.** After sound stopped, its input filter settled on a tiny number that processors handle slowly, and stayed there for good: about 15 % more work on a Ryzen during silence, more on many Intel processors.
+
 ## [2.9.53] - 2026-12-22
 
 * **The FX window offers the strip's own plug-in (Linux, [#445](https://github.com/LudaLunizz/BananaSplit/issues/445)).** Opening FX on one strip after another showed the plug-in of the strip before, and Load put that one on this strip.
