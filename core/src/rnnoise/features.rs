@@ -25,6 +25,14 @@ fn biquad_hp(output: &mut [f32], mem: &mut [f32; 2], input: &[f32]) {
         mem[1] = (b1 * x64 - a1 * y64) as f32;
         *y = y64 as f32;
     }
+    // After digital silence the state would settle on a subnormal (about 2e-41)
+    // forever and every frame would run slow maths; the input is on a 16-bit
+    // scale, so 1e-20 is far below anything audible.
+    for m in mem {
+        if m.abs() < 1e-20 {
+            *m = 0.0;
+        }
+    }
 }
 
 /// Analysis and synthesis state, kept behind the `DenoiseState` box.
@@ -261,4 +269,22 @@ fn transform_input(
         b.im *= norm;
     }
     compute_band_corr(ex, x, x);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn high_pass_settles_to_zero_after_sound() {
+        let (mut mem, mut out) = ([0.0f32; 2], [0.0f32; FRAME_SIZE]);
+        let loud: Vec<f32> = (0..FRAME_SIZE).map(|i| ((i * 7919) % 4001) as f32 - 2000.0).collect();
+        biquad_hp(&mut out, &mut mem, &loud);
+        for _ in 0..200 {
+            biquad_hp(&mut out, &mut mem, &[0.0; FRAME_SIZE]);
+        }
+        // Without the flush the state stalls at about 2e-41 for good.
+        assert_eq!(mem, [0.0; 2]);
+        assert!(out.iter().all(|&v| v == 0.0));
+    }
 }
