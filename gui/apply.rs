@@ -12,6 +12,11 @@ use bananasplit::player::PlayState;
 use bananasplit::recorder::{self, ALL_LINKS};
 use std::sync::atomic::Ordering::SeqCst;
 
+/// Held while a command reads a group of settings, changes one and stores
+/// them all (Passion Fruit, the recorder's settings), so two changes at once
+/// cannot undo each other.
+static EDIT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Read one `POST /api/cmd` body and do what it asks (in this process: the
 /// tray menu; no token needed).
 #[allow(dead_code, reason = "the tray menus of Windows and macOS (and the tests)")]
@@ -45,6 +50,13 @@ fn stop_fades(hub: &Hub, cmd: &Cmd) {
         Cmd::Trim { ch, .. } => stop.push(chan(*ch, Param::Trim)),
         Cmd::Pan { ch, .. } => stop.push(chan(*ch, Param::Pan)),
         Cmd::Limit { bus, .. } => stop.push(chan(NUM_STRIPS + bus, Param::Limit)),
+        Cmd::Passion { strip, x, y, .. } => {
+            for (set, p) in [(x.is_some(), Param::PassionX), (y.is_some(), Param::PassionY)] {
+                if set {
+                    stop.push(chan(*strip, p));
+                }
+            }
+        }
         Cmd::DynSet { strip, setting, .. } => stop.push(chan(*strip, Param::Dyn(*setting))),
         Cmd::Band { ch, band, freq, gain_db, q, .. } => {
             for (set, f) in
@@ -163,7 +175,7 @@ pub fn apply(hub: &Hub, cmd: Cmd) -> Result<String, ApiError> {
             if on {
                 let names = lock(&hub.names).clone();
                 let files =
-                    rec.start(sh.rec_links.load(SeqCst) & ALL_LINKS, &names, &crate::gui_platform::local_timestamp())?;
+                    rec.start(sh.rec_links_in_use() & ALL_LINKS, &names, &crate::gui_platform::local_timestamp())?;
                 Ok(match files.len() {
                     1 => format!("recording to {}", files[0].display()),
                     n => format!(
@@ -177,6 +189,7 @@ pub fn apply(hub: &Hub, cmd: Cmd) -> Result<String, ApiError> {
             }
         }
         Cmd::RecSet { mode, format, kbps, folder } => {
+            let _one = lock(&EDIT);
             let rec = &hub.recorder;
             let mut s = rec.settings();
             if let Some(m) = mode {
@@ -237,6 +250,7 @@ pub fn apply(hub: &Hub, cmd: Cmd) -> Result<String, ApiError> {
             Ok("EQ bands reset (flat)".into())
         }
         Cmd::Passion { strip, on, x, y } => {
+            let _one = lock(&EDIT); // read, change, store: one change at a time
             let p = &sh.strips[strip].passion;
             let mut s = p.settings();
             s.on = on.unwrap_or(s.on);

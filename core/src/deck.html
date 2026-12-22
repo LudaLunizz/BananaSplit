@@ -428,7 +428,9 @@ function render(S) {
     const col = cols[ch];
     if (!col) return;
     const strip = ch < NUM_STRIPS;
-    setText(col.nameEl, strip ? c.name : c.id === c.name ? c.id : c.id + " · " + c.name);
+    const name = strip ? c.name : c.id === c.name ? c.id : c.id + " · " + c.name;
+    setText(col.nameEl, name);
+    if (col.u.track.getAttribute("aria-label") !== name + " fader") col.u.track.setAttribute("aria-label", name + " fader");
     setText(col.subEl, c.dev || "");
     if (!held("gain" + ch) && !col.u.drag && c.gain !== col.u.gain) { col.u.gain = c.gain; draw(col.u); }
     if (!held("mute" + ch)) { setPressed(col.mute, c.mute); col.classList.toggle("muted", !!c.mute); }

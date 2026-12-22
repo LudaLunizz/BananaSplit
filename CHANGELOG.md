@@ -11,6 +11,12 @@ the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
 ## [Unreleased]
 
+* **The FX window offers the strip's own plug-in (Linux).** Opening FX on one strip after another showed the plug-in of the strip before, and Load put that one on this strip.
+* **The Soundboard pad menu stays inside the window**, next to its pad, at any window size and zoom. Escape closes it. A blank path no longer empties a pad, so Enter in the empty box changes nothing; **Empty this pad** in the menu does it.
+* **A channel the layout hides is not recorded.** An armed strip taken away with − was still recorded, as a silent track, with no armed track in sight. It keeps its arm for when it comes back.
+* **The "To" keys fit their strip with 7 or 8 buses**, with smaller text, instead of running into the next strip; so do a bus's FROM keys.
+* **Smaller fixes.** Dragging the Passion Fruit point stops an API fade of it. Two changes to Passion Fruit or to the recorder's settings at the same moment can no longer undo each other. A page left open over an update, set to a look it does not have, no longer lays itself out again on every frame. Escape in MENU and Scene gives the focus back to its button, the MIDI table keeps the focus when it changes, the deck's faders have names for screen readers and the Passion Fruit pad tells its position.
+
 ## [2.9.52] - 2026-12-22
 
 * **A level set just before Quit is kept (Linux, [#441](https://github.com/LudaLunizz/BananaSplit/issues/441)).** "Levels follow the output device" saved its file every 2 seconds only, so a bus turned down right before quitting came back at its old, louder level at the next start. It is saved as BananaSplit quits now, and levels changed in the terminal view are kept for the devices each bus plays on, so the next start with the window does not put older ones back.

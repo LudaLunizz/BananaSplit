@@ -810,7 +810,7 @@ pub fn state_json(sh: &Shared, f: &Frame) -> String {
     jstr(&mut o, &plain(f.status));
     let off = sh.off.load();
     let any_solo = sh.strips.iter().enumerate().any(|(s, p)| off & (1 << s) == 0 && p.solo.load(Relaxed));
-    let links = sh.rec_links.load(Relaxed);
+    let links = sh.rec_links_in_use();
     let l = bananasplit::engine::Layout::from_off(off);
     let _ = write!(
         o,
@@ -1569,6 +1569,13 @@ mod tests {
         assert_eq!(sh.strips[0].gain_db.load(), -6.0);
         apply::command(&h, "op=eqreset&ch=0").unwrap();
         assert_eq!(h.fades.running(), 1);
+        // the Passion Fruit pad: dragging the point stops the fade of what it moved
+        h.fades.start(t("/strips/1/passion/x"), 0.0, 1.0, 60_000);
+        h.fades.start(t("/strips/1/passion/y"), 0.0, 1.0, 60_000);
+        apply::command_over_http(&h, "op=passion&ch=0&x=-0.5", false).unwrap();
+        assert_eq!(h.fades.running(), 2, "only the x fade stops");
+        h.fades.tick(&h, Instant::now() + Duration::from_secs(30));
+        assert_eq!(sh.strips[0].passion.settings().x, -0.5);
     }
 
     fn extra<'a>(p: &'a PlayStatus, scenes: &'a [String]) -> Extra<'a> {
@@ -1846,13 +1853,31 @@ mod tests {
         assert!(command(&h, "ch=1").is_err());
     }
 
+    /// A channel the layout hides keeps its link for when it comes back, but
+    /// is not recorded (a silent track) or counted as armed.
+    #[test]
+    fn a_hidden_channel_is_not_recorded() {
+        use bananasplit::engine::Layout;
+        let h = hub();
+        let sh = &*h.shared;
+        command(&h, "op=link&ch=5&v=1").unwrap();
+        sh.off.store(Layout { strips: 5, ..Layout::CLASSIC }.off());
+        assert_eq!(sh.rec_links_in_use(), 0);
+        assert!(command(&h, "op=rec&v=1").unwrap_err().msg.contains("link"), "nothing linked that is shown");
+        assert!(!h.recorder.is_recording());
+        assert_eq!(sh.rec_links.load(Relaxed), 1 << 5, "the link is kept");
+        sh.off.store(Layout::CLASSIC.off());
+        assert_eq!(sh.rec_links_in_use(), 1 << 5, "and counts again once the strip is back");
+        h.recorder.shutdown();
+    }
+
     #[test]
     fn record_command_starts_and_stops() {
         let h = hub();
         h.set_names((0..NUM_SOURCES).map(|i| format!("n{i}")).collect());
         let dir = recorder::expand_home(&h.recorder.settings().folder);
         assert!(command(&h, "op=rec&v=1").unwrap_err().msg.contains("link"));
-        command(&h, "op=link&ch=6&v=1").unwrap();
+        command(&h, "op=link&ch=5&v=1").unwrap();
         let msg = command(&h, "op=rec&v=1").unwrap();
         assert!(msg.starts_with("recording to ") && msg.ends_with("_mix.mp3"), "{msg}");
         assert!(h.recorder.is_recording());
