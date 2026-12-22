@@ -659,6 +659,13 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### What's new in 2.9.52
+
+* **A level set just before Quit is kept (Linux, #441).** With "Levels follow the output device" on, a bus turned down right before quitting no longer comes back at its old level at the next start; levels changed in the terminal view are kept too.
+* **Editing a Soundboard pad never empties the board.** A `soundboard.json` that cannot be read is left as it is and the edit says why; otherwise only the pad you change is touched.
+* **A plug-in that stopped BananaSplit at a start stays off (Linux)** at every later start, with a note in the FX window, until you load or remove it.
+* **Releases are signed only for a build of the tag's commit.**
+
 ### What's new in 2.9.51
 
 * **Levels follow real output devices only (Linux, #436).** An app's virtual sink, such as Discord's `vencord-sink` while you share your screen, no longer gives a bus a level set of its own, so the bus fader and limiter stop jumping when the app comes or goes. A new set of devices is used once it has held for a second.
