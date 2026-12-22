@@ -1385,6 +1385,7 @@ html.sky-none[data-look="milkyway"] {
 .sbpads .sbn.sbtn { font-size: 12px; }
 .sbpads button.sbempty { color: var(--muted); border-style: dashed; }
 #sbmenu { width: 300px; }
+#sbclear[hidden] { display: none; }
 :is(#sbicon, #sbfile) { flex: 1; min-width: 0; background: var(--raised); color: var(--text); border: 1px solid var(--raised-edge); border-radius: 6px; padding: 4px 6px; }
 .sbpads button:hover { border-color: var(--teal); }
 .sbpads button:active { background: color-mix(in srgb, var(--teal) 24%, var(--raised)); }
@@ -1409,6 +1410,12 @@ html.sky-none[data-look="milkyway"] {
 #audiodlg .audio-facts dt { color: var(--muted); }
 #audiodlg .audio-facts dd { margin: 0; text-align: right; }
 #audio-status { margin: 0; min-height: 1.4em; }
+</style>
+<style id="crowd-css">
+/* 7 or 8 buses (setLayout): a strip's "To" keys and a bus's FROM keys share the
+   strip's width with smaller text and 1px gaps, instead of running out of it */
+#app.crowd .routes { gap: 1px; }
+#app.crowd .rt { min-width: 0; font-size: 7px; letter-spacing: -.02em; }
 </style>
 <style id="flashbang-css">
 .fb { position: fixed; inset: 0; z-index: 100; pointer-events: none; overflow: hidden; }
@@ -1527,8 +1534,9 @@ useLook(document.documentElement.dataset.look || "classic");
 <div class="cmenu" id="cmenu" role="menu" hidden></div>
 <div class="cmenu" id="sbmenu" role="menu" hidden>
   <h4 id="sbmenuh"></h4>
-  <label class="cs" for="sbfile">Sound file: the path of a WAV or MP3 (empty empties the pad)</label>
+  <label class="cs" for="sbfile">Sound file: the path of a WAV or MP3</label>
   <form id="sbfilef" style="display:flex;gap:6px;margin:0 6px 4px"><input id="sbfile" spellcheck="false" autocomplete="off" placeholder="/home/you/Sounds/horn.mp3"><button class="hbtn">Load</button></form>
+  <button type="button" class="hbtn" id="sbclear" style="margin:0 6px 4px">Empty this pad</button>
   <div class="cs">Icon: a picture</div>
   <div class="sbart" id="sbart" role="group" aria-label="Pad pictures"></div>
   <label class="cs" for="sbicon">or an emoji or a few letters</label>
@@ -2964,10 +2972,15 @@ function toggleMenu(btn, menu) {
 $("scenebtn").addEventListener("click", (e) => { e.stopPropagation(); toggleMenu("scenebtn", "scenemenu"); });
 $("menubtn").addEventListener("click", (e) => { e.stopPropagation(); toggleMenu("menubtn", "mainmenu"); });
 document.addEventListener("click", (e) => { if (!e.target.closest(".menuwrap")) closeMenus(); if (!e.target.closest(".cmenu, .devb")) closeChanMenu(); });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeMenus(); closeChanMenu(); } });
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  const m = document.activeElement && document.activeElement.closest("#scenemenu, #mainmenu");
+  closeMenus(); closeChanMenu();
+  if (m) $(m.id === "scenemenu" ? "scenebtn" : "menubtn").focus();
+});
 // the Soundboard pads in the recorder card: the mixer plays pad n itself (a press of the
 // pad that plays stops it); names and icons come from GET /api/soundboard (empty name = empty pad)
-let sbPads = [], sbTimer = 0, sbMenuPad = 0;
+let sbPads = [], sbTimer = 0, sbMenuPad = 0, sbMenuBtn = null;
 for (let n = 1; n <= 9; n++) {
   const b = el("button", "", String(n));
   b.addEventListener("click", (e) => {
@@ -3015,29 +3028,45 @@ for (const a of PAD_ART) {
   $("sbart").append(b);
 }
 function openSbMenu(n, btn) {
-  sbMenuPad = n;
-  const m = $("sbmenu"), r = btn.getBoundingClientRect();
+  sbMenuPad = n; sbMenuBtn = btn;
+  const m = $("sbmenu"), app = $("app");
   $("sbmenuh").textContent = "Pad " + n + (sbPads[n - 1] ? " · " + sbPads[n - 1].name : " (empty)");
   $("sbicon").value = sbPads[n - 1] ? sbPads[n - 1].icon : "";
   $("sbfile").value = "";
+  $("sbclear").hidden = !sbPads[n - 1];
   m.hidden = false;
-  m.style.left = Math.max(4, Math.min(r.left + window.scrollX, window.innerWidth - 240)) + "px";
-  m.style.top = r.bottom + window.scrollY + 4 + "px";
+  // in the console's own (unscaled) coordinates, like the channel menu: under
+  // the pad, or above it when it does not fit there, and never out of the window
+  const ar = app.getBoundingClientRect(), br = btn.getBoundingClientRect(), z = zoomNow || 1;
+  const w = m.offsetWidth, h = m.offsetHeight, H = app.offsetHeight;
+  const below = (br.bottom - ar.top) / z + 4, above = (br.top - ar.top) / z - 4 - h;
+  m.style.left = clamp((br.left - ar.left) / z, 8, app.offsetWidth - w - 8).toFixed(1) + "px";
+  m.style.top = (below + h <= H - 8 ? below : Math.max(8, above)).toFixed(1) + "px";
   $("sbfile").focus();
+}
+function closeSbMenu() {
+  const m = $("sbmenu"), back = !m.hidden && m.contains(document.activeElement);
+  m.hidden = true;
+  if (back && sbMenuBtn) sbMenuBtn.focus();
 }
 $("sbfilef").addEventListener("submit", (e) => {
   e.preventDefault();
-  $("sbmenu").hidden = true;
+  if (!$("sbfile").value.trim()) return; // a blank box never empties a pad: "Empty this pad" does
+  closeSbMenu();
   send({ op: "soundboard", pad: sbMenuPad, file: $("sbfile").value }, true).then((ok) => { if (ok) sbRefreshSoon(); });
 });
-$("sbfile").addEventListener("keydown", (e) => e.stopPropagation());
+$("sbclear").addEventListener("click", () => {
+  closeSbMenu();
+  send({ op: "soundboard", pad: sbMenuPad, file: "" }, true).then((ok) => { if (ok) sbRefreshSoon(); });
+});
+$("sbfile").addEventListener("keydown", (e) => { if (e.key !== "Escape") e.stopPropagation(); });
 $("sbiconf").addEventListener("submit", (e) => {
   e.preventDefault();
   $("sbmenu").hidden = true;
   send({ op: "soundboard", pad: sbMenuPad, icon: $("sbicon").value }, true).then((ok) => { if (ok) sbRefreshSoon(); });
 });
 document.addEventListener("click", (e) => { if (!e.target.closest("#sbmenu")) $("sbmenu").hidden = true; });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("sbmenu").hidden = true; });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSbMenu(); });
 // the recorder card's tabs: Recorder or Soundboard (the take, armed tracks, format, folder
 // and disk give way to the pads; the clock, transport and "Play back on" stay)
 function showPads(on) {
@@ -3638,9 +3667,11 @@ function applyLook(l) {
   sky.show(l === "milkyway");
   layout();
 }
+let lookSent = "";
 $("looksel").addEventListener("change", (e) => {
   const v = e.target.value;
   hold("look", 1500);
+  lookSent = ""; // the server's answer is shown, whatever it is
   applyLook(v);
   send({ op: "look", v }, true);
 });
@@ -3991,6 +4022,7 @@ function liveInto(S, src, bus) {
 // Show the channels in use, hide the others (and their keys everywhere).
 function setLayout(l) {
   lay = { strips: l.strips, v: l.v, b: l.b };
+  $("app").classList.toggle("crowd", lay.v + lay.b > 6);
   ui.forEach((u) => {
     u.root.hidden = !inUse(u.ch);
     if (u.ch < NUM_STRIPS) u.routes.forEach((k, b) => { k.hidden = !inUse(NUM_STRIPS + b); });
@@ -4047,7 +4079,8 @@ function render(S) {
       if (curT !== t) applyTheme(t);
       document.querySelectorAll("[data-theme-v]").forEach((b) => setPressed(b, b.dataset.themeV === t));
   }
-  if (!held("look") && S.app.look && S.app.look !== (document.documentElement.dataset.look || "classic")) applyLook(S.app.look);
+  // (compared with the look the server sent last: a look this page does not have shows Classic)
+  if (!held("look") && S.app.look && S.app.look !== lookSent) { lookSent = S.app.look; applyLook(S.app.look); }
   if (!held("zoom") && S.app.zoom !== userZoom) { userZoom = S.app.zoom; layout(); }
   if (!held("autostart")) setChecked($("m-autostart"), S.app.autostart);
   if (!held("tray")) setChecked($("m-tray"), S.app.closeToTray);
@@ -4703,6 +4736,7 @@ function pfDraw() {
   const w = pfWords(pfPos.x, pfPos.y);
   setText($("pfread"), pfPos.on ? w : "Off · " + w);
   $("pfpad").setAttribute("aria-valuetext", (pfPos.on ? "" : "off, ") + w);
+  $("pfpad").setAttribute("aria-valuenow", pfPos.x); // left warm, right bright (the text says both ways)
 }
 // move the point (and switch the pad on: moving it means you want to hear it)
 function pfMove(x, y) {
@@ -4948,6 +4982,7 @@ async function openFx(ch) {
   $("fxfind").value = "";
   if (!$("fxdlg").open) $("fxdlg").showModal();
   fxShowStrip((fxAll && fxAll.strips && fxAll.strips[ch]) || {});
+  $("fxsel").value = ""; // not the choice made for the strip opened before
   fxFillPicker();
   fxLoadStrip(true);
   clearInterval(fxPoll);
@@ -5399,7 +5434,13 @@ function renderMidi(S) {
   if (sig !== midiSig) {
     midiSig = sig;
     const rows = M.bindings.map(midiBindRow);
-    $("midibindings").tBodies[0].replaceChildren(...(rows.length ? rows : [(() => { const tr = el("tr"); const td = el("td", "vnote", "No bindings yet: use Learn a control."); td.colSpan = 6; tr.append(td); return tr; })()]));
+    const tb = $("midibindings").tBodies[0], f = document.activeElement;
+    const at = f && tb.contains(f) ? [[...tb.rows].indexOf(f.closest("tr")), f.closest("td").cellIndex] : null;
+    tb.replaceChildren(...(rows.length ? rows : [(() => { const tr = el("tr"); const td = el("td", "vnote", "No bindings yet: use Learn a control."); td.colSpan = 6; tr.append(td); return tr; })()]));
+    if (at) {
+      const c = tb.rows[Math.min(at[0], tb.rows.length - 1)].cells[at[1]], t = c && c.querySelector("select, input, button");
+      (t && !t.disabled ? t : $("midilearnbtn")).focus();
+    }
   }
 }
 $("m-midi").addEventListener("click", () => { closeMenus(); midiSig = ""; $("mididlg").showModal(); loadMidiPaths(); if (last) renderMidi(last); });

@@ -964,7 +964,7 @@ fn toggle_record(rec: &Recorder, shared: &Shared, names: &[String]) -> Result<St
         rec.stop();
         return Ok("recording stopped".into());
     }
-    let files = rec.start(shared.rec_links.load(Relaxed), names, &sys::local_timestamp())?;
+    let files = rec.start(shared.rec_links_in_use(), names, &sys::local_timestamp())?;
     // Short: the status line must fit 80 columns (the folder is on the REC line).
     Ok(match files.len() {
         1 => format!("recording {}", files.first().map_or(String::new(), |f| file_name(f))),
@@ -998,7 +998,7 @@ fn rec_line(rec: &Recorder, shared: &Shared) -> tui::RecLine {
     } else if let Some(e) = &st.error {
         tui::RecLine { on: false, text: e.clone() }
     } else {
-        let links = recorder::format_links(shared.rec_links.load(Relaxed));
+        let links = recorder::format_links(shared.rec_links_in_use());
         let format = match set.format {
             recorder::Format::Mp3 => format!("mp3 {}", set.kbps),
             f => f.as_str().to_string(),

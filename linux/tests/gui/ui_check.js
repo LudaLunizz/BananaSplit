@@ -772,6 +772,8 @@ async function until(pred, what, ms = 4000) {
   await untilPage(() => deck.evaluate(() => [...document.querySelectorAll(".db")].some((e) => e.textContent === "−60.0 dB")),
     "the deck shows a fader at the bottom as −60.0 dB");
   check(!(await deck.evaluate(() => document.body.textContent.includes("−∞ dB"))), "... and no fader as −∞");
+  check(await deck.evaluate(() => [...document.querySelectorAll("[role=slider]")].every((e) => / fader$/.test(e.getAttribute("aria-label") || ""))),
+    "every deck fader has a label: its channel's name");
   await deck.close();
   await post({ op: "gain", ch: 2, v: 0 });
 
@@ -805,7 +807,99 @@ async function until(pred, what, ms = 4000) {
   await untilPage(() => fresh.locator("#midibindings select").first().evaluate((e) => e.value === "rel2"),
     "a fresh page's MIDI dialog shows the relative mode of a binding on a gate setting");
   await fresh.close();
+  // a change in the table: the table is drawn again, and the focus stays on that control
+  await page.locator("#menubtn").click();
+  await page.locator("#m-midi").click();
+  await untilPage(() => page.locator("#midibindings select").first().evaluate((e) => e.value === "rel2"), "the MIDI window lists the binding");
+  const msel = page.locator("#midibindings select").first();
+  const other = await msel.evaluate((e) => { e.dataset.old = "1"; return [...e.options].map((o) => o.value).find((v) => v !== e.value); });
+  await msel.focus();
+  await msel.selectOption(other);
+  await untilPage(() => page.locator("#midibindings select").first().evaluate((e, o) => !e.dataset.old && e.value === o && document.activeElement === e, other),
+    "a changed MIDI binding keeps the focus on its mode when the table is drawn again");
+  await page.locator("#midiclose").click();
   await post({ op: "midiunbind", src: "cc:1:21" });
+
+  // ---- 2.9.53: review fixes on the page ----
+  // the FX window shows the strip's own plug-in, not the one shown for the strip opened before
+  const fxList = { scanned: true, plugins: [
+    { name: "Hall Reverb", vendor: "Test", path: "/t/reverb.vst3", class: "r" },
+    { name: "Compressor", vendor: "Test", path: "/t/comp.vst3", class: "c" }],
+  strips: [{ name: "Hall Reverb", path: "/t/reverb.vst3", class: "r" }, {}, { name: "Compressor", path: "/t/comp.vst3", class: "c" }] };
+  const fxRoute = /\/api\/vst3(\/\d+)?$/;
+  await page.route(fxRoute, (r) => {
+    const m = r.request().url().match(/\/api\/vst3\/(\d+)$/);
+    r.fulfill({ json: m ? fxList.strips[Number(m[1])] || {} : fxList });
+  });
+  await page.evaluate(() => openFx(0));
+  await untilPage(() => page.locator("#fxsel").evaluate((e) => e.value === "0"), "FX of strip 1 shows its own plug-in");
+  await page.locator("#fxclose").click();
+  await page.evaluate(() => openFx(2));
+  await untilPage(() => page.locator("#fxsel").evaluate((e) => e.value === "1"),
+    "FX of strip 3, opened after strip 1, shows strip 3's plug-in (Load would put strip 1's on it)");
+  await page.locator("#fxclose").click();
+  await page.unroute(fxRoute);
+  // Escape in the main menu gives the focus back to its button
+  await page.locator("#menubtn").click();
+  await page.keyboard.press("Escape");
+  check(await page.locator("#mainmenu").isHidden() && await page.evaluate(() => document.activeElement.id === "menubtn"),
+    "Escape closes the main menu and gives the focus back to MENU");
+  // the "To" keys fit their strip with every channel in use (8 strips, 5 + 3 buses)
+  const lay0 = (await state()).layout;
+  await post({ op: "layout", strips: 8, v: 5, b: 3 });
+  await until((s) => s.layout.strips === 8 && s.layout.v === 5 && s.layout.b === 3, "8 strips, 5 + 3 buses");
+  const sizes = [[1500, 900], [1920, 994]];
+  for (const [w, h] of sizes) {
+    await page.setViewportSize({ width: w, height: h });
+    await sleep(300);
+    // every row of keys fits, and no key leaves its strip (it ran into the next card)
+    const over = await page.evaluate(() => [...document.querySelectorAll(".strip")].filter((e) => e.offsetParent).flatMap((st) => {
+      const r = st.getBoundingClientRect();
+      return [...st.querySelectorAll(".routes")].filter((row) => row.scrollWidth > row.clientWidth
+        || [...row.children].some((k) => k.offsetParent && k.getBoundingClientRect().right > r.right))
+        .map((row) => st.querySelector(".name").textContent + " " + row.scrollWidth + ">" + row.clientWidth);
+    }));
+    check(over.length === 0, `${w}x${h}, 8/5/3: every strip's and bus's keys fit in it` + (over.length ? ": not " + over.join(", ") : ""));
+  }
+  // the pad menu: inside the window and near its pad, at both sizes; Escape, Enter, Empty this pad
+  await page.locator("#tab-sb").click();
+  for (const [w, h] of sizes) {
+    await page.setViewportSize({ width: w, height: h });
+    await sleep(300);
+    for (const n of [1, 3, 9]) {
+      const pad = page.locator("#sbpads button").nth(n - 1);
+      await pad.click({ button: "right" });
+      const r = await page.evaluate((i) => {
+        const m = document.getElementById("sbmenu").getBoundingClientRect(), p = document.querySelectorAll("#sbpads button")[i].getBoundingClientRect();
+        return { inside: m.left >= 0 && m.top >= 0 && m.right <= innerWidth && m.bottom <= innerHeight,
+          near: m.left < p.right && m.right > p.left && (m.top >= p.bottom - 1 || m.bottom <= p.top + 1) };
+      }, n - 1);
+      check(r.inside && r.near, `${w}x${h}: pad ${n}'s menu is inside the window, under or over the pad`);
+      await page.keyboard.press("Escape");
+      check(await page.locator("#sbmenu").isHidden() && await pad.evaluate((e) => document.activeElement === e),
+        `${w}x${h}: Escape closes pad ${n}'s menu and gives the focus back to the pad`);
+    }
+  }
+  const pads0 = (await (await fetch(URL + "api/soundboard")).json()).pads;
+  const sbPosts = [];
+  const onSb = (r) => { if (r.method() === "POST" && /op=soundboard/.test(r.postData() || "")) sbPosts.push(r.postData()); };
+  page.on("request", onSb);
+  await page.locator("#sbpads button").nth(0).click({ button: "right" });
+  check(await page.locator("#sbclear").isVisible() === !!pads0[0].name, "a filled pad's menu offers Empty this pad");
+  await page.keyboard.press("Enter");
+  await sleep(400);
+  check(sbPosts.length === 0 && await page.locator("#sbmenu").isVisible(), "Enter in the blank file box sends nothing (the pad is not emptied)");
+  await page.keyboard.press("Escape");
+  await page.locator("#sbpads button").nth(8).click({ button: "right" });
+  await page.locator("#sbclear").click();
+  page.off("request", onSb);
+  await untilPage(async () => !(await (await fetch(URL + "api/soundboard")).json()).pads[8].name, "Empty this pad empties it");
+  check(sbPosts.length === 1, "with one command");
+  await page.locator("#tab-rec").click();
+  await post({ op: "layout", strips: lay0.strips, v: lay0.v, b: lay0.b });
+  await until((s) => s.layout.strips === lay0.strips && s.layout.v === lay0.v && s.layout.b === lay0.b, "the layout as it was");
+  await page.setViewportSize({ width: 1760, height: 960 });
+  check(errors.length === 0, "still no errors in the page" + (errors.length ? ": " + errors.join(" | ") : ""));
 
   // ---- the recorder card's tabs, the pad pictures, Audio Performance ----
   await page.locator("#tab-sb").click();

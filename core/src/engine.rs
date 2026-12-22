@@ -403,6 +403,12 @@ impl Shared {
         from == to || reach(&self.bus_routes(), to) & (1 << from) != 0
     }
 
+    /// The recorder links of the channels in use: a hidden channel keeps its
+    /// link for when it is shown again, but is neither recorded nor shown armed.
+    pub fn rec_links_in_use(&self) -> u16 {
+        self.rec_links.load(Relaxed) & !self.off.load()
+    }
+
     /// Link/unlink recorder source `src` (0..7 strips, 8..15 buses).
     pub fn toggle_rec_link(&self, src: usize) {
         if src < NUM_STRIPS + NUM_BUSES {
