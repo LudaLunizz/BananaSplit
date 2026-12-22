@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.53" date="2026-12-22">
+      <description>
+        <p>The FX window offers the strip's own plug-in, the Soundboard pad menu stays inside the window and can empty a pad, a hidden channel is not recorded, and the To keys fit with 7 or 8 buses.</p>
+      </description>
+    </release>
     <release version="2.9.52" date="2026-12-22">
       <description>
         <p>A level set just before Quit is kept, editing a Soundboard pad never empties the board, and a plug-in that stopped a start stays off.</p>

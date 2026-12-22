@@ -659,6 +659,14 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### What's new in 2.9.53
+
+* **The FX window offers the strip's own plug-in (Linux, #445).** Opening FX on one strip after another no longer shows, and loads, the plug-in of the strip before.
+* **The Soundboard pad menu stays inside the window**, next to its pad. Escape closes it, Enter in an empty box changes nothing, and **Empty this pad** empties it.
+* **A channel the layout hides is not recorded.** It keeps its arm for when it comes back.
+* **The "To" keys fit their strip with 7 or 8 buses.**
+* **Smaller fixes** for Passion Fruit fades, two changes at the same moment, focus in menus and the MIDI table, and labels for screen readers.
+
 ### What's new in 2.9.52
 
 * **A level set just before Quit is kept (Linux, #441).** With "Levels follow the output device" on, a bus turned down right before quitting no longer comes back at its old level at the next start; levels changed in the terminal view are kept too.
