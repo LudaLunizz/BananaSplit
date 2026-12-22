@@ -659,6 +659,15 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### What's new in 2.9.54
+
+* **Unmuting a strip with a Passion Fruit echo no longer plays old sound (#449).** The echo is emptied while the strip is silent.
+* **The noise suppressor no longer does extra work in silence.**
+* **Windows and macOS: a device another app held comes back by itself (#451)**, without interrupting the other devices.
+* **`--quit` quits only the mixer of its config (Windows, macOS)**, as on Linux, and gives an error when none runs.
+* **Windows: a new recordings folder is followed at once.**
+* **Smaller fixes** for "Start with the system" with `--config`, the Windows timer after sleep, VB-Audio's 16-channel cable, ASIO drivers that stop or hang, the tray while recording, and full-screen windows on macOS.
+
 ### What's new in 2.9.53
 
 * **The FX window offers the strip's own plug-in (Linux, #445).** Opening FX on one strip after another no longer shows, and loads, the plug-in of the strip before.
