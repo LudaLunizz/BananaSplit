@@ -351,3 +351,5 @@ BananaSplit is not made or endorsed by Steinberg.
 Some images were made with Google Gemini (Nano Banana).
 
 The STINKY.WAY theme (`gui/themes/stinkyway.css`) is by [StinkWind](https://github.com/StinkWind) (#355). Every contributed theme is credited in [Themes](#themes).
+
+Contact: hello@ludalunizz.com.
