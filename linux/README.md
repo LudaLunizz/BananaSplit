@@ -659,6 +659,13 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### What's new in 2.9.55
+
+* **The Windows and macOS window sets the bus limiter (#455):** drag a bus's LIM box, double-click it for off, as on the page.
+* **Its routing buttons stay readable with many channels:** they wrap into two rows instead of eight narrow ones.
+* **The noise suppressor is easier to find (#438):** the feature lists and the DYN tooltip name it.
+* **Smaller fixes** in that window: Escape in a VBAN field gives up the typing, the pan and gain knobs no longer stick on a slow drag, and the knobs and limiter have names for screen readers.
+
 ### What's new in 2.9.54
 
 * **Unmuting a strip with a Passion Fruit echo no longer plays old sound (#449).** The echo is emptied while the strip is silent.

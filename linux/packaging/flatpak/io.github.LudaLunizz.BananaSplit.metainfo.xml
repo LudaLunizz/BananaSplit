@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.55" date="2026-12-23">
+      <description>
+        <p>The Windows and macOS window sets the bus limiter and wraps its routing buttons into two rows with many channels; the noise suppressor is named in the feature lists and the DYN tooltip.</p>
+      </description>
+    </release>
     <release version="2.9.54" date="2026-12-22">
       <description>
         <p>Unmuting a strip with a Passion Fruit echo no longer plays old sound, and the noise suppressor does no extra work in silence.</p>
