@@ -6,6 +6,8 @@ Please report it **privately**, not in a public issue.
 
 Go to the **Security** tab of this repository, choose **Report a vulnerability**, and fill in the form. Only you and the maintainer can see the report.
 
+Can't use the form (for example in a private repository)? Write to hello@ludalunizz.com instead, with "Security" in the subject.
+
 Please include:
 
 - what happens and why you think it is a security problem,
