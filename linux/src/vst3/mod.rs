@@ -31,6 +31,7 @@ use scan::Found;
 pub use scan::{PROBE_FLAG, SCAN_FLAG, helper_main};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering::{self, Relaxed};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -67,6 +68,10 @@ pub fn start(tap: Arc<InsertTap>, shared: Arc<Shared>, dir: PathBuf) {
     }
 }
 
+/// Set by [`shutdown`]: [`Host::restore`] loads no more strips, so it ends (and
+/// takes its loading mark away) before the quit's wait runs out.
+static QUITTING: AtomicBool = AtomicBool::new(false);
+
 /// Ask the host thread; `Err` when there is none.
 fn ask(make: impl FnOnce(Sender<Result<String, String>>) -> Job) -> Result<String, String> {
     let tx = HOST.get().ok_or("plug-ins are not running in this mode")?;
@@ -93,6 +98,7 @@ pub fn command(fields: Vec<(String, String)>) -> Result<String, String> {
 /// them down. Call it before the audio backend closes.
 pub fn shutdown() {
     let Some(tx) = HOST.get() else { return };
+    QUITTING.store(true, Relaxed); // a start still loading plug-ins stops at the next strip
     let (atx, arx) = channel();
     if tx.lock().unwrap_or_else(|e| e.into_inner()).send(Job::Shutdown(atx)).is_ok() {
         let _ = arx.recv_timeout(Duration::from_secs(10)); // lint-allow(drop-call-result): shutdown goes on when the host stays silent
@@ -362,7 +368,10 @@ impl Host {
 
     /// Load what each strip ran last time.
     fn restore(&mut self) {
-        let Some(text) = crate::sys::read_text(self.list_path()) else { return };
+        let Some(text) = crate::sys::read_text(self.list_path()) else {
+            crate::sys::remove_file_logged(self.loading_mark());
+            return;
+        };
         let mut saved = parse_list(&text);
         // the engine's rate (the backend has started; wait for it a moment)
         wait_for(Duration::from_secs(5), || self.rate() != 0);
@@ -385,7 +394,7 @@ impl Host {
             self.strips[s].saved = Some(sv.clone());
             if sv.blocked {
                 self.strips[s].error = Some(format!(
-                    "not loaded: BananaSplit stopped while it loaded {} at a start; load it again to try",
+                    "not loaded: BananaSplit stopped while it loaded {} at a start; load it again to try (its settings are kept)",
                     sv.name
                 ));
                 continue;
@@ -394,23 +403,50 @@ impl Host {
                 self.strips[s].error = Some("not loaded: the mixer is not running".into());
                 continue;
             }
-            let state = crate::sys::read_bytes(self.state_path(s)).and_then(|b| parse_state(&b));
-            if let Err(e) = write_atomic(&mark, (s + 1).to_string().as_bytes()) {
-                eprintln!("bananasplit: cannot note which plug-in loads: {e}");
+            if QUITTING.load(Relaxed) {
+                break;
             }
-            let r = Self::make(&sv, rate, state.as_ref().map(|(c, k)| (c.as_slice(), k.as_slice())));
-            match r.and_then(|inst| self.change(s, Some(inst))) {
-                Ok(()) => {
-                    // the mark stays while it runs its first cycles (a
-                    // plug-in may crash in `process` with its saved state)
-                    let c0 = self.shared.cycles.load(Relaxed);
-                    wait_for(Duration::from_secs(2), || self.shared.cycles.load(Relaxed).wrapping_sub(c0) >= 50);
-                }
-                Err(e) => self.strips[s].error = Some(format!("not loaded: {e}")),
+            if let Err(e) = self.start_saved(s, &sv, rate) {
+                self.strips[s].error = Some(format!("not loaded: {e}"));
             }
-            crate::sys::remove_file_logged(&mark);
         }
         crate::sys::remove_file_logged(&mark);
+    }
+
+    /// Start strip `s`'s saved plug-in `sv` at `rate` with its saved
+    /// settings, the loading mark set while it is made and runs its first
+    /// cycles (a plug-in may crash in `process` with its saved state).
+    /// Settings it cannot read or refuses are first copied to
+    /// `strip<N>.state.bak` (the next save would replace them) and it starts
+    /// fresh; the strip's note says so.
+    fn start_saved(&mut self, s: usize, sv: &Saved, rate: u32) -> Result<(), String> {
+        let path = self.state_path(s);
+        let bytes = crate::sys::read_bytes(&path);
+        let state = bytes.as_deref().and_then(parse_state);
+        let mark = self.loading_mark();
+        if let Err(e) = write_atomic(&mark, (s + 1).to_string().as_bytes()) {
+            eprintln!("bananasplit: cannot note which plug-in loads: {e}");
+        }
+        let mut made = Self::make(sv, rate, state.as_ref().map(|(c, k)| (c.as_slice(), k.as_slice())));
+        let mut note = None;
+        if bytes.is_some() && (state.is_none() || matches!(&made, Err(e) if e == plugin::REFUSED)) {
+            let bak = path.with_extension("state.bak");
+            note = Some(match std::fs::copy(&path, &bak) {
+                Ok(_) => format!("its saved settings could not be used; they are kept in {}", bak.display()),
+                Err(e) => format!("its saved settings could not be used, nor kept ({e})"),
+            });
+            if made.is_err() {
+                made = Self::make(sv, rate, None);
+            }
+        }
+        let r = made.and_then(|inst| self.change(s, Some(inst)));
+        if r.is_ok() {
+            let c0 = self.shared.cycles.load(Relaxed);
+            wait_for(Duration::from_secs(2), || self.shared.cycles.load(Relaxed).wrapping_sub(c0) >= 50);
+            self.strips[s].error = note;
+        }
+        crate::sys::remove_file_logged(&mark);
+        r
     }
 
     fn shutdown(&mut self) {
@@ -492,11 +528,19 @@ impl Host {
                 // lint-allow(flattened-error): the error type here is a String shown to the user
                 .map_err(|e| format!("{} did not pass its check: {e}", found.class.name))?;
                 let saved = Saved { bundle, cid, name: found.class.name.clone(), bypass: false, blocked: false };
-                let inst = Self::make(&saved, rate, None)?;
-                self.change(s, Some(inst))?;
+                let own = self.strips[s].live.is_none()
+                    && self.strips[s].saved.as_ref().is_some_and(|o| o.bundle == saved.bundle && o.cid == saved.cid);
+                if own {
+                    // loaded again after it was left out: with its own settings
+                    self.strips[s].error = None;
+                    self.start_saved(s, &saved, rate)?;
+                } else {
+                    let inst = Self::make(&saved, rate, None)?;
+                    self.change(s, Some(inst))?;
+                    self.strips[s].error = None;
+                }
                 let st = &mut self.strips[s];
                 st.saved = Some(saved);
-                st.error = None;
                 st.dirty = Some(Instant::now());
                 self.save();
                 Ok(format!("{} on strip {}", found.class.name, s + 1))
@@ -555,10 +599,13 @@ impl Host {
                 ])
                 // lint-allow(flattened-error): the error type here is a String shown to the user
                 .map_err(|e| format!("{} did not pass its check: {e}", saved.name))?;
-                let state = crate::sys::read_bytes(self.state_path(s)).and_then(|b| parse_state(&b));
-                let inst = Self::make(&saved, rate, state.as_ref().map(|(c, k)| (c.as_slice(), k.as_slice())))?;
-                self.change(s, Some(inst))?;
                 self.strips[s].error = None;
+                self.start_saved(s, &saved, rate)?;
+                // it runs: no longer left out at the next start
+                if let Some(sv) = self.strips[s].saved.as_mut() {
+                    sv.blocked = false;
+                }
+                self.save();
                 Ok(format!("{} on strip {}", saved.name, s + 1))
             }
             other => Err(format!("unknown vst3 action {other:?}")),
@@ -670,11 +717,18 @@ impl Host {
 
 // ---- the files ----------------------------------------------------------
 
-/// Write `bytes` to `path` through a temporary file and a rename.
+/// Write `bytes` to `path` through a temporary file (on disk before the
+/// rename, so a power cut leaves the old file or the new one, never an
+/// empty one) and a rename.
 fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, bytes)?;
-    std::fs::rename(&tmp, path)
+    let r = std::fs::File::create(&tmp)
+        .and_then(|mut f| std::io::Write::write_all(&mut f, bytes).and_then(|()| f.sync_all()))
+        .and_then(|()| std::fs::rename(&tmp, path));
+    if r.is_err() {
+        crate::sys::remove_file_logged(&tmp);
+    }
+    r
 }
 
 /// `strips.ini`: a section per strip with a plug-in.
@@ -833,6 +887,25 @@ mod tests {
             assert!(err.contains("stopped while it loaded Crash"), "start {start}: {err}");
             assert!(!dir.join("loading").exists(), "start {start}");
         }
+    }
+
+    #[test]
+    fn saved_settings_that_cannot_be_read_are_kept_beside_and_the_mark_goes() {
+        let dir = bananasplit_core::scratch::Scratch::new("vst3-bak");
+        let sv = Saved {
+            bundle: "/nowhere/Gone.vst3".into(),
+            cid: [9; 16],
+            name: "Gone".into(),
+            bypass: false,
+            blocked: false,
+        };
+        std::fs::write(dir.join("strip1.state"), b"damaged").unwrap();
+        let shared = Shared::new();
+        shared.sample_rate.store(48_000, Relaxed);
+        let mut h = Host::new(InsertTap::new(), shared, dir.path().to_path_buf());
+        assert!(h.start_saved(0, &sv, 48_000).is_err(), "no such plug-in");
+        assert_eq!(std::fs::read(dir.join("strip1.state.bak")).unwrap(), b"damaged");
+        assert!(!dir.join("loading").exists());
     }
 
     #[test]

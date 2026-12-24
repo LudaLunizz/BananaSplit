@@ -1162,7 +1162,7 @@ impl Command {
                 done(*t, format!("fading to {to} over {ms} ms"))
             }
             Command::Recall { scene } => {
-                hub.fades.cancel_all();
+                // (apply stops every fade for a scene load)
                 Ok((apply(hub, Cmd::Scene { name: scene.clone(), act: SceneAct::Load })?, None))
             }
         }

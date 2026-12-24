@@ -229,6 +229,10 @@ pub fn advice(f: &Facts) -> Option<String> {
             State::Installed if f.period > QUANTUM => {
                 format!("{}-frame periods despite the low-latency config: restart PipeWire", f.period)
             }
+            // the round trip is fine; only the period is larger than asked
+            State::Installed if rtt < 10.0 => {
+                format!("{} frames per period; the config asks for {}", f.period, f.requested)
+            }
             State::Installed => {
                 let extra = rtt - 2.0 * f.period as f64 * 1000.0 / f.sample_rate.max(1) as f64;
                 format!("{now}; the sound card adds {extra:.1} ms (see README)")
@@ -296,6 +300,9 @@ mod tests {
         // installed and active, but the card adds buffering
         let a = advice(&facts(128, 416, 416, State::Installed)).unwrap();
         assert!(a.contains("the sound card adds 12.0 ms"), "{a}");
+        // installed, 128-frame periods where the config asks for 64: no "card adds 0.0 ms"
+        let a = advice(&Facts { requested: 64, ..facts(128, 128, 128, State::Installed) }).unwrap();
+        assert_eq!(a, "128 frames per period; the config asks for 64");
         assert!(advice(&facts(128, 416, 416, State::Changed)).unwrap().contains("was changed"));
         // plain JACK2
         let mut f = facts(1024, 0, 0, State::Missing);

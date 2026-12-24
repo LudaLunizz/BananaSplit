@@ -501,9 +501,17 @@ pub fn uninstall() -> Result<String, String> {
     Ok(format!("removed {}; your settings and recordings are kept", removed.join(", ")))
 }
 
+/// `http://127.0.0.1:<port>/...`: BananaSplit's own page, not
+/// `http://127.0.0.1:1@other.example/` (a user name, then another host).
+pub fn is_own_page(url: &str) -> bool {
+    url.strip_prefix("http://127.0.0.1:")
+        .and_then(|r| r.split_once('/'))
+        .is_some_and(|(port, _)| port.parse::<u16>().is_ok())
+}
+
 /// Open a web page (a release's page) in the default browser.
 pub fn open_page(url: &str) -> Result<(), String> {
-    if !url.starts_with("https://") && !url.starts_with("http://127.0.0.1:") {
+    if !url.starts_with("https://") && !is_own_page(url) {
         return Err("not a web page".into());
     }
     crate::sys::cloexec_all();

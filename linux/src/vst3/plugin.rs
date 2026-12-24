@@ -47,6 +47,9 @@ pub struct InsertCtl {
 }
 
 /// The control half of a running plug-in.
+/// The error of [`Instance::new`] when the plug-in refused the saved state.
+pub const REFUSED: &str = "it refused its saved settings";
+
 pub struct Instance {
     module: Arc<Module>,
     pub class: ClassInfo,
@@ -229,7 +232,11 @@ impl Instance {
             check((proc_.setupProcessing)(p, &mut setup), "setupProcessing")?;
 
             match state {
-                Some((cs, ks)) => self.set_state(cs, ks),
+                Some((cs, ks)) => {
+                    if !self.set_state(cs, ks) {
+                        return Err(REFUSED.into());
+                    }
+                }
                 None => {
                     // the controller starts from what the processor holds
                     if !self.controller.is_null() {
@@ -254,12 +261,15 @@ impl Instance {
 
     /// Give it saved state: the component's bytes (to the processor, and to
     /// the controller so it shows the same) and the controller's own.
-    pub fn set_state(&mut self, component: &[u8], controller: &[u8]) {
+    /// `false` when the processor refused them.
+    pub fn set_state(&mut self, component: &[u8], controller: &[u8]) -> bool {
         // SAFETY: live objects; the streams live through each call.
         unsafe {
             if !component.is_empty() {
                 let s = Stream::new(component.to_vec());
-                (vt::<IComponentVtbl>(self.component).setState)(self.component, s.as_ptr());
+                if (vt::<IComponentVtbl>(self.component).setState)(self.component, s.as_ptr()) != kResultOk {
+                    return false;
+                }
                 if !self.controller.is_null() {
                     let s = Stream::new(component.to_vec());
                     (vt::<IEditControllerVtbl>(self.controller).setComponentState)(self.controller, s.as_ptr());
@@ -270,6 +280,7 @@ impl Instance {
                 (vt::<IEditControllerVtbl>(self.controller).setState)(self.controller, s.as_ptr());
             }
         }
+        true
     }
 
     /// Its state now: (component bytes, controller bytes).
