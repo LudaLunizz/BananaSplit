@@ -464,9 +464,9 @@ pub struct Graph {
     /// Devices that did not open (capture?, endpoint ID), e.g. held by
     /// another app in exclusive mode; retried by `a_failed_device_opens`.
     pub failed: Vec<(bool, String)>,
-    /// The ASIO driver that did not open (driver, ins, outs), e.g. held by a
-    /// DAW; retried the same way.
-    failed_asio: Option<(asio::Driver, Vec<usize>, Vec<usize>)>,
+    /// The ASIO driver that did not start, e.g. held by a DAW; retried the
+    /// same way. Not when it started but our settings don't fit it.
+    failed_asio: Option<asio::Driver>,
     rate: u32,
 }
 
@@ -594,8 +594,10 @@ impl Graph {
             match asio::Host::open(d, plan.ins.clone(), plan.outs.clone(), stats.clone()) {
                 Ok(h) => asio_host = Some(h),
                 Err(e) => {
-                    errs.push(e);
-                    failed_asio = Some((d.clone(), plan.ins.clone(), plan.outs.clone()));
+                    if !e.settings {
+                        failed_asio = Some(d.clone());
+                    }
+                    errs.push(e.text);
                 }
             }
         }
@@ -715,7 +717,7 @@ impl Graph {
         self.failed.iter().any(|(capture, id)| {
             en.devices(*capture)
                 .is_ok_and(|ds| ds.iter().any(|d| &d.info.id == id && open_stream(d, *capture, self.rate).is_ok()))
-        }) || self.failed_asio.as_ref().is_some_and(|(d, ins, outs)| asio::opens(d, ins, outs))
+        }) || self.failed_asio.as_ref().is_some_and(asio::opens)
     }
 }
 

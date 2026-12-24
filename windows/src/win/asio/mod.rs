@@ -229,27 +229,31 @@ pub fn learn(drivers: &[Driver], connect: &[&str]) -> Vec<String> {
         if KNOWN.lock().map(|m| m.contains_key(&d.name)).unwrap_or(true) {
             continue;
         }
-        let (tx, rx) = mpsc::channel();
-        let dc = d.clone();
-        let t = std::thread::Builder::new().name("vmix-asio-probe".into()).spawn(move || {
-            let _ = tx.send(probe(&dc));
-        });
-        let res = match t {
-            Err(e) => Err(format!("cannot start the ASIO thread: {e}")),
-            Ok(t) => match rx.recv_timeout(ANSWER_WITHIN) {
-                Ok(r) => {
-                    // lint-allow(drop-call-result): the probe already answered so a late panic changes nothing
-                    let _ = t.join();
-                    r
-                }
-                Err(_) => Err(no_answer(&d.name)), // left running, see `Host::open`
-            },
-        };
-        if let Err(e) = res {
+        if let Err(e) = probe_within(d) {
             notes.push(e);
         }
     }
     notes
+}
+
+/// [`probe`] on a thread of its own, waiting at most [`ANSWER_WITHIN`].
+fn probe_within(d: &Driver) -> Result<(), String> {
+    let (tx, rx) = mpsc::channel();
+    let dc = d.clone();
+    let t = std::thread::Builder::new().name("vmix-asio-probe".into()).spawn(move || {
+        let _ = tx.send(probe(&dc));
+    });
+    match t {
+        Err(e) => Err(format!("cannot start the ASIO thread: {e}")),
+        Ok(t) => match rx.recv_timeout(ANSWER_WITHIN) {
+            Ok(r) => {
+                // lint-allow(drop-call-result): the probe already answered so a late panic changes nothing
+                let _ = t.join();
+                r
+            }
+            Err(_) => Err(no_answer(&d.name)), // left running, see `Host::open`
+        },
+    }
 }
 
 /// Load `d`, read its channel counts into [`KNOWN`], unload it.
@@ -310,10 +314,11 @@ pub fn entries(drivers: &[Driver], capture: bool) -> Vec<Entry> {
         .collect()
 }
 
-/// Would `d` open now with these channels (after another app, e.g. a DAW,
-/// held it)? Opened and unloaded again; nothing starts.
-pub fn opens(d: &Driver, ins: &[usize], outs: &[usize]) -> bool {
-    Host::open(d, ins.to_vec(), outs.to_vec(), Arc::default()).is_ok()
+/// Would `d` start now (after another app, e.g. a DAW, held it)? Only
+/// loaded, started and unloaded: no rate is set and no buffers are made, so
+/// an app that shares the driver is not disturbed.
+pub fn opens(d: &Driver) -> bool {
+    probe_within(d).is_ok()
 }
 
 // ------------------------------------------------------------------ host
@@ -334,6 +339,22 @@ pub struct Opened {
     pub lat_out: u32,
 }
 
+/// Why [`Host::open`] failed.
+#[derive(Debug)]
+pub struct OpenError {
+    pub text: String,
+    /// The driver started, but the channels, rate, buffer size or sample
+    /// format asked for don't fit it: trying again won't help. Otherwise it
+    /// was busy, missing or silent, which may clear.
+    pub settings: bool,
+}
+
+impl OpenError {
+    fn may_clear(text: String) -> Self {
+        OpenError { text, settings: false }
+    }
+}
+
 /// The running driver. Dropping it stops the driver and unloads it.
 pub struct Host {
     stop: Arc<AtomicBool>,
@@ -350,7 +371,7 @@ impl Host {
         ins: Vec<usize>,
         outs: Vec<usize>,
         stats: Arc<Stats>,
-    ) -> Result<(Host, Opened), String> {
+    ) -> Result<(Host, Opened), OpenError> {
         let stop = Arc::new(AtomicBool::new(false));
         let (ready_tx, ready_rx) = mpsc::channel();
         let (proc_tx, proc_rx) = mpsc::channel::<Box<dyn Process>>();
@@ -359,7 +380,7 @@ impl Host {
             .name("vmix-asio".into())
             .spawn(move || host_thread(d, ins, outs, ready_tx, proc_rx, &halt, &stats))
             // lint-allow(flattened-error): the error type of this module is plain text for the user
-            .map_err(|e| format!("cannot start the ASIO thread: {e}"))?;
+            .map_err(|e| OpenError::may_clear(format!("cannot start the ASIO thread: {e}")))?;
         let mut host = Host { stop, proc_tx: Some(proc_tx), thread: Some(thread) };
         match ready_rx.recv_timeout(ANSWER_WITHIN) {
             Ok(Ok(o)) => Ok((host, o)),
@@ -369,10 +390,10 @@ impl Host {
                 // thread (it unloads the driver if it ever comes back), and
                 // don't wait for it on drop.
                 host.thread = None;
-                Err(no_answer(&driver.name))
+                Err(OpenError::may_clear(no_answer(&driver.name)))
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => {
-                Err(format!("{}: the ASIO driver stopped while opening", driver.name))
+                Err(OpenError::may_clear(format!("{}: the ASIO driver stopped while opening", driver.name)))
             }
         }
     }
@@ -483,13 +504,16 @@ fn host_thread(
     d: Driver,
     ins: Vec<usize>,
     outs: Vec<usize>,
-    ready: mpsc::Sender<Result<Opened, String>>,
+    ready: mpsc::Sender<Result<Opened, OpenError>>,
     proc_rx: mpsc::Receiver<Box<dyn Process>>,
     stop: &AtomicBool,
     stats: &Stats,
 ) {
     if OPEN.swap(true, SeqCst) {
-        let _ = ready.send(Err(format!("{}: another ASIO driver is open; ASIO runs one at a time", d.name)));
+        let _ = ready.send(Err(OpenError::may_clear(format!(
+            "{}: another ASIO driver is open; ASIO runs one at a time",
+            d.name
+        ))));
         return;
     }
     let _open = OpenGuard;
@@ -500,15 +524,20 @@ fn host_thread(
     let drv = match load(&d) {
         Ok(drv) => drv,
         Err(e) => {
-            let _ = ready.send(Err(e));
+            let _ = ready.send(Err(OpenError::may_clear(e)));
             return;
         }
     };
+    // SAFETY: `drv` is a live IASIO object on this thread.
+    if unsafe { (drv.vt().init)(drv.0, GetDesktopWindow()) } == 0 {
+        let _ = ready.send(Err(OpenError::may_clear(fail(init_failed(&drv)))));
+        return;
+    }
     let setup = setup(&drv, &d.name, &ins, &outs);
     let (bufs, opened, output_ready) = match setup {
         Ok(x) => x,
         Err(e) => {
-            let _ = ready.send(Err(fail(e)));
+            let _ = ready.send(Err(OpenError { text: fail(e), settings: true }));
             return;
         }
     };
@@ -594,9 +623,6 @@ fn setup(drv: &Drv, name: &str, ins: &[usize], outs: &[usize]) -> Result<(Buffer
     // SAFETY: (the whole block) `drv` is a live IASIO object on this thread, every out-pointer is a
     // local, and every buffer handed over is as large as the ASIO ABI says.
     unsafe {
-        if (vt.init)(drv.0, GetDesktopWindow()) == 0 {
-            return Err(init_failed(drv));
-        }
         let (mut n_in, mut n_out) = (0i32, 0i32);
         let e = (vt.get_channels)(drv.0, &mut n_in, &mut n_out);
         if e != ASE_OK {
@@ -1054,7 +1080,8 @@ mod tests {
         assert_eq!(KNOWN.lock().unwrap().get("Fake ASIO"), Some(&(2, 4)), "its channels are known now");
         // a second driver is refused while this one is open
         let again = Host::open(&d, vec![0], vec![], stats.clone());
-        assert!(again.err().unwrap().contains("one at a time"));
+        let e = again.err().unwrap();
+        assert!(e.text.contains("one at a time") && !e.settings, "busy may clear");
 
         let periods = Arc::new(AtomicUsize::new(0));
         host.run(Box::new(Through(periods.clone())));
@@ -1093,11 +1120,11 @@ mod tests {
         RELEASED.store(false, SeqCst);
         let d = Driver { name: "Fake 96k".into(), clsid: FAKE_96K };
         let e = Host::open(&d, vec![0], vec![0], stats.clone()).err().unwrap();
-        assert!(e.contains("cannot run at 48 or 44.1 kHz (it runs at 96000 Hz)"), "{e}");
+        assert!(e.text.contains("cannot run at 48 or 44.1 kHz (it runs at 96000 Hz)") && e.settings, "{}", e.text);
         // a channel it does not have
         let d = Driver { name: "Fake ASIO".into(), clsid: FAKE };
         let e = Host::open(&d, vec![0, 2], vec![0], stats.clone()).err().unwrap();
-        assert!(e.contains("it has 2 inputs, so it has no input 3"), "{e}");
+        assert!(e.text.contains("it has 2 inputs, so it has no input 3") && e.settings, "{}", e.text);
         // opened but never run: unloaded on drop
         RELEASED.store(false, SeqCst);
         DISPOSED.store(false, SeqCst);
@@ -1112,8 +1139,11 @@ mod tests {
         let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let d = Driver { name: "Fake Held".into(), clsid: FAKE };
         HELD.store(true, SeqCst);
-        assert!(!opens(&d, &[0], &[0]), "held by another app");
-        assert!(opens(&d, &[0], &[0]), "let go: it opens");
+        let e = Host::open(&d, vec![0], vec![0], Arc::default()).err().unwrap();
+        assert!(!e.settings, "held may clear: {}", e.text);
+        HELD.store(true, SeqCst);
+        assert!(!opens(&d), "held by another app");
+        assert!(opens(&d), "let go: it opens");
         assert!(!OPEN.load(SeqCst), "unloaded after each try");
     }
 

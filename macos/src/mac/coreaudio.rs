@@ -375,7 +375,11 @@ pub fn output_starts(dev: AudioObjectID) -> bool {
         if ffi::AudioDeviceCreateIOProcID(dev, Some(nothing), std::ptr::null_mut(), &mut id) != 0 || id.is_none() {
             return false;
         }
-        let _ = ffi::streams_off(dev, id, /* input = */ true);
+        // inputs that can't be kept off would light the microphone (or ask for it): no try
+        if ffi::streams_off(dev, id, /* input = */ true) != 0 {
+            ffi::AudioDeviceDestroyIOProcID(dev, id);
+            return false;
+        }
         let started = ffi::AudioDeviceStart(dev, id) == 0;
         if started {
             ffi::AudioDeviceStop(dev, id);

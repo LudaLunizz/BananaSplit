@@ -175,6 +175,7 @@ impl Session {
             let sig = self.en.signature();
             if sig != self.signature {
                 self.signature = sig;
+                self.retries = 0; // a new device gets the short waits
                 self.dirty = true;
                 fresh = true;
             } else if self.graph.is_none() || self.dirty {
