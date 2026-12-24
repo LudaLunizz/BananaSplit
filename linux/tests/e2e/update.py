@@ -380,7 +380,7 @@ try:
     check(stat.S_IMODE(os.stat(m.app).st_mode) == was | 0o700, f"and can be run, with the old one's permissions ({oct(was)})")
     check(sorted(os.listdir(os.path.dirname(m.app))) == ["bananasplit"], f"nothing else left next to it: {os.listdir(os.path.dirname(m.app))}")
     left = os.listdir(os.path.join(m.home, "cache", "bananasplit", "update"))
-    check(left == [], f"the downloads folder is emptied: {left}")
+    check(left == ["lock"], f"the downloads folder is emptied (its lock stays): {left}")
     check(m.proc.poll() is None, "the running mixer goes on (the old program, until a restart)")
     check(m.update()["canInstall"] is False, "nothing more to install")
     # a check that fails now (offline, GitHub's limit) keeps the restart
