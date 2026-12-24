@@ -353,6 +353,7 @@ impl Session {
         // backoff starts over
         self.backoff.reset();
         self.retry_at = None;
+        self.out_backoff.reset();
         true
     }
 
