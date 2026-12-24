@@ -13,6 +13,12 @@
 # DEV_SIGNING_IDENTITY to a signing identity of your own (an Apple
 # Development certificate, or a self-signed one made in Keychain Access).
 #
+# The program runs in this terminal (its output shows here), so macOS asks
+# for those permissions on the terminal app's behalf and keeps them for it.
+# To grant them to the app itself, start it after this script built it with
+#   open -W -n target/dev/BananaSplit.app --args [bananasplit options]
+# (its output then does not show in the terminal).
+#
 # Not a cargo runner on purpose: that would also wrap `cargo test` (and
 # the CI runner's tests).
 set -eu

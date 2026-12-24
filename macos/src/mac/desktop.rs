@@ -132,12 +132,22 @@ pub fn agent_plist(exe: &Path, config: Option<&Path>) -> String {
     )
 }
 
+/// The text of the first `<string>` in `xml`.
+fn first_string(xml: &str) -> Option<String> {
+    let start = xml.find("<string>")? + "<string>".len();
+    let end = start + xml[start..].find("</string>")?;
+    Some(xml_unescape(xml[start..end].trim()))
+}
+
 /// The program a LaunchAgent starts (its first argument).
 pub fn agent_program(plist: &str) -> Option<String> {
-    let rest = &plist[plist.find("<key>ProgramArguments</key>")?..];
-    let start = rest.find("<string>")? + "<string>".len();
-    let end = start + rest[start..].find("</string>")?;
-    Some(xml_unescape(rest[start..end].trim()))
+    first_string(&plist[plist.find("<key>ProgramArguments</key>")?..])
+}
+
+/// The `--config` a LaunchAgent passes on, if any.
+pub fn agent_config(plist: &str) -> Option<String> {
+    const ARG: &str = "<string>--config</string>";
+    first_string(&plist[plist.find(ARG)? + ARG.len()..])
 }
 
 /// Turn starting at login on or off (a LaunchAgent); the answer is a line
@@ -166,10 +176,10 @@ pub fn set_autostart(enable: bool) -> Result<String, String> {
     }
 }
 
-/// "Start with the system" is on: the LaunchAgent starts this very program.
-/// One left behind by a copy elsewhere (an older version, before the app
-/// was moved to Applications) does not count, so ticking the box points it
-/// here.
+/// "Start with the system" is on: the LaunchAgent starts this very program
+/// with this run's config. One left behind by a copy elsewhere (an older
+/// version, before the app was moved to Applications), or one for another
+/// config, does not count, so ticking the box points it here.
 pub fn autostart_enabled() -> bool {
     let (Some(f), Some(exe)) = (agent_file(), program_path()) else { return false };
     let text = match std::fs::read_to_string(&f) {
@@ -184,7 +194,7 @@ pub fn autostart_enabled() -> bool {
     agent_program(&text).is_some_and(|p| {
         // lint-allow(result-to-default): a program path that cannot be resolved is compared as it is
         std::fs::canonicalize(&p).unwrap_or_else(|_| PathBuf::from(&p)) == exe
-    })
+    }) && agent_config(&text).map(PathBuf::from).as_ref() == CONFIG.get()
 }
 
 /// On macOS the app is put into Applications by dragging it there: there
@@ -272,6 +282,8 @@ mod tests {
         let p = agent_plist(exe, Some(Path::new("/Users/me/studio <1>.ini")));
         assert!(p.contains("<string>--no-open</string>\n\t\t<string>--config</string>\n\t\t<string>/Users/me/studio &lt;1&gt;.ini</string>\n\t</array>"), "{p}");
         assert_eq!(agent_program(&p).as_deref(), Some(exe.to_str().unwrap()), "still the program first");
+        assert_eq!(agent_config(&p).as_deref(), Some("/Users/me/studio <1>.ini"));
+        assert_eq!(agent_config(&agent_plist(exe, None)), None, "the default config's entry");
     }
 
     #[test]

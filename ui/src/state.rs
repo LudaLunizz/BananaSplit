@@ -60,7 +60,7 @@ pub struct State {
     pub disk: Option<Disk>,
     /// Settings of the program.
     pub app: App,
-    /// VBAN, only `on` is read here.
+    /// VBAN: on, the port, the streams.
     pub vban: Vban,
     /// The updater, if there is one.
     pub update: Option<Update>,
@@ -273,7 +273,8 @@ pub struct Chan {
     pub cable: bool,
     /// The channel's equalizer.
     pub eq: Eq,
-    /// Strips only: gate, compressor, hum, noise suppressor.
+    /// Strips only: gate, compressor, hum remover, noise suppressor, ducker,
+    /// clip guard.
     #[serde(rename = "dyn")]
     pub dynamics: Option<Dyn>,
     /// Strips only: the Passion Fruit tone pad.

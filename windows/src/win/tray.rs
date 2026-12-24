@@ -387,7 +387,8 @@ impl Tray {
 
 impl Drop for Tray {
     fn drop(&mut self) {
-        if let Some(st) = STATE.with(|s| s.borrow_mut().take()) {
+        // Busy (a nested dispatch inside `try_add`): skip the cleanup, the process is ending.
+        if let Some(st) = STATE.with(|s| s.try_borrow_mut().ok().and_then(|mut b| b.take())) {
             if st.shown {
                 notify(&st, NIM_DELETE);
             }
@@ -445,6 +446,15 @@ mod tests {
         assert_eq!(held, Some(true), "kept for later");
         show_recording(None);
         assert_eq!(WANT_REC.with(std::cell::Cell::get), None, "applied once the state is free");
+    }
+
+    #[test]
+    fn a_tray_dropped_while_the_state_is_borrowed_does_not_panic() {
+        let dropped = STATE.with(|s| {
+            let _inside_try_add = s.borrow_mut();
+            std::panic::catch_unwind(|| drop(Tray(()))) // a plain borrow_mut panicked here
+        });
+        assert!(dropped.is_ok());
     }
 
     #[test]

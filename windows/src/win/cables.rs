@@ -3,7 +3,6 @@
 //! window shows about them.
 use super::route::{self, DevInfo};
 use super::wasapi::Enumerator;
-use bananasplit::config::Config;
 use bananasplit::engine::{NUM_BUSES, NUM_STRIPS};
 
 pub const VBCABLE_PAGE: &str = "https://vb-audio.com/Cable/";
@@ -17,7 +16,7 @@ fn infos(en: &Enumerator, capture: bool) -> Result<Vec<DevInfo>, String> {
 
 /// Report missing drivers (a note for the status line). True if none is
 /// installed, by the same test as the channel menus (`chanmenu::has_cables`).
-pub fn first_run(en: &Enumerator, _cfg: &mut Config, headless: bool, notes: &mut Vec<String>) -> bool {
+pub fn first_run(en: &Enumerator, headless: bool, notes: &mut Vec<String>) -> bool {
     let (caps, rens) = match (infos(en, /* capture = */ true), infos(en, /* capture = */ false)) {
         (Ok(c), Ok(r)) => (c, r),
         (Err(e), _) | (_, Err(e)) => {

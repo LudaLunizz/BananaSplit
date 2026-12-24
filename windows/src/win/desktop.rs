@@ -194,11 +194,21 @@ pub fn run_targets(command: &str, exe: &Path) -> bool {
     !program.is_empty() && norm(program) == norm(&exe.to_string_lossy())
 }
 
-/// "Start with Windows" is on: the `Run` entry starts this very program.
-/// One left behind by a copy elsewhere (an older version, before it was
-/// moved) does not count, so ticking the box points it here.
+/// Does this `Run` command line pass on `config` (None: no `--config`)?
+/// Compared the way Windows compares paths.
+fn run_passes(command: &str, config: Option<&Path>) -> bool {
+    let given = command.split_once(" --config \"").and_then(|(_, rest)| rest.split('"').next());
+    let norm = |p: &str| p.replace('/', "\\").to_lowercase();
+    given.map(norm) == config.map(|c| norm(&c.to_string_lossy()))
+}
+
+/// "Start with Windows" is on: the `Run` entry starts this very program with
+/// this run's config. One left behind by a copy elsewhere (an older version,
+/// before it was moved), or one for another config, does not count, so
+/// ticking the box points it here.
 pub fn autostart_enabled() -> bool {
-    run_value().is_some_and(|v| run_targets(&v, &exe_path())) && startup_approved()
+    run_value().is_some_and(|v| run_targets(&v, &exe_path()) && run_passes(&v, CONFIG.get().map(PathBuf::as_path)))
+        && startup_approved()
 }
 
 /// Is a `Run` entry's switch (`StartupApproved`) on? Odd first byte: off.
@@ -348,6 +358,17 @@ mod tests {
         );
         assert!(run_targets(&cmd, exe), "still counts as this program's entry");
         assert_eq!(run_command(exe, None), r#""C:\Program Files\BananaSplit\bananasplit.exe" --gui --no-open"#);
+    }
+
+    #[test]
+    fn the_run_entry_is_on_only_for_its_own_config() {
+        let exe = Path::new(r"C:\BananaSplit\bananasplit.exe");
+        let (a, b) = (Path::new(r"D:\mixes\a.ini"), Path::new(r"D:\mixes\b.ini"));
+        let cmd = run_command(exe, Some(a));
+        assert!(run_passes(&cmd, Some(a)) && run_passes(&cmd, Some(Path::new("d:/MIXES/A.ini"))));
+        assert!(!run_passes(&cmd, Some(b)) && !run_passes(&cmd, None), "another config's entry");
+        let cmd = run_command(exe, None);
+        assert!(run_passes(&cmd, None) && !run_passes(&cmd, Some(a)), "the default config's entry");
     }
 
     #[test]

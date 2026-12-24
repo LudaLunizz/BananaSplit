@@ -8,7 +8,7 @@ use super::module::{ClassInfo, Module, cid_from_hex, cid_hex};
 use super::plugin::{BLOCK, Instance};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 /// `bananasplit --vst3-scan <bundle>`: print the bundle's classes.
@@ -124,8 +124,15 @@ pub fn parse_classes(out: &str) -> Vec<ClassInfo> {
         .collect()
 }
 
-/// The helper processes: `bananasplit --vst3-scan` and `--vst3-probe`.
-pub fn helper_main(flag: &str, args: &[String]) -> ExitCode {
+unsafe extern "C" {
+    /// Ends the process at once: no atexit handlers, no static destructors.
+    fn _exit(status: i32) -> !;
+}
+
+/// The helper processes: `bananasplit --vst3-scan` and `--vst3-probe`. They
+/// end with `_exit` once the answer is out: a plug-in's static destructors
+/// can crash a normal exit, and the mixer would take that as a failed scan.
+pub fn helper_main(flag: &str, args: &[String]) -> ! {
     let r = match (flag, args) {
         (SCAN_FLAG, [bundle]) => Module::open(Path::new(bundle)).map(|m| {
             for c in m.classes() {
@@ -135,16 +142,20 @@ pub fn helper_main(flag: &str, args: &[String]) -> ExitCode {
         (PROBE_FLAG, [bundle, class, rate]) => probe(Path::new(bundle), class, rate),
         _ => Err("bad arguments".into()),
     };
-    match r {
+    let code = match r {
         Ok(()) => {
             println!("{MARK}ok");
-            ExitCode::SUCCESS
+            0
         }
         Err(e) => {
             println!("{MARK}error\t{}", clean(&e));
-            ExitCode::FAILURE
+            1
         }
-    }
+    };
+    // (a failed flush: the mixer judges only what arrived)
+    let _ = std::io::Write::flush(&mut std::io::stdout());
+    // SAFETY: _exit takes any int and never returns; the answer is flushed above.
+    unsafe { _exit(code) }
 }
 
 /// Set the class up as the mixer would and run it on a second of silence.
@@ -190,7 +201,7 @@ pub fn run_helper(args: &[&std::ffi::OsStr]) -> Result<String, String> {
         .spawn()
         .map_err(|e| format!("cannot start the plug-in check: {e}"))?; // lint-allow(flattened-error): the error type here is a String shown to the user
     let out = child.stdout.take().ok_or("no output")?;
-    let (status, text) = wait_reading(child, out, HELPER_TIME);
+    let (status, text) = wait_reading(child, out, HELPER_TIME)?;
     let said = |what: &str| text.lines().any(|l| l.strip_prefix(MARK) == Some(what));
     let error = text.lines().find_map(|l| l.strip_prefix(MARK)?.strip_prefix("error\t")).map(str::to_string);
     match status {
@@ -205,16 +216,16 @@ pub fn run_helper(args: &[&std::ffi::OsStr]) -> Result<String, String> {
 }
 
 /// Wait up to `limit` for `child` (killed then), reading `out`: its exit
-/// status (None: killed) and the first 4 MB it wrote.
+/// status (None: killed) and the first 4 MB it wrote. Err: no thread to read it.
 fn wait_reading(
     mut child: std::process::Child,
     mut out: std::process::ChildStdout,
     limit: Duration,
-) -> (Option<std::process::ExitStatus>, String) {
+) -> Result<(Option<std::process::ExitStatus>, String), String> {
     let text = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let (done, ended) = std::sync::mpsc::channel::<()>();
     let t = text.clone();
-    std::thread::spawn(move || {
+    let reader = std::thread::Builder::new().name("vst3-helper-out".into()).spawn(move || {
         let mut buf = [0u8; 8192];
         loop {
             match out.read(&mut buf) {
@@ -231,6 +242,11 @@ fn wait_reading(
         // (nobody waits any more when the answer came late)
         let _ = done.send(());
     });
+    if let Err(e) = reader {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(format!("cannot read the plug-in check: {e}"));
+    }
     let t0 = Instant::now();
     let status = loop {
         match child.try_wait() {
@@ -249,7 +265,7 @@ fn wait_reading(
     // lint-allow(drop-call-result): a late end of the output is not an error
     let _ = ended.recv_timeout(Duration::from_secs(1));
     let v = text.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    (status, String::from_utf8_lossy(&v).into_owned())
+    Ok((status, String::from_utf8_lossy(&v).into_owned()))
 }
 
 /// The effects in every bundle, each bundle asked in its own helper (four at
@@ -259,7 +275,8 @@ pub fn scan(bundles: &[PathBuf]) -> (Vec<Found>, Vec<String>) {
     let done = std::sync::Mutex::new((Vec::new(), Vec::new()));
     std::thread::scope(|s| {
         for _ in 0..4 {
-            s.spawn(|| {
+            // a thread that cannot start leaves its share to the others (or to the list below)
+            let started = std::thread::Builder::new().spawn_scoped(s, || {
                 loop {
                     let Some(b) = work.lock().unwrap_or_else(|e| e.into_inner()).pop() else { break };
                     let r = run_helper(&[SCAN_FLAG.as_ref(), b.as_os_str()]);
@@ -275,9 +292,15 @@ pub fn scan(bundles: &[PathBuf]) -> (Vec<Found>, Vec<String>) {
                     }
                 }
             });
+            if let Err(e) = started {
+                eprintln!("bananasplit: no thread to scan plug-ins: {e}");
+            }
         }
     });
     let (mut found, mut errors) = done.into_inner().unwrap_or_else(|e| e.into_inner());
+    for b in work.into_inner().unwrap_or_else(|e| e.into_inner()) {
+        errors.push(format!("{}: no thread to scan it", b.display()));
+    }
     found.sort_by(|a: &Found, b: &Found| {
         (a.class.name.to_lowercase(), &a.bundle).cmp(&(b.class.name.to_lowercase(), &b.bundle))
     });
@@ -302,7 +325,7 @@ mod tests {
             .unwrap();
         let out = child.stdout.take().unwrap();
         let t0 = Instant::now();
-        let (status, text) = wait_reading(child, out, Duration::from_secs(20));
+        let (status, text) = wait_reading(child, out, Duration::from_secs(20)).unwrap();
         assert!(status.is_some_and(|s| s.success()));
         assert_eq!(text, "said\n");
         assert!(t0.elapsed() < Duration::from_secs(3), "waited {:?}", t0.elapsed());

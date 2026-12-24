@@ -11,13 +11,12 @@
 // Not for `cargo test`: the test harness prints to its console.
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
-#[path = "../../gui/mod.rs"]
-mod gui;
-mod gui_platform;
-// The same file as linux/src/tui.rs; the Windows console uses part of it.
 #[cfg(windows)]
 #[path = "win/window.rs"]
 mod app_window;
+#[path = "../../gui/mod.rs"]
+mod gui;
+mod gui_platform;
 #[cfg(windows)]
 #[path = "win/tray.rs"]
 mod tray;
@@ -44,14 +43,14 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::Ordering::{Relaxed, SeqCst};
 use std::time::{Duration, Instant};
-use win::{SERVER_GONE, Session};
+use win::Session;
 
 use update::VERSION;
 
 const HELP: &str = concat!(
     "BananaSplit ",
     env!("CARGO_PKG_VERSION"),
-    " - 6-strip, 5-bus low-latency virtual audio mixer (Windows WASAPI)
+    " - 8-strip, 8-bus low-latency virtual audio mixer (Windows WASAPI)
 
 USAGE:
     bananasplit [--config FILE] [--gui] [--headless] [--no-open]
@@ -224,9 +223,6 @@ fn run_headless(ctx: &mut Ctx, cfg: &Config, notes: Vec<String>) -> Result<(), S
                 ins,
                 outs
             );
-        }
-        if ctx.session.shutdown() {
-            return Err(SERVER_GONE.to_string());
         }
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -416,9 +412,6 @@ fn run_gui(ctx: &mut Ctx, cfg: &mut Config, notes: Vec<String>, opts: &GuiOpts) 
         if sys::QUIT.load(SeqCst) {
             break Ok(());
         }
-        if ctx.session.shutdown() {
-            break Err(SERVER_GONE.to_string());
-        }
 
         let mut quit = false;
         for req in hub.take_requests() {
@@ -503,15 +496,19 @@ fn run_gui(ctx: &mut Ctx, cfg: &mut Config, notes: Vec<String>, opts: &GuiOpts) 
                 Request::Dev(_, reply) if !reply.claim() => {}
                 Request::Dev(op, reply) => {
                     let is_list = op == gui::DevOp::List;
+                    let before = cfg.clone();
                     let r = win::chanmenu::handle(op, cfg);
                     if !is_list {
                         match &r {
                             Ok(m) => status = m.clone(),
                             Err(e) => status = e.clone(),
                         }
-                        let (_, errs) = ctx.session.connect(cfg, /* force = */ true);
-                        if !errs.is_empty() {
-                            status = errs.join(" | ");
+                        // a refused or no-op change keeps the audio running
+                        if r.is_ok() && *cfg != before {
+                            let (_, errs) = ctx.session.connect(cfg, /* force = */ true);
+                            if !errs.is_empty() {
+                                status = errs.join(" | ");
+                            }
                         }
                         dev_rev += 1;
                     }
@@ -843,7 +840,7 @@ fn main() -> ExitCode {
     let player = Arc::new(Player::new(play_tap.clone(), rate));
     player.set_routes(cfg.recorder.play_to);
 
-    let no_cables = win::first_run(&mut cfg, &args.path, args.headless, &mut notes);
+    let no_cables = win::first_run(args.headless, &mut notes);
     let session =
         match Session::open(&cfg, shared.clone(), rec_tap.clone(), vban_tap.clone(), play_tap.clone(), &mut notes) {
             Ok(s) => s,

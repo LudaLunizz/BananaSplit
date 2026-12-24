@@ -147,7 +147,7 @@ Runtime dependencies:
 
 Closing the window keeps the mixer running in the tray. Quit it from the tray icon or the window menu.
 
-The full Linux manual covering configuration, latency tuning, VBAN and the recorder lives in [`linux/README.md`](linux/README.md). Every release also carries the manual as a PDF (`BananaSplit-Manual-<version>.pdf`) among its files on the [releases page](https://github.com/LudaLunizz/BananaSplit/releases/latest).
+The full Linux manual covering configuration, latency tuning, VBAN and the recorder lives in [`linux/README.md`](linux/README.md). Most releases also carry the manual as a PDF (`BananaSplit-Manual-<version>.pdf`, added by hand) among their files on the [releases page](https://github.com/LudaLunizz/BananaSplit/releases/latest).
 
 ### Control it from other programs
 
@@ -158,7 +158,7 @@ Every BananaSplit serves a small local HTTP API on `127.0.0.1:8790`, the one its
 1. Extract the zip and run `bananasplit.exe`. It is a single standalone program: no installer, no console window, no WebView2 or browser needed.
 2. For per-channel virtual cables, install [Splitter](https://github.com/LudaLunizz/Splitter/releases), BananaSplit's own (a cable for every channel; a test build for now, see the [Windows manual](windows/README.md#virtual-cables)), or [VB-Audio CABLE](https://vb-audio.com/Cable/) (CABLE, CABLE-A … CABLE-D).
 
-BananaSplit lives in the tray: closing the window keeps the mixer running there. **Install to Start Menu** and **Start with Windows** are in the app menu.
+BananaSplit lives in the tray: closing the window keeps the mixer running there. **Add BananaSplit to the app menu** and **Start with the system** are in the app menu.
 
 See [`windows/README.md`](windows/README.md) for paths and command-line options.
 
@@ -209,7 +209,7 @@ The recorder card has two tabs, **Recorder** and **Soundboard** (**P** switches 
 └── .github/          CI, release automation, templates
 ```
 
-The Linux, Windows and macOS apps are separate crates. Each builds on its own, and all three use the mixer in `core/` through a path dependency (`bananasplit-core = { path = "../core" }`) and re-export it, so their code keeps writing `bananasplit::engine::...`. The GUI layer (`gui/`) is one source file set that each app compiles in with `#[path]`; what really differs between the systems is a small `gui_platform` module in each app (see [`gui/README.md`](gui/README.md)). The updater's platform-free half is in `core/`; its download and install half is still per app. `core/` is not a Cargo workspace on purpose: all three apps are packages named `bananasplit`, and each keeps its own `target/`, which the packaging scripts expect.
+The Linux, Windows and macOS apps are separate crates. Each builds on its own, and all three use the mixer in `core/` through a path dependency (`bananasplit-core = { path = "../core" }`) and re-export it, so their code keeps writing `bananasplit::engine::...`. The GUI layer (`gui/`) is one source file set that each app compiles in with `#[path]`; what really differs between the systems is a small `gui_platform` module in each app (see [`gui/README.md`](gui/README.md)). The updater (checking, downloading, verifying and installing) is in `core/update.rs`; each app only shows it. `core/` is not a Cargo workspace on purpose: all three apps are packages named `bananasplit`, and each keeps its own `target/`, which the packaging scripts expect.
 
 ## Building from source
 

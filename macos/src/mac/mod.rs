@@ -31,10 +31,6 @@ use std::sync::atomic::Ordering::{Relaxed, SeqCst};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
-/// Never happens: devices that fail are retried, there is no server that
-/// can go away (kept for the main loop, which is shared with Linux).
-pub const SERVER_GONE: &str = "the macOS audio system stopped";
-
 /// How often the cheap checks run: a stalled device (two still checks in a
 /// row), a failed start's retry, the IOProc guard's notes. The device list
 /// itself is looked at when Core Audio says it changed (`DEVICES_CHANGED`),
@@ -42,9 +38,11 @@ pub const SERVER_GONE: &str = "the macOS audio system stopped";
 const CHECK_TICK: Duration = Duration::from_secs(2);
 
 /// Set by Core Audio's listeners (devices added or removed, a default
-/// device changed, coreaudiod restarted, a device's rate changed); cleared
-/// by `take_changed`.
+/// device changed, a device's rate changed); cleared by `take_changed`.
 static DEVICES_CHANGED: AtomicBool = AtomicBool::new(false);
+/// Set when coreaudiod restarted: the devices are reconnected even if it
+/// hands out the same IDs (the signature would not change).
+static RESTARTED: AtomicBool = AtomicBool::new(false);
 
 /// The system object properties whose changes trigger a device rescan.
 const WATCHED: [u32; 4] = [
@@ -213,6 +211,10 @@ pub struct Session {
     /// and right away when the devices change.
     backoff: Backoff,
     retry_at: Option<Instant>,
+    /// The next look at the outputs that did not start (`Graph::failed_outs`),
+    /// on the same kind of backoff.
+    out_backoff: Backoff,
+    out_retry_at: Option<Instant>,
     /// Why the last start failed (while there is no graph).
     last_err: Option<String>,
     rec_tap: Arc<RecTap>,
@@ -228,12 +230,16 @@ impl Session {
         vban_tap: Arc<VbanTap>,
         play_tap: Arc<PlayTap>,
         notes: &mut Vec<String>,
-    ) -> Result<Session, String> {
+    ) -> Session {
         // Listen for device changes; without the listeners, poll as before.
         ffi::hal_on_its_own_thread();
         let (listeners, fallback) = match WATCHED
             .iter()
-            .map(|&sel| ffi::Listener::new(catypes::kAudioObjectSystemObject, sel, &DEVICES_CHANGED))
+            .map(|&sel| {
+                let flag =
+                    if sel == catypes::kAudioHardwarePropertyServiceRestarted { &RESTARTED } else { &DEVICES_CHANGED };
+                ffi::Listener::new(catypes::kAudioObjectSystemObject, sel, flag)
+            })
             .collect::<Result<Vec<_>, _>>()
         {
             Ok(l) => (l, bananasplit::pure::FALLBACK_RESCAN),
@@ -261,6 +267,8 @@ impl Session {
             arrived: None,
             backoff: Backoff::default(),
             retry_at: None,
+            out_backoff: Backoff::default(),
+            out_retry_at: None,
             last_err: None,
             rec_tap,
             vban_tap,
@@ -268,7 +276,7 @@ impl Session {
         };
         // Start audio right away; the first connect() reuses this graph.
         s.start(cfg);
-        Ok(s)
+        s
     }
 
     /// Stop the old graph, then open every configured device again: on a
@@ -313,6 +321,10 @@ impl Session {
     fn install(&mut self, built: Result<Graph, String>) {
         match built {
             Ok(g) => {
+                if g.failed_outs.is_empty() {
+                    self.out_backoff.reset();
+                }
+                self.out_retry_at = Some(Instant::now() + self.out_backoff.next_delay());
                 self.graph = Some(g);
                 self.backoff.reset();
                 self.retry_at = None;
@@ -323,12 +335,6 @@ impl Session {
                 self.last_err = Some(e);
             }
         }
-    }
-
-    /// Devices that fail are retried and the graph is rebuilt, so there is
-    /// no fatal "server gone" state on macOS.
-    pub fn shutdown(&self) -> bool {
-        false
     }
 
     /// Look at the devices now: true (and everything reset for a fresh
@@ -377,7 +383,11 @@ impl Session {
             self.arrived = Some(got);
             return true;
         }
-        let fired = DEVICES_CHANGED.swap(false, SeqCst);
+        let restarted = RESTARTED.swap(false, SeqCst);
+        if restarted {
+            self.signature.clear(); // so `rescan` reconnects, also with the same device IDs
+        }
+        let fired = DEVICES_CHANGED.swap(false, SeqCst) || restarted;
         if bananasplit::pure::should_rescan(fired, self.last_scan.elapsed(), self.fallback) {
             self.last_scan = Instant::now();
             if self.rescan() {
@@ -403,6 +413,16 @@ impl Session {
             self.dirty = true;
             self.note = Some("a device another app used exclusively is free again: reconnecting the devices".into());
             return true;
+        }
+        if let Some(g) = self.graph.as_ref().filter(|g| !g.failed_outs.is_empty())
+            && self.out_retry_at.is_none_or(|t| Instant::now() >= t)
+        {
+            self.out_retry_at = Some(Instant::now() + self.out_backoff.next_delay());
+            if g.failed_outs.iter().any(|&d| coreaudio::output_starts(d)) {
+                self.dirty = true;
+                self.note = Some("an output that did not start runs now: reconnecting the devices".into());
+                return true;
+            }
         }
         if self.guard_retried.is_none_or(|t| t.elapsed() >= STALL_REARM) {
             let bad = self.stats.bad_cycles.load(Relaxed);

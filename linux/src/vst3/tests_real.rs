@@ -8,6 +8,7 @@ use super::plugin::{BLOCK, Instance};
 use super::*;
 use bananasplit::engine::{Engine, NUM_BUSES};
 use bananasplit::insert::Insert;
+use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 
 fn test_dir() -> Option<PathBuf> {
@@ -206,4 +207,27 @@ fn real_plugin_on_a_running_engine() {
     // the plug-in was heard: some cycles differ from the plain sine's level
     let plain = rms(&sine(256, 0));
     assert!(r.iter().any(|x| (x - plain).abs() > 0.01), "the reverb never changed the strip");
+}
+
+/// A reverb muted right after a sound lets its tail die out unheard: heard
+/// again, it starts from silence, not from where it was stopped.
+#[test]
+#[ignore = "needs real plug-ins: BS_VST3_TEST=<folder>"]
+fn a_tail_dies_out_while_the_strip_is_muted() {
+    let (_, m, c) = effects(&["Dragonfly Hall"]).into_iter().next().expect("Dragonfly Hall Reverb");
+    let inst = Instance::new(m, c, 48_000, None).unwrap();
+    let mut audio = inst.audio_half();
+    let mut at = 0;
+    for _ in 0..94 {
+        let (mut l, mut r) = (sine(256, at), sine(256, at));
+        audio.process(&mut l, &mut r, 48_000);
+        at += 256;
+    }
+    // muted for 6 s: longer than any flush
+    for _ in 0..6 * 48_000 / 256 {
+        audio.idle(256, 48_000);
+    }
+    let (mut l, mut r) = (vec![0.0f32; 256], vec![0.0f32; 256]);
+    audio.process(&mut l, &mut r, 48_000);
+    assert!(rms(&l).max(rms(&r)) < 1e-4, "the old tail plays: rms {} {}", rms(&l), rms(&r));
 }

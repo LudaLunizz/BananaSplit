@@ -208,6 +208,10 @@ dl_api!(
         webkit_web_view_reload: unsafe extern "C" fn(Ptr),
         webkit_web_view_set_background_color: unsafe extern "C" fn(Ptr, *const GdkRgba),
         webkit_hit_test_result_context_is_editable: unsafe extern "C" fn(Ptr) -> c_int,
+        webkit_navigation_policy_decision_get_navigation_action: unsafe extern "C" fn(Ptr) -> Ptr,
+        webkit_navigation_action_get_request: unsafe extern "C" fn(Ptr) -> Ptr,
+        webkit_uri_request_get_uri: unsafe extern "C" fn(Ptr) -> *const c_char,
+        webkit_policy_decision_ignore: unsafe extern "C" fn(Ptr),
     }
 );
 
@@ -689,7 +693,6 @@ unsafe extern "C" fn method_call(
     if iface == ITEM_IFACE {
         match method.to_bytes() {
             b"Activate" | b"SecondaryActivate" => toggle_window(),
-            b"ContextMenu" | b"Scroll" => {}
             _ => {}
         }
         return ret(std::ptr::null_mut());
@@ -885,9 +888,6 @@ unsafe extern "C" fn watcher_vanished(_c: Ptr, _name: *const c_char, _d: Ptr) {
     });
 }
 
-unsafe extern "C" fn name_lost(_c: Ptr, _name: *const c_char, _d: Ptr) {}
-unsafe extern "C" fn name_acquired(_c: Ptr, _name: *const c_char, _d: Ptr) {}
-
 /// Is there a tray that shows our icon right now?
 fn tray_available() -> bool {
     let Some((libs, conn, registered, present)) = with(|a| (a.libs, a.conn, a.tray_registered, a.watcher_present))
@@ -1023,8 +1023,9 @@ fn setup_tray(libs: &'static Libs) -> Ptr {
                 conn,
                 name.as_ptr(),
                 0,
-                name_acquired as *const () as Ptr,
-                name_lost as *const () as Ptr,
+                // (no handlers: whether we got the name changes nothing)
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),
             );
@@ -1256,6 +1257,38 @@ unsafe extern "C" fn on_context_menu(_v: Ptr, _menu: Ptr, _ev: Ptr, hit: Ptr, _d
     c_int::from(!editable)
 }
 
+/// The window shows the mixer's page only (the page itself never navigates):
+/// a link to a web page opens in the browser, anything else is refused.
+unsafe extern "C" fn on_decide_policy(_v: Ptr, decision: Ptr, kind: c_int, _d: Ptr) -> c_int {
+    // 0 navigation, 1 new window; 2 (a response) is WebKit's to decide
+    if kind > 1 {
+        return 0;
+    }
+    let Some(libs) = with(|a| a.libs) else { return 0 };
+    let Some((_, _, wk)) = &libs.ui else { return 0 };
+    // SAFETY: WebKit passes a navigation policy decision for kinds 0 and 1;
+    // the action, request and URI belong to it and live through this call.
+    let uri = unsafe {
+        let req = (wk.webkit_navigation_action_get_request)((wk
+            .webkit_navigation_policy_decision_get_navigation_action)(
+            decision
+        ));
+        let u = (wk.webkit_uri_request_get_uri)(req);
+        if u.is_null() { String::new() } else { std::ffi::CStr::from_ptr(u).to_string_lossy().into_owned() }
+    };
+    if kind == 0 && crate::desktop::is_own_page(&uri) {
+        return 0;
+    }
+    if uri.starts_with("https://")
+        && let Err(e) = crate::desktop::open_page(&uri)
+    {
+        eprintln!("bananasplit: {uri}: {e}");
+    }
+    // SAFETY: the decision WebKit passed; ignoring it is final.
+    unsafe { (wk.webkit_policy_decision_ignore)(decision) };
+    1
+}
+
 /// When the page may be reloaded after WebKit's web process crashed or a load
 /// failed: one reload at a time (several signals queued several), and not
 /// for ever: a web process that crashes at every start was reloaded every
@@ -1459,10 +1492,16 @@ fn icon_file() -> Option<std::path::PathBuf> {
         .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache")))?;
     let p = base.join("bananasplit").join("icon-256.png");
     let png = crate::desktop::ICON_PNGS[6].1;
+    // written beside and renamed: a second window reading it meanwhile gets a whole icon
+    let tmp = p.with_extension(format!("png.{}", std::process::id()));
     if crate::sys::read_bytes(&p).as_deref() != Some(png)
-        && let Err(e) = std::fs::create_dir_all(p.parent()?).and_then(|()| std::fs::write(&p, png))
+        && let Err(e) = std::fs::create_dir_all(p.parent()?)
+            .and_then(|()| std::fs::write(&tmp, png))
+            .and_then(|()| std::fs::rename(&tmp, &p))
     {
         eprintln!("bananasplit: cannot write the window icon {}: {e}", p.display());
+        // lint-allow(drop-call-result): the half-written copy may not exist
+        let _ = std::fs::remove_file(&tmp);
         return None;
     }
     Some(p)
@@ -1553,6 +1592,7 @@ pub fn main(args: &[String]) -> ExitCode {
                 let nul = std::ptr::null_mut();
                 con(window, c"delete-event".as_ptr(), on_delete as *const () as Ptr, nul, nul, 0);
                 con(view, c"context-menu".as_ptr(), on_context_menu as *const () as Ptr, nul, nul, 0);
+                con(view, c"decide-policy".as_ptr(), on_decide_policy as *const () as Ptr, nul, nul, 0);
                 con(view, c"web-process-terminated".as_ptr(), on_crashed as *const () as Ptr, nul, nul, 0);
                 con(view, c"load-failed".as_ptr(), on_load_failed as *const () as Ptr, nul, nul, 0);
                 let url = cstr(&opts.url);

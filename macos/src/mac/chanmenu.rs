@@ -24,7 +24,7 @@ const NUM_CHANNELS: usize = NUM_STRIPS + NUM_BUSES;
 /// The cable each channel uses (by channel: strips, then buses).
 pub type Cables = [Option<String>; NUM_CHANNELS];
 
-/// Channel `ch`'s id in the page and in `cables.txt`: "1" .. "6", "V1" .. "B2".
+/// Channel `ch`'s id in the page and in `cables.txt`: "1" .. "8", "V1" .. "B3".
 fn id_of(ch: usize) -> String {
     if ch < NUM_STRIPS { (ch + 1).to_string() } else { BUS_IDS[ch - NUM_STRIPS].to_string() }
 }
@@ -201,8 +201,9 @@ fn with_held<T>(f: impl FnOnce(&mut Cables) -> T) -> T {
     let r = f(&mut h.cables);
     if h.cables != before
         && let Some(file) = &h.file
+        && let Err(e) = bananasplit::config::write_replacing(file, &held_text(&h.cables))
     {
-        let _ = bananasplit::config::write_replacing(file, &held_text(&h.cables));
+        eprintln!("bananasplit: cannot save {}: {e}", file.display());
     }
     r
 }
@@ -688,10 +689,11 @@ mod tests {
                 .unwrap()
                 .starts_with("\"BlackHole 16ch\" is on: choose it as an app's output to play into strip 3")
         );
-        // a third: none is free, nothing changes
+        // a third: none is free, nothing changes (so nothing is reconnected)
+        let before = cfg.clone();
         let e = apply(DevOp::Cable { ch: 0, on: true }, &mut cfg, &s, &mut held).unwrap_err();
         assert!(e.starts_with("All 2 installed virtual cable(s) are in use"), "{e}");
-        assert!(!cfg.strips[0].cable);
+        assert_eq!(cfg, before);
         assert_eq!(
             apply(DevOp::Cable { ch: 2, on: false }, &mut cfg, &s, &mut held).unwrap(),
             "strip 3's virtual cable is off"

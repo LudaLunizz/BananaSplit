@@ -5,7 +5,7 @@
 Type=Application
 Name=BananaSplit
 GenericName=Virtual audio mixer
-Comment=Mix, route and record audio: 6 strips, 5 buses, EQ, VBAN and a recorder
+Comment=Mix, route and record audio: up to 8 strips and 8 buses, EQ, VBAN and a recorder
 TryExec=bananasplit
 Exec=bananasplit --gui
 Icon=bananasplit

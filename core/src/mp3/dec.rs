@@ -5,17 +5,26 @@
 //! so the player plays MP3 files from anywhere, not only BananaSplit's own.
 //! It is the textbook decoder of ISO/IEC 11172-3 and 13818-3; where the
 //! standard leaves room (the regions of window-switched blocks) it does what
-//! libmpg123 does, and the tests compare the two.
+//! libmpg123 does. `linux/tests/mp3_libmpg123.rs` compares the two on
+//! BananaSplit's own files (MPEG-1 stereo) and the shipped pad sounds
+//! (LAME, MPEG-1: bit reservoir, scfsi, mono, joint stereo); MPEG-2 and
+//! 2.5, intensity stereo and mixed blocks are not compared.
 //!
 //! Damaged input never panics: reads past the end give zeros, and a frame
 //! whose bit reservoir is missing (the first frames after a seek) decodes as
 //! silence of the right length.
 
 use super::tables::{
-    ALIAS_C, COUNT1, HUFF, INTWIN, KBPS, LINBITS, NR_OF_SFB, PRETAB, RATES, SFB_LONG, SFB_SHORT, SLEN,
+    COUNT1, HUFF, INTWIN, KBPS, LINBITS, NR_OF_SFB, PRETAB, RATES, SFB_LONG, SFB_SHORT, SLEN, Shared, shared,
 };
 use std::f64::consts::PI;
 use std::sync::OnceLock;
+
+/// A frame's bytes per kbit/s, times its sample rate (padding aside):
+/// 1152 samples / 8 bits per byte for MPEG-1, 576 / 8 for MPEG-2 and 2.5.
+pub(super) fn bytes_per_kbps(mpeg1: bool) -> u64 {
+    if mpeg1 { 144_000 } else { 72_000 }
+}
 
 /// A Layer III frame header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,8 +72,8 @@ impl Header {
         let sample_rate = RATES[rate_index];
         let kbps = KBPS[usize::from(!mpeg1)][bitrate_index];
         let padding = b[2] & 2 != 0;
-        let per = if mpeg1 { 144_000 } else { 72_000 };
-        let frame_len = per * kbps as usize / sample_rate as usize + usize::from(padding);
+        let frame_len =
+            (bytes_per_kbps(mpeg1) * u64::from(kbps) / u64::from(sample_rate)) as usize + usize::from(padding);
         Some(Header {
             mpeg1,
             rate_index,
@@ -192,16 +201,11 @@ impl Huffman {
 // ---------------------------------------------------------------------------
 
 struct Consts {
-    /// |x|^(4/3) for every value a Huffman table can give (0..=8206).
-    pow43: Vec<f32>,
+    /// The tables the encoder computes too.
+    t: &'static Shared,
     /// IMDCT cosines: long [36][18], short [12][6].
     cos36: [[f32; 18]; 36],
     cos12: [[f32; 6]; 12],
-    /// 36-point windows of block types 0, 1, (2 unused), 3, and the 12-point one.
-    win: [[f32; 36]; 4],
-    win12: [f32; 12],
-    cs: [f32; 8],
-    ca: [f32; 8],
     /// Synthesis matrix N[i][k] = cos((16 + i)(2k + 1) pi / 64), and D.
     synth_n: Vec<[f32; 32]>,
     synth_d: Vec<f32>,
@@ -226,13 +230,9 @@ fn consts() -> &'static Consts {
             }
         }
         Consts {
-            pow43: (0..=8206).map(|i| f64::from(i).powf(4.0 / 3.0) as f32).collect(),
+            t: shared(),
             cos36,
             cos12,
-            win: std::array::from_fn(|bt| std::array::from_fn(|i| mdct_window(bt as u8, i) as f32)),
-            win12: std::array::from_fn(|i| (PI / 12.0 * (i as f64 + 0.5)).sin() as f32),
-            cs: std::array::from_fn(|i| (1.0 / (1.0 + ALIAS_C[i] * ALIAS_C[i]).sqrt()) as f32),
-            ca: std::array::from_fn(|i| (ALIAS_C[i] / (1.0 + ALIAS_C[i] * ALIAS_C[i]).sqrt()) as f32),
             synth_n: (0..64)
                 .map(|i| std::array::from_fn(|k| ((16 + i) as f64 * (2 * k + 1) as f64 * PI / 64.0).cos() as f32))
                 .collect(),
@@ -633,7 +633,7 @@ impl Decoder {
                     }
                     if v != 0 {
                         let neg = bits.bit() == 1;
-                        let mag = c.pow43.get(v as usize).copied().unwrap_or(0.0);
+                        let mag = c.t.pow43[v as usize];
                         put(xr, line + k, mag, neg, &mut band);
                     }
                 }
@@ -808,8 +808,8 @@ impl Decoder {
             for i in 0..8 {
                 let (u, d) = (18 * sb - 1 - i, 18 * sb + i);
                 let (bu, bd) = (xr[u], xr[d]);
-                xr[u] = bu * c.cs[i] - bd * c.ca[i];
-                xr[d] = bd * c.cs[i] + bu * c.ca[i];
+                xr[u] = bu * c.t.cs[i] - bd * c.t.ca[i];
+                xr[d] = bd * c.t.cs[i] + bu * c.t.ca[i];
             }
         }
         let ov = &mut self.overlap[ch];
@@ -821,7 +821,7 @@ impl Decoder {
                 // the long subbands of a mixed block use the normal window
                 // (also when the flag comes with a start or stop block)
                 let mixed_long = if rate_index == 8 { 4 } else { 2 };
-                let w = &c.win[if g.mixed && sb < mixed_long { 0 } else { usize::from(g.block_type) }];
+                let w = &c.t.win[if g.mixed && sb < mixed_long { 0 } else { usize::from(g.block_type) }];
                 for (i, zi) in z.iter_mut().enumerate() {
                     let mut s = 0f32;
                     for (k, &xk) in x.iter().enumerate() {
@@ -836,7 +836,7 @@ impl Decoder {
                         for k in 0..6 {
                             s += x[3 * k + w] * c.cos12[i][k];
                         }
-                        z[6 + 6 * w + i] += s * c.win12[i];
+                        z[6 + 6 * w + i] += s * c.t.win12[i];
                     }
                 }
             }

@@ -143,7 +143,7 @@ struct DefaultDev {
 pub struct DialogState {
     /// Text being typed, by field.
     pub edits: std::collections::HashMap<String, String>,
-    /// MIDI: the target and mode picked for the control caught.
+    /// MIDI: the target picked for the control caught.
     pub midi_target: String,
     /// MIDI: the mode picked.
     pub midi_mode: String,
@@ -163,6 +163,9 @@ pub struct DialogState {
     pub upd_rev: Option<u64>,
     /// When they were asked for (the window's clock, seconds).
     pub upd_at: f64,
+    /// When the open dialog last asked again for a list that did not come
+    /// (`got_json`).
+    pub asked_at: f64,
     /// MIDI: Learn was clicked while the dialog is open (the state may not
     /// say so yet).
     pub midi_asked: bool,
@@ -323,7 +326,8 @@ impl Mixer {
                 let set = |f: &str, val: &str| {
                     sink.send(&format!("vbanin{k}{f}"), &[("op", "vbanin"), ("slot", &slot), (f, val)])
                 };
-                if ui.add(egui::Button::new(if x.on { "On" } else { "Off" }).selected(x.on)).clicked() {
+                let on = ui.add(egui::Button::new(if x.on { "On" } else { "Off" }).selected(x.on));
+                if on.accessible_name(format!("Incoming stream {} on", k + 1)).clicked() {
                     set("on", if x.on { "0" } else { "1" });
                 }
                 if let Some(t) = self.field(ui, &format!("vbi{k}name"), &x.name, 140.0, "Stream1") {
@@ -363,7 +367,8 @@ impl Mixer {
                 let set = |f: &str, val: &str| {
                     sink.send(&format!("vbanout{k}{f}"), &[("op", "vbanout"), ("slot", &slot), (f, val)])
                 };
-                if ui.add(egui::Button::new(if x.on { "On" } else { "Off" }).selected(x.on)).clicked() {
+                let on = ui.add(egui::Button::new(if x.on { "On" } else { "Off" }).selected(x.on));
+                if on.accessible_name(format!("Outgoing stream {} on", k + 1)).clicked() {
                     set("on", if x.on { "0" } else { "1" });
                 }
                 if let Some(t) = self.field(ui, &format!("vbo{k}name"), &x.name, 120.0, "Stream1") {
@@ -463,8 +468,12 @@ impl Mixer {
         ui.add_space(8.0);
 
         // learning
-        let paths: Vec<Path> = match self.got_json::<Paths>(sink, PATHS) {
-            Some(p) => p.paths.into_iter().filter(|p| p.midi).collect(),
+        let paths: Vec<Path> = match self.got_json::<Paths>(ui, sink, PATHS) {
+            Some(Ok(p)) => p.paths.into_iter().filter(|p| p.midi).collect(),
+            Some(Err(e)) => {
+                ui.label(RichText::new(e).color(col::RED));
+                Vec::new()
+            }
             None => Vec::new(),
         };
         let caught = m
@@ -602,8 +611,12 @@ impl Mixer {
              your sound comes from. You can change this later in Menu › Listening on.",
         ));
         ui.add_space(8.0);
-        let outs: Vec<(String, String)> = match self.got_json::<Devices>(sink, DEVICES) {
-            Some(d) => d.bus.into_iter().filter(|c| c.kind == "device").map(|c| (c.client, c.label)).collect(),
+        let outs: Vec<(String, String)> = match self.got_json::<Devices>(ui, sink, DEVICES) {
+            Some(Ok(d)) => d.bus.into_iter().filter(|c| c.kind == "device").map(|c| (c.client, c.label)).collect(),
+            Some(Err(e)) => {
+                ui.label(RichText::new(e).color(col::RED));
+                Vec::new()
+            }
             None => {
                 ui.label(dim("Loading…"));
                 Vec::new()
@@ -677,7 +690,8 @@ impl Mixer {
         }
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            let act = |a: &str| sink.send("update", &[("op", "update"), ("a", a)]);
+            // each its own command: "Check now" must not replace a waiting "Release page"
+            let act = |a: &str| sink.act(&[("op", "update"), ("a", a)]);
             if ui.add_enabled(u.phase != "checking", egui::Button::new("Check now")).clicked() {
                 act("check");
             }
@@ -709,17 +723,23 @@ impl Mixer {
                 act("page");
             }
         });
-        if let Some(info) = self.got_json::<UpdateInfo>(sink, UPDATE) {
-            if let Some(m) = info.manual {
-                ui.label(RichText::new(m).color(col::AMBER));
+        match self.got_json::<UpdateInfo>(ui, sink, UPDATE) {
+            Some(Err(e)) => {
+                ui.label(RichText::new(e).color(col::RED));
             }
-            if let Some(n) = info.notes.filter(|n| !n.trim().is_empty()) {
-                ui.add_space(6.0);
-                ui.label(RichText::new("What's new").color(col::TEXT));
-                egui::ScrollArea::vertical().id_salt("notes").max_height(220.0).show(ui, |ui| {
-                    ui.label(RichText::new(n).monospace().size(11.0).color(col::DIM));
-                });
+            Some(Ok(info)) => {
+                if let Some(m) = info.manual {
+                    ui.label(RichText::new(m).color(col::AMBER));
+                }
+                if let Some(n) = info.notes.filter(|n| !n.trim().is_empty()) {
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("What's new").color(col::TEXT));
+                    egui::ScrollArea::vertical().id_salt("notes").max_height(220.0).show(ui, |ui| {
+                        ui.label(RichText::new(n).monospace().size(11.0).color(col::DIM));
+                    });
+                }
             }
+            None => {}
         }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
@@ -867,12 +887,23 @@ impl Mixer {
         close
     }
 
-    /// The answer to `GET path` as `T`, if one came and reads.
-    pub(crate) fn got_json<T: serde::de::DeserializeOwned>(&self, sink: &dyn Sink, path: &str) -> Option<T> {
-        match sink.got(path)? {
-            Ok(j) => serde_json::from_str(&j).ok(),
-            Err(_) => None,
+    /// The answer to `GET path` as `T`, if one came: a failed `GET` or an
+    /// answer that does not read is the error, and it is asked again 2 s
+    /// later (as the page does).
+    pub(crate) fn got_json<T: serde::de::DeserializeOwned>(
+        &mut self,
+        ui: &Ui,
+        sink: &dyn Sink,
+        path: &str,
+    ) -> Option<Result<T, String>> {
+        // lint-allow(flattened-error): the dialog shows the error as text, the cables dialog's way
+        let r = sink.got(path)?.and_then(|j| serde_json::from_str(&j).map_err(|e| e.to_string()));
+        let (now, failed) = (ui.input(|i| i.time), r.is_err());
+        if failed && crate::view::refetch(/* changed = */ false, failed, self.dlg.asked_at, now) {
+            self.dlg.asked_at = now;
+            sink.fetch(path);
         }
+        Some(r)
     }
 }
 

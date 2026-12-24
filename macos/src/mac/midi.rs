@@ -378,7 +378,7 @@ impl Drop for CoreMidi {
     }
 }
 
-/// `gui_platform::midi_io()`. Makes nothing yet: the client is made on the
+/// The CoreMIDI side of MIDI, for `gui::start_midi`. Makes nothing yet: the client is made on the
 /// MIDI thread the first time it lists the ports (see the module's notes).
 pub fn io() -> Result<Box<dyn Io>, String> {
     Ok(Box::new(CoreMidi { client: None, source: None, retired: Vec::new(), dest: None }))

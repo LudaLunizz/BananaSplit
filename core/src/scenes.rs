@@ -345,8 +345,15 @@ impl SceneStore {
         for s in (0..NUM_STRIPS).filter(|&s| named & (1 << s) == 0) {
             cfg.strips[s] = now.strips[s].clone();
         }
-        for b in (0..NUM_BUSES).filter(|&b| named & (1 << (NUM_STRIPS + b)) == 0) {
+        let bus_named = |b: usize| named & (1 << (NUM_STRIPS + b)) != 0;
+        for b in (0..NUM_BUSES).filter(|&b| !bus_named(b)) {
             cfg.buses[b] = now.buses[b].clone();
+        }
+        // a kept bus loses a send that would close a loop with the scene's
+        let scene_sends = std::array::from_fn(|b| if bus_named(b) { cfg.buses[b].routes } else { 0 });
+        let sends = crate::engine::bus_graph(&std::array::from_fn(|b| cfg.buses[b].routes), &scene_sends).0;
+        for (b, r) in cfg.buses.iter_mut().zip(sends) {
+            b.routes = r;
         }
         cfg.recorder.links = (cfg.recorder.links & named) | (now.recorder.links & !named);
         cfg.apply(sh);
@@ -398,8 +405,6 @@ mod tests {
         }
     }
 
-    /// A Windows device name is no name for a new scene; a scene of that
-    /// name that is there already (made on Linux before) keeps working.
     #[test]
     fn there_are_at_most_200_scenes() {
         let scratch = crate::scratch::Scratch::new("scenes-max");
@@ -419,6 +424,8 @@ mod tests {
         assert_eq!(store.list().len(), MAX_SCENES);
     }
 
+    /// A Windows device name is no name for a new scene; a scene of that
+    /// name that is there already (made on Linux before) keeps working.
     #[test]
     fn device_names_only_for_scenes_that_are_there() {
         let scratch = crate::scratch::Scratch::new("scenes-dev");
@@ -481,6 +488,29 @@ mod tests {
         store.save("new", &sh2).unwrap();
         let text = std::fs::read_to_string(scratch.path().join("new.ini")).unwrap();
         assert!(text.contains("[strip8]") && text.contains("[bus.B3]"), "{text}");
+    }
+
+    #[test]
+    fn a_scene_never_closes_a_bus_loop() {
+        let scratch = crate::scratch::Scratch::new("scenes-loop");
+        let store = SceneStore::new(scratch.path().to_path_buf());
+        // V1 -> V4 saved while V4 is hidden: no [bus.V4] in the scene
+        let sh = Shared::new();
+        sh.buses[0].routes.store(1 << 3, Relaxed);
+        store.save("A", &sh).unwrap();
+        // V4 shown, V1 -> V4 cleared, V4 -> V1 set, then the scene loaded
+        sh.off.store(Layout::MAX.off());
+        sh.buses[0].routes.store(0, Relaxed);
+        sh.buses[3].routes.store(1, Relaxed);
+        store.load("A", &sh).unwrap();
+        assert_eq!(sh.bus_routes()[..4], [1 << 3, 0, 0, 0], "the scene's send wins");
+        let mut c = Config { layout: Layout::from_off(sh.off.load()), ..Config::default() };
+        c.capture(&sh);
+        Config::parse(&c.to_ini()).unwrap();
+        // a loop already set (two route changes racing) is saved without it
+        sh.buses[3].routes.store(1, Relaxed);
+        c.capture(&sh);
+        Config::parse(&c.to_ini()).unwrap();
     }
 
     #[test]

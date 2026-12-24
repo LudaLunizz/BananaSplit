@@ -57,7 +57,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest, macos-15]
+        os: [ubuntu-24.04, windows-2025, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -91,7 +91,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest, macos-15]
+        os: [ubuntu-24.04, windows-2025, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -128,7 +128,7 @@ jobs:
   # Dependencies: known vulnerabilities (RustSec), unmaintained or yanked
   # crates, licences that don't fit GPL-3.0-or-later, and crates from
   # anywhere but crates.io. Rules in deny.toml; each crate is checked for the
-  # targets it ships on, so Linux-only crates of a dependency (GTK under wry)
+  # targets it ships on, so Linux-only crates of a dependency (winit's Wayland and X11 ones)
   # don't count against Windows and macOS. Issue #115.
   audit:
     name: Audit (${{ matrix.crate }}, ${{ matrix.target }})
@@ -300,13 +300,13 @@ jobs:
 
       - name: Install Playwright
         run: |
-          npm install --no-save --no-package-lock playwright
+          npm install --no-save --no-package-lock playwright@1.65.1
           npx playwright install --with-deps chromium
 
       # The page's first-choice font. Without it Chromium falls back to
       # DejaVu Sans, which is too wide for the name-fitting checks.
       - name: Install fonts
-        run: sudo apt-get install -y --no-install-recommends fonts-inter
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-inter
 
       - name: Build mock JACK server
         run: gcc -shared -fPIC -O2 -o tests/e2e/libjack.so.0 tests/e2e/mockjack.c -lpthread -lm
@@ -321,7 +321,7 @@ jobs:
       # build: the state over the real event stream, clicks, the token, the
       # device list (ui/tests/live.rs).
       - name: Software Vulkan (lavapipe) and a font for the native window
-        run: sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers fonts-dejavu-core
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers fonts-dejavu-core
 
       - name: The native window against a running mixer
         working-directory: ui
@@ -375,7 +375,7 @@ jobs:
 
   windows:
     name: Windows
-    runs-on: windows-latest
+    runs-on: windows-2025
     timeout-minutes: 60
     defaults:
       run:
@@ -417,7 +417,7 @@ jobs:
   windows-launch:
     name: Windows launch
     needs: windows
-    runs-on: windows-latest
+    runs-on: windows-2025
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

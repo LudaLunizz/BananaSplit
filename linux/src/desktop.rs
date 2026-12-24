@@ -109,7 +109,7 @@ pub fn exec_quote(path: &str) -> String {
         }
         s.push('"');
     }
-    if safe { s.replace('%', "%%") } else { s }
+    s
 }
 
 /// The program to start: the AppImage when running from one, else this file.
@@ -164,7 +164,7 @@ pub fn menu_entry(exec: &str) -> String {
          Type=Application\n\
          Name=BananaSplit\n\
          GenericName=Virtual audio mixer\n\
-         Comment=Mix, route and record audio: 6 strips, 5 buses, EQ, VBAN and a recorder\n\
+         Comment=Mix, route and record audio: up to 8 strips and 8 buses, EQ, VBAN and a recorder\n\
          {t}\
          Exec={e} --gui\n\
          Icon={APP_ID}\n\
@@ -535,11 +535,13 @@ pub fn open_page(url: &str) -> Result<(), String> {
 pub fn open_folder(path: &Path) -> Result<(), String> {
     std::fs::create_dir_all(path).map_err(|e| format!("{}: {e}", path.display()))?; // lint-allow(flattened-error): the error type here is a String shown to the user
     crate::sys::cloexec_all();
+    use std::os::unix::process::CommandExt;
     let child = std::process::Command::new("xdg-open")
         .arg(path)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
+        .process_group(0) // not killed by the terminal's Ctrl-C
         .spawn()
         .map_err(|e| format!("cannot run xdg-open: {e}"))?; // lint-allow(flattened-error): the error type here is a String shown to the user
     std::thread::spawn(move || {
@@ -639,7 +641,7 @@ mod tests {
         );
         assert!(e.lines().all(|l| !l.starts_with(' ')), "no indentation leaks into the file");
         // TryExec: the entry disappears with the program
-        assert!(e.contains("\nComment=Mix, route and record audio: 6 strips, 5 buses, EQ, VBAN and a recorder\nTryExec=/home/me/.local/bin/bananasplit\nExec="));
+        assert!(e.contains("\nComment=Mix, route and record audio: up to 8 strips and 8 buses, EQ, VBAN and a recorder\nTryExec=/home/me/.local/bin/bananasplit\nExec="));
         assert!(autostart_entry_with("/opt/b s/bananasplit", None).contains("\nTryExec=/opt/b s/bananasplit\nExec="));
         assert!(!menu_entry("bananasplit").contains("TryExec"));
         assert!(!menu_entry("/a\nb").contains("TryExec"));

@@ -5,9 +5,7 @@ use crate::win::ffi::*;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::Path;
 
-pub use crate::win::console::{
-    QUIT, RawTerminal, install_signal_handlers, pause_on_error, spawn_input_thread, stdin_is_tty,
-};
+pub use crate::win::console::{QUIT, install_signal_handlers, pause_on_error, stdin_is_tty};
 
 /// Started by the user (a double-click, the Start menu), this process may
 /// bring a window to the front. Pass that on, so the running BananaSplit's

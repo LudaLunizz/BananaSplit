@@ -124,8 +124,8 @@ unsafe fn mix(
             ptrs[b][c] = p;
         }
     }
-    // SAFETY: ten distinct output ports => ten distinct, non-overlapping
-    // buffers of `nframes` samples each.
+    // SAFETY: 2 * NUM_BUSES distinct output ports => as many distinct,
+    // non-overlapping buffers of `nframes` samples each.
     let mut outs: [[&mut [f32]; 2]; NUM_BUSES] =
         std::array::from_fn(|b| std::array::from_fn(|c| unsafe { std::slice::from_raw_parts_mut(ptrs[b][c], n) }));
     engine.process(&mut outs);
@@ -544,7 +544,7 @@ impl Backend {
         Resolver::new(self.client(), &self.client_name, CableSet::for_config(cfg)).listing(side)
     }
 
-    /// Channel `ch` (strips 0-5, then buses): its two ports, their names
+    /// Channel `ch` (strips first, then buses): its two ports, their names
     /// and its side.
     fn channel(&self, ch: usize) -> Option<(&[Port; 2], &[String; 2], Side)> {
         if ch < NUM_STRIPS {

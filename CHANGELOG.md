@@ -4,9 +4,10 @@ All notable changes to BananaSplit, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions are the
 app releases (`linux/`, `windows/` and `macos/` share one version number; the Soundboard app shared it from 2.9.29 to 2.9.37).
 
-The text of each release is the "What's new" note of that release, kept in
-[`linux/README.md`](linux/README.md); a release without a date is one whose
-tag could not be found. Each release's files, checksums and signature are on
+Each release's section is written here next to its "What's new" note in
+[`linux/README.md`](linux/README.md); the .deb's changelog and the release
+notes on GitHub are taken from this file. A release without a date is one
+whose tag could not be found. Each release's files, checksums and signature are on
 the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
 ## [Unreleased]

@@ -127,6 +127,29 @@ fn logical_size(r: egui::Rect, zoom: f32) -> (u32, u32) {
 /// Report the size once it stops changing.
 const SIZE_SETTLE: Duration = Duration::from_millis(500);
 
+/// The window's default size (logical pixels), within the screen.
+const DEFAULT_SIZE: (u32, u32) = (1200, 800);
+
+/// The size to open with: the remembered or default one, within the screen
+/// (logical pixels), leaving room for the taskbar or the menu bar and the
+/// Dock, and the title bar.
+#[must_use]
+pub fn fit_size(want: Option<(u32, u32)>, screen: Option<(u32, u32)>) -> (u32, u32) {
+    let (w, h) = want.unwrap_or(DEFAULT_SIZE);
+    match screen {
+        Some((sw, sh)) if sw > 0 && sh > 0 => {
+            (w.min(sw.saturating_sub(48)).max(640), h.min(sh.saturating_sub(120)).max(480))
+        }
+        _ => (w, h),
+    }
+}
+
+/// ARGB32 (big-endian) pixels, as the apps keep their icons, as RGBA.
+#[must_use]
+pub fn rgba(argb: &[u8]) -> Vec<u8> {
+    argb.as_chunks::<4>().0.iter().flat_map(|p| [p[1], p[2], p[3], p[0]]).collect()
+}
+
 struct HostedApp {
     link: Link,
     mixer: Mixer,
@@ -379,6 +402,21 @@ mod tests {
     fn an_unknown_window_handle_is_none() {
         assert_eq!(Seen::default().handle(), None);
         assert_eq!(Seen { native: 42, ..Seen::default() }.handle(), Some(42));
+    }
+
+    #[test]
+    fn window_size_fits_the_screen() {
+        assert_eq!(fit_size(None, Some((2560, 1440))), (1200, 800));
+        assert_eq!(fit_size(None, Some((1366, 768))), (1200, 648));
+        assert_eq!(fit_size(None, Some((1440, 900))), (1200, 780));
+        assert_eq!(fit_size(Some((1600, 900)), Some((1280, 720))), (1232, 600));
+        assert_eq!(fit_size(Some((1600, 900)), None), (1600, 900));
+        assert_eq!(fit_size(None, Some((640, 480))), (640, 480));
+    }
+
+    #[test]
+    fn argb_icons_turn_into_rgba() {
+        assert_eq!(rgba(&[1, 2, 3, 4, 5, 6, 7, 8]), [2, 3, 4, 1, 6, 7, 8, 5]);
     }
 
     #[test]

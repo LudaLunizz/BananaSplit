@@ -91,8 +91,8 @@ pub fn command(hub: &Hub, op: &str, f: &Form) -> Option<Result<String, String>> 
     })
 }
 
-/// `bananasplit.exe` is a console program: its window process gets no
-/// console window of its own, and does not keep the mixer's open.
+/// The window process gets no console window of its own, also when the
+/// mixer borrowed a terminal's console (`win::console::attach_parent`).
 pub(crate) const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// The window process, not started yet: this program again, without a console.

@@ -174,7 +174,10 @@ fn version_info(version: &str, description: &str) -> Vec<u8> {
         ("FileDescription", "BananaSplit"),
         ("FileVersion", file_version.as_str()),
         ("InternalName", "bananasplit"),
-        ("LegalCopyright", "Copyright (C) 2026 the BananaSplit authors. GPL-3.0-or-later"),
+        (
+            "LegalCopyright",
+            "Copyright (C) 2026 LudaLunizz and the BananaSplit authors. GPL-3.0-or-later; parts AGPL-3.0 (see NOTICE)",
+        ),
         ("OriginalFilename", "bananasplit.exe"),
         ("ProductName", "BananaSplit"),
         ("ProductVersion", version),

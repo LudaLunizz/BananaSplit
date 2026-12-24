@@ -99,6 +99,8 @@ impl Source {
     ///
     /// It uses the key in [`KEY_ENV`] if that holds 64 hexadecimal digits
     /// (and then has no backup key); otherwise it uses the real keys.
+    /// Tests only, as [`Source::from_env`]: a release build cannot call it.
+    #[cfg(any(test, feature = "test-update-source"))]
     pub fn local(base: &str) -> Option<Source> {
         let port = base.strip_prefix("http://127.0.0.1:").or_else(|| base.strip_prefix("http://localhost:"))?;
         if port.is_empty()
@@ -296,6 +298,8 @@ impl JsonParser<'_> {
         let h = self
             .b
             .get(self.i..self.i + 4)
+            // (from_str_radix alone would take "+041")
+            .filter(|h| h.iter().all(u8::is_ascii_hexdigit))
             .and_then(|h| std::str::from_utf8(h).ok())
             .and_then(|h| u32::from_str_radix(h, 16).ok());
         match h {
@@ -717,6 +721,7 @@ pub const SIGNING_KEY: &str = "eb6afcb3176c1f908744169710381148c6dde645a669a6f3f
 /// release is signed with this one and carries a new pair.
 pub const BACKUP_SIGNING_KEY: &str = "b4c486f3f8e8833248501dd78f9afcfc54e2f509031e00b0e33d92bae9f1b7b8";
 /// Tests only, with [`SOURCE_ENV`]: the public key of the test releases.
+#[cfg(any(test, feature = "test-update-source"))]
 pub const KEY_ENV: &str = "BANANASPLIT_UPDATE_KEY";
 
 /// [`SIGNING_KEY`] as 32 bytes.
@@ -1067,13 +1072,6 @@ pub fn signed_version(sums: &str) -> Option<&str> {
     sums.lines().find_map(|l| l.strip_prefix("# BananaSplit ")).map(str::trim)
 }
 
-/// The day a signed `SHA256SUMS.txt` was signed: its `# signed 2026-11-14`
-/// line (from 2.8.25). For people reading the file; the updater does not
-/// decide with it.
-pub fn signed_date(sums: &str) -> Option<&str> {
-    sums.lines().find_map(|l| l.strip_prefix("# signed ")).map(str::trim)
-}
-
 /// Everything the signature of a release must prove before its file is
 /// downloaded: `sums` is signed with one of `keys`, and it names the release
 /// it belongs to, `version`. Without the version inside the signed text,
@@ -1189,8 +1187,6 @@ pub struct Asset {
 pub struct Offer {
     /// The version in the release file's name (for example `2.9.3`).
     pub version: String,
-    /// The release's git tag, cut to 64 characters.
-    pub tag: String,
     /// The release's page (or the list of releases).
     pub page: String,
     /// Its notes, as written (shown as plain text).
@@ -1296,9 +1292,8 @@ pub fn pick(list: &Json, pkg: Package, src: &Source) -> Result<Option<Offer>, St
             .and_then(Json::str)
             .map(|b| cut(b.replace("\r\n", "\n").trim(), MAX_NOTES))
             .unwrap_or_default();
-        let tag = r.get("tag_name").and_then(Json::str).map(|t| cut(t, 64)).unwrap_or_default();
         let published = r.get("published_at").and_then(Json::str).and_then(parse_utc);
-        best = Some(Offer { version, tag, page, notes, asset, sums, sig, published });
+        best = Some(Offer { version, page, notes, asset, sums, sig, published });
     }
     Ok(best)
 }
@@ -1379,6 +1374,7 @@ mod tests {
             "{1:2}",
             "\"\\x\"",
             "\"\\u12\"",
+            "\"\\u+041\"",
         ] {
             assert!(Json::parse(bad).is_err(), "{bad:?}");
         }
@@ -1494,10 +1490,12 @@ mod tests {
         p[0] = 0xed;
         p[31] = 0x7f;
         assert!(!ed25519_verify(&p, b"", &parse_sig(vectors[0].2).unwrap()));
-        assert!(
-            parse_hex32(SIGNING_KEY).is_some_and(|k| Point::decode(&k, curve_d()).is_some()),
-            "the release key is a point"
-        );
+        // both release keys: points of the prime-order group ([L]A is the identity)
+        let d2 = curve_d().add(curve_d());
+        for (name, k) in [("release", release_key()), ("backup", backup_key())] {
+            let a = Point::decode(&k, curve_d()).unwrap_or_else(|| panic!("the {name} key is not a point"));
+            assert_eq!(a.times(&ORDER, d2).encode(), Point::IDENTITY.encode(), "the {name} key");
+        }
     }
 
     #[test]
@@ -1567,7 +1565,6 @@ mod tests {
         let key = parse_hex32(vectors_key()).unwrap();
         let [(sums, sig), (old, old_sig), (odd, odd_sig)] = SIGNED_LISTS;
         assert_eq!(signed_version(sums), Some("2.8.25"));
-        assert_eq!(signed_date(sums), Some("2026-11-14"));
         assert!(check_release(sums, sig, &[key], "2.8.25").is_ok());
         assert!(check_release(sums, sig, &[key], "2.8.25.0").is_ok(), "the same version written longer");
         let e = check_release(sums, sig, &[key], "2.8.26").unwrap_err();
@@ -1693,7 +1690,6 @@ mod tests {
         let src = Source::github();
         let o = pick(&j, Package::WindowsExe, &src).unwrap().unwrap();
         assert_eq!(o.version, "2.7.10", "not the draft, not the pre-release, numbers compared as numbers");
-        assert_eq!(o.tag, "v2.7.10");
         assert_eq!(o.asset.digest, parse_hex32(&d));
         assert_eq!(o.sums.as_ref().unwrap().name, "SHA256SUMS.txt");
         assert_eq!(o.sig.as_ref().unwrap().name, "SHA256SUMS.txt.sig");
@@ -1738,7 +1734,7 @@ mod tests {
         ];
         for (pkg, name, digest) in want {
             let o = pick(&j, pkg, &src).unwrap().unwrap();
-            assert_eq!((o.version.as_str(), o.tag.as_str(), o.asset.name.as_str()), ("2.7.3", "v2.7.3", name));
+            assert_eq!((o.version.as_str(), o.asset.name.as_str()), ("2.7.3", name));
             assert_eq!(o.asset.digest, parse_hex32(digest));
             assert_eq!(
                 o.asset.url,

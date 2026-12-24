@@ -12,9 +12,9 @@ and lists the rules a theme must follow (the build checks them).
 ## Setup
 
 You need a stable Rust toolchain, **1.95 or newer** (the `rust-version` of all
-six manifests; CI checks it), with `clippy` and `rustfmt`.
+five manifests; CI checks it), with `clippy` and `rustfmt`.
 
-The repository holds six Cargo projects with their own `Cargo.lock`, not one
+The repository holds five Cargo projects with their own `Cargo.lock`, not one
 workspace:
 
 | Directory | What |
@@ -107,10 +107,12 @@ you can see that a change meant for one system did not move the others.
 - **`core/` stays free of dependencies and operating-system calls.**
 - **The audio thread does not allocate.** If you touch the mixing path, run the
   `*_no_alloc` tests in `linux/tests/`.
-- **The API is documented** in `docs/api.md`, and an end-to-end test checks the
-  document against the server: a new operation or state field needs a row there.
+- **The API is documented** in `docs/api.md`, and an end-to-end test checks its
+  state fields and v1 paths against the server. A new state field or operation
+  needs a row there; the test finds a missing field, not a missing operation.
 - Say in the release note section (`linux/README.md`, "What's new") what a user
-  sees; `CHANGELOG.md` is built from those sections.
+  sees, and in the version's section of `CHANGELOG.md` (written separately; the
+  release notes and the .deb's changelog come from it).
 
 ## Issues and pull requests
 
@@ -127,8 +129,9 @@ released by the maintainer.
 ## Releases
 
 Releases are made by the maintainer: a version bump (the three `Cargo.toml`
-and `Cargo.lock` files, the "What's new" section in `linux/README.md`, the
-`metainfo.xml` release entry), a tag on the merge commit, packages built by
+and `Cargo.lock` files, the "What's new" section in `linux/README.md`, a
+`## [version]` section in `CHANGELOG.md`, which the release workflow requires,
+the `metainfo.xml` release entry), a tag on the merge commit, packages built by
 `.github/workflows/release.yml`, and a signature made with a key that is not on
 GitHub (`linux/packaging/sign-release.sh`). The in-app updater installs a release
 only if its `SHA256SUMS.txt` is signed; see the README.

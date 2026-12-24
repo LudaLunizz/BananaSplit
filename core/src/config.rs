@@ -238,7 +238,7 @@ pub struct StripConfig {
     pub cable: bool,
     /// The EQ's on/off switch and its six bands (`eq`, `eq1` .. `eq6`).
     pub eq: EqSettings,
-    /// Gate and compressor.
+    /// Hum remover, noise suppressor, gate, compressor, ducker and clip guard.
     pub dynamics: DynSettings,
     /// The Passion Fruit tone pad (`passion = on|off X Y`).
     pub passion: PassionSettings,
@@ -1316,7 +1316,8 @@ impl Config {
             s.dynamics = p.dynamics.settings();
             s.passion = p.passion.settings();
         }
-        let sends = sh.bus_routes();
+        // only sends the engine can play: a saved file always loads again
+        let sends = crate::engine::bus_graph(&sh.bus_routes(), &[0; NUM_BUSES]).0;
         for (i, (b, p)) in self.buses.iter_mut().zip(&sh.buses).enumerate() {
             b.gain_db = p.gain_db.load();
             b.trim_db = p.trim_db.load();

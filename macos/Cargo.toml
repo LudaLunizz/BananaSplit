@@ -2,7 +2,7 @@
 name = "bananasplit"
 version = "2.9.55"
 edition = "2024"
-description = "6-strip, 5-bus low-latency virtual audio mixer for macOS (Core Audio), with EQ, a recorder and player, scenes and Voicemeeter-compatible VBAN"
+description = "8-strip, 8-bus low-latency virtual audio mixer for macOS (Core Audio), with EQ, a recorder and player, scenes and Voicemeeter-compatible VBAN"
 license = "GPL-3.0-or-later AND AGPL-3.0-only AND BSD-3-Clause"
 rust-version = "1.95"
 publish = false
@@ -17,8 +17,8 @@ bananasplit-core = { path = "../core" }
 [target.'cfg(target_os = "macos")'.dependencies]
 bananasplit-ui = { path = "../ui" }
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSRunningApplication"] }
-# 0.21 is the newest that builds with Rust 1.85; it uses Tao's objc2 0.6.
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSRunningApplication", "NSScreen"] }
+# 0.27 uses objc2 0.6 and objc2-app-kit 0.3, the same as above.
 tray-icon = { version = "0.27", default-features = false }
 
 # Tests only: the updater reads BANANASPLIT_UPDATE_SOURCE and

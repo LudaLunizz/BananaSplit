@@ -73,7 +73,8 @@ plug-in does inside its `process`.
 |---|---|
 | `engine.rs` | `Shared` (the settings and meters of 8 strips and 8 buses), `Engine` (turns the strip inputs into the bus outputs once per cycle), routing, gain and pan maths |
 | `eq.rs` | the 6-band EQ on every strip and bus |
-| `dynamics.rs` | gate and compressor on every input strip |
+| `dynamics.rs` | gate, compressor and ducker on every input strip |
+| `cleanup.rs`, `rnnoise/` | the hum remover and the noise suppressor, first in every input strip (`rnnoise/` is RNNoise's network, ported from nnnoiseless) |
 | `passion.rs` | the Passion Fruit tone pad of every input strip: one point in a circle sets a tilt, a presence bell (through the EQ's filters) and a light echo |
 | `limiter.rs` | the true-peak look-ahead limiter, last stage of each bus, and the zero-latency clip guard of the strips |
 | `insert.rs` | the hand-over of a strip's plug-in effect (an `Insert`) to the audio thread and back, without allocating there |
@@ -96,11 +97,11 @@ Each app has `src/main.rs` (start-up, the main loop, the command line), `src/lib
 
 | | `linux/src/` | `windows/src/win/` | `macos/src/mac/` |
 |---|---|---|---|
-| audio backend | `backend.rs`, `jack.rs` (JACK, loaded with `dlopen`) | `wasapi.rs`, `mod.rs`; ASIO drivers in `asio/mod.rs`, without Windows calls in `asio/pure.rs` | `coreaudio.rs`, `catypes.rs`, `mod.rs`; decisions without Core Audio in `pure.rs` |
+| audio backend | `backend.rs`, `jack.rs` (JACK, loaded with `dlopen`) | `wasapi.rs`, `mod.rs`; ASIO drivers in `asio/mod.rs`, without Windows calls in `asio/pure.rs` | `coreaudio.rs`, `catypes.rs`, `mod.rs`; decisions without Core Audio in `macos/src/pure.rs` |
 | system calls | `sys.rs`, `dl.rs`, `sockdiag.rs` (who owns a connection, asked of the kernel) | `ffi.rs` (hand-written declarations, no crates), `sys.rs` | `ffi.rs`, `sys.rs` |
 | virtual cables | `cables.rs` (PipeWire) | `cables.rs` (Splitter and others) | `cables.rs` (BlackHole and others) |
 | channel menus and routing | `chanmenu.rs`, `devices.rs` | `chanmenu.rs`, `route.rs` | `chanmenu.rs`, `route.rs` |
-| MIDI | `midi.rs` (ALSA sequencer, `dlopen`) | `midi.rs` (WinMM) | `midi.rs` (CoreMIDI), plain parts in `pure/midi.rs` |
+| MIDI | `midi.rs` (ALSA sequencer, `dlopen`) | `midi.rs` (WinMM) | `midi.rs` (CoreMIDI), plain parts in `macos/src/pure/midi.rs` |
 | plug-in effects on the strips | `vst3/` (VST 3 host: `abi.rs` the interfaces, `host.rs` the host's objects, `module.rs` loading a bundle, `plugin.rs` one plug-in and its audio half, `scan.rs` the helper processes, `mod.rs` the host thread, saving and the API) | none | none |
 | window and tray | `shell.rs` | `window.rs`, `tray.rs` | `app.rs` |
 | desktop integration | `desktop.rs`, `lowlat.rs` | `desktop.rs`, `console.rs`, `endsession.rs` | `desktop.rs` |
@@ -137,15 +138,17 @@ integration tests (`tests/`).
 - **Updates are only installed when `SHA256SUMS.txt` is signed** with the release
   key (or the backup key) and names the version being offered
   (`release::check_release`).
-- **The API is documented in `docs/api.md`**, and an end-to-end test checks the
-  document against the real server: a new operation or state field needs a row.
+- **The API is documented in `docs/api.md`**, and an end-to-end test checks its
+  state fields and v1 paths against the real server. A new state field fails that
+  test until it has a row; a new operation needs its row by hand (the test does
+  not find operations on its own).
 
 ## Tests and CI
 
 `.github/workflows/ci.yml` runs, per app and for `core`: `cargo test --locked`,
 `cargo fmt --check` and `cargo clippy --locked --all-targets -- -D warnings`, on the
 system the app is for (macOS on both Apple targets). On top of that: an
-MSRV check (the `rust-version` of all four manifests), `cargo deny` per crate and
+MSRV check (the `rust-version` of all five manifests), `cargo deny` per crate and
 target, the Linux end-to-end tests (`linux/tests/e2e/`, against a mock JACK), the
 Linux window and tray test (`linux/tests/window/`), the GUI tests in a browser
 (`linux/tests/gui/`), and a Windows launch check. `gui/tests/pages/` renders the one

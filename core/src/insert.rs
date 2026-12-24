@@ -33,10 +33,11 @@ pub trait Insert: Send {
     /// Called on the audio thread: no allocation, locks or system calls.
     fn process(&mut self, l: &mut [f32], r: &mut [f32], rate: u32);
 
-    /// A cycle in which the strip is silent (muted or soloed out) and
-    /// [`Insert::process`] is not called: a chance to take in settings
-    /// changed meanwhile. Same rules as `process`.
-    fn idle(&mut self, _rate: u32) {}
+    /// A cycle of `frames` frames in which the strip is silent (muted or
+    /// soloed out) and [`Insert::process`] is not called: a chance to take in
+    /// settings changed meanwhile, or to let a tail die out unheard. Same
+    /// rules as `process`.
+    fn idle(&mut self, _frames: usize, _rate: u32) {}
 }
 
 /// What a strip runs: an insert or nothing.

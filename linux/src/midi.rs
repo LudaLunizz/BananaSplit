@@ -434,7 +434,7 @@ impl Drop for Alsa {
     }
 }
 
-/// `gui_platform::midi_io()`.
+/// The ALSA sequencer side of MIDI, for `gui::start_midi`.
 pub fn io() -> Result<Box<dyn Io>, String> {
     Alsa::open().map(|a| Box::new(a) as Box<dyn Io>)
 }

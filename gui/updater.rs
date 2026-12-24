@@ -3,7 +3,7 @@
 //! `bananasplit::update` (core); only the JSON lives here, with `jstr`.
 
 use super::jstr;
-use crate::update::{Method, Phase, RELEASES_PAGE, Updater, VERSION, newer};
+use crate::update::{Method, RELEASES_PAGE, Updater, VERSION};
 use std::fmt::Write as _;
 
 /// For the page's state (every frame): small. `auto`: automatic updates are on.
@@ -24,9 +24,7 @@ pub fn json(u: &Updater, o: &mut String, auto: bool) {
     o.push_str(",\"message\":");
     jstr(o, &st.message);
     let ago = st.checked.map(|c| c.elapsed().as_secs());
-    let can = matches!(st.phase, Phase::Available | Phase::Prepared | Phase::Failed)
-        && !matches!(st.method, Method::Manual(_))
-        && st.offer.as_ref().is_some_and(|of| newer(&of.version, st.installed.as_deref().unwrap_or(VERSION)));
+    let can = st.can_install();
     let _ = write!(
         o,
         ",\"got\":{},\"total\":{},\"method\":\"{}\",\"canInstall\":{can},\"checkedAgo\":{},\"rev\":{}}}",

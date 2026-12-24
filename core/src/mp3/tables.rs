@@ -1571,6 +1571,31 @@ pub const NR_OF_SFB: [[[u8; 4]; 6]; 3] = [
 /// The anti-alias butterflies' `c_i` (Table B.9).
 pub const ALIAS_C: [f64; 8] = [-0.6, -0.535, -0.33, -0.185, -0.095, -0.041, -0.0142, -0.0037];
 
+/// The tables the encoder and the decoder both compute, built once.
+pub(super) struct Shared {
+    /// |x|^(4/3) for every value a Huffman table can give (0..=8206).
+    pub(super) pow43: Vec<f32>,
+    /// 36-point windows of block types 0, 1, (2 unused), 3, and the 12-point one.
+    pub(super) win: [[f32; 36]; 4],
+    pub(super) win12: [f32; 12],
+    /// The anti-alias butterflies' `cs_i` and `ca_i` (from [`ALIAS_C`]).
+    pub(super) cs: [f32; 8],
+    pub(super) ca: [f32; 8],
+}
+
+/// [`Shared`], built on first use.
+pub(super) fn shared() -> &'static Shared {
+    use std::f64::consts::PI;
+    static S: std::sync::OnceLock<Shared> = std::sync::OnceLock::new();
+    S.get_or_init(|| Shared {
+        pow43: (0..=8206).map(|i| f64::from(i).powf(4.0 / 3.0) as f32).collect(),
+        win: std::array::from_fn(|bt| std::array::from_fn(|i| super::dec::mdct_window(bt as u8, i) as f32)),
+        win12: std::array::from_fn(|i| (PI / 12.0 * (i as f64 + 0.5)).sin() as f32),
+        cs: std::array::from_fn(|i| (1.0 / (1.0 + ALIAS_C[i] * ALIAS_C[i]).sqrt()) as f32),
+        ca: std::array::from_fn(|i| (ALIAS_C[i] / (1.0 + ALIAS_C[i] * ALIAS_C[i]).sqrt()) as f32),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

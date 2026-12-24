@@ -29,14 +29,12 @@ use crate::win::ffi::{
     FILE_TYPE_PIPE, GetDpiForSystem, GetFileType, GetStdHandle, GetSystemMetrics, HWND, STD_INPUT_HANDLE,
     SetForegroundWindow,
 };
-use bananasplit_ui::host::{Cmd, Host, OnClose, Options, Seen, Waker};
+use bananasplit_ui::host::{Cmd, Host, OnClose, Options, Seen, Waker, fit_size, rgba};
 use std::io::{BufRead, Write};
 use std::process::ExitCode;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
-/// The window's default size (logical pixels), within the screen.
-const DEFAULT_SIZE: (u32, u32) = (1200, 800);
 /// Started hidden while the notification area is not there (at login,
 /// before Explorer): how long to wait for it before the window shows
 /// (minimized) instead, so BananaSplit can't end up with nothing to show.
@@ -89,18 +87,6 @@ pub fn parse_args(args: &[String]) -> Result<Opts, String> {
     Ok(o)
 }
 
-/// The size to open with: the remembered or default one, within the screen
-/// (leaving room for the taskbar and the title bar).
-pub fn fit_size(want: Option<(u32, u32)>, screen: Option<(u32, u32)>) -> (u32, u32) {
-    let (w, h) = want.unwrap_or(DEFAULT_SIZE);
-    match screen {
-        Some((sw, sh)) if sw > 0 && sh > 0 => {
-            (w.min(sw.saturating_sub(48)).max(640), h.min(sh.saturating_sub(120)).max(480))
-        }
-        _ => (w, h),
-    }
-}
-
 /// One line to the mixer. Nobody reads it when started by hand; that's fine.
 fn tell(msg: &str) {
     let mut out = std::io::stdout().lock();
@@ -123,11 +109,6 @@ fn hello(h: Hello) {
 fn started_by_mixer() -> bool {
     // SAFETY: plain Win32 calls on this process's standard input handle.
     unsafe { GetFileType(GetStdHandle(STD_INPUT_HANDLE)) == FILE_TYPE_PIPE }
-}
-
-/// ARGB32 (big-endian) pixels as RGBA.
-fn rgba(argb: &[u8]) -> Vec<u8> {
-    argb.as_chunks::<4>().0.iter().flat_map(|p| [p[1], p[2], p[3], p[0]]).collect()
 }
 
 /// The primary screen in logical pixels, the unit of the window's size. The
@@ -374,18 +355,8 @@ mod tests {
     }
 
     #[test]
-    fn window_size_fits_the_screen() {
-        assert_eq!(fit_size(None, Some((2560, 1440))), (1200, 800));
-        assert_eq!(fit_size(None, Some((1366, 768))), (1200, 648));
-        assert_eq!(fit_size(Some((1600, 900)), Some((1280, 720))), (1232, 600));
-        assert_eq!(fit_size(Some((1600, 900)), None), (1600, 900));
-        assert_eq!(fit_size(None, Some((640, 480))), (640, 480));
-    }
-
-    #[test]
     fn icons_are_square_argb() {
         assert_eq!(ICON_64.len(), 64 * 64 * 4);
-        assert_eq!(rgba(&[1, 2, 3, 4, 5, 6, 7, 8]), [2, 3, 4, 1, 6, 7, 8, 5]);
     }
 
     #[test]

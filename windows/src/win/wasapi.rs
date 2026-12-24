@@ -464,6 +464,9 @@ pub struct Graph {
     /// Devices that did not open (capture?, endpoint ID), e.g. held by
     /// another app in exclusive mode; retried by `a_failed_device_opens`.
     pub failed: Vec<(bool, String)>,
+    /// The ASIO driver that did not open (driver, ins, outs), e.g. held by a
+    /// DAW; retried the same way.
+    failed_asio: Option<(asio::Driver, Vec<usize>, Vec<usize>)>,
     rate: u32,
 }
 
@@ -585,11 +588,15 @@ impl Graph {
         let plan = asio::pure::plan(&strip_devs, &bus_devs, caps.len(), rens.len(), &asio_caps, &asio_rens);
         errs.extend(plan.errs.iter().cloned());
         let mut asio_host: Option<(asio::Host, asio::Opened)> = None;
+        let mut failed_asio = None;
         if let Some(name) = &plan.driver {
             let d = drivers.iter().find(|d| &d.name == name).expect("the plan's driver is one of `drivers`");
             match asio::Host::open(d, plan.ins.clone(), plan.outs.clone(), stats.clone()) {
                 Ok(h) => asio_host = Some(h),
-                Err(e) => errs.push(e),
+                Err(e) => {
+                    errs.push(e);
+                    failed_asio = Some((d.clone(), plan.ins.clone(), plan.outs.clone()));
+                }
             }
         }
         let asio_on = asio_host.is_some();
@@ -694,7 +701,12 @@ impl Graph {
             }
         };
 
-        Ok(Graph { asio, stop, threads, desc, errs, cables: cables.len(), failed, rate })
+        Ok(Graph { asio, stop, threads, desc, errs, cables: cables.len(), failed, failed_asio, rate })
+    }
+
+    /// Did a device or the ASIO driver fail to open in `build`?
+    pub fn has_failed(&self) -> bool {
+        !self.failed.is_empty() || self.failed_asio.is_some()
     }
 
     /// Would a device that failed to open in `build` open now? Each is opened
@@ -703,7 +715,7 @@ impl Graph {
         self.failed.iter().any(|(capture, id)| {
             en.devices(*capture)
                 .is_ok_and(|ds| ds.iter().any(|d| &d.info.id == id && open_stream(d, *capture, self.rate).is_ok()))
-        })
+        }) || self.failed_asio.as_ref().is_some_and(|(d, ins, outs)| asio::opens(d, ins, outs))
     }
 }
 

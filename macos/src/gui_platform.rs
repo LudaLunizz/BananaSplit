@@ -1,7 +1,7 @@
 //! What the shared GUI layer (`gui/` at the root of the repository) needs from
 //! macOS. The list of items is the platform contract documented in
-//! `gui/mod.rs`; every app has the same one. (macOS shows the page in a window
-//! of its own process, `mac/app.rs`, so it has no `window_command`.)
+//! `gui/mod.rs`; every app has the same one. (macOS draws the mixer in a window
+//! of this process, `mac/app.rs`, so it has no `window_command`.)
 
 use crate::gui::{Form, Hub, portdir};
 use std::net::SocketAddr;

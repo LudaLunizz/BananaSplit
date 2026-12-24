@@ -153,3 +153,26 @@ fn libmpg123_plays_our_files_at_their_length() {
         assert!(worst < 1e-5, "{rate} Hz {kbps} kbps: decoders differ by {worst}");
     }
 }
+
+/// The shipped pad sounds: LAME files, with the bit reservoir, scfsi, mono
+/// and joint stereo that BananaSplit's own files never use.
+#[test]
+fn libmpg123_and_ours_agree_on_the_pad_sounds() {
+    let Some(lib) = Mpg123::load() else {
+        eprintln!("libmpg123 is not installed: skipped");
+        return;
+    };
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../gui/pad-sounds");
+    let mut files = 0;
+    for path in std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()) {
+        if path.extension().is_none_or(|x| x != "mp3") {
+            continue;
+        }
+        let (theirs, mine) = (lib.decode(&path), ours(&path));
+        assert_eq!(theirs.len(), mine.len(), "{}: length", path.display());
+        let worst = theirs.iter().zip(&mine).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
+        assert!(worst < 1e-5, "{}: decoders differ by {worst}", path.display());
+        files += 1;
+    }
+    assert!(files > 0, "no pad sounds in {}", dir.display());
+}
