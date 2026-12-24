@@ -1,4 +1,5 @@
-//! Inserts: one effect per input strip, between its EQ and its fader.
+//! Inserts: one effect per input strip, between its Passion Fruit pad (after
+//! the EQ) and its fader.
 //!
 //! The effect itself (on Linux a VST3 plug-in) lives in the app: `core`
 //! knows it only as an [`Insert`], something that changes a stereo block in

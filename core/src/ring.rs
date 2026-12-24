@@ -16,7 +16,7 @@
 //! mode converts to the mixer's rate itself. The [`RateReader`] behind
 //! [`Reader`] handles both: the same drift control around the ratio of the
 //! two rates (which may be equal), with a windowed-sinc kernel. The older
-//! [`DriftReader`] (linear interpolation) is kept for the tests that
+//! `DriftReader` (linear interpolation) is built for the tests only, which
 //! compare against it.
 //!
 //! Real-time safe: after construction nothing allocates, locks or blocks.
@@ -179,6 +179,7 @@ const EMA: f64 = 0.05;
 /// stays at `target` frames, regardless of clock drift between the producer
 /// and the consumer. Linear interpolation; at ratios this close to 1 it is
 /// effectively a tiny, slowly varying fractional delay.
+#[cfg(test)]
 pub struct DriftReader {
     cons: Consumer,
     target: f64,
@@ -193,6 +194,7 @@ pub struct DriftReader {
     pub glitches: u32,
 }
 
+#[cfg(test)]
 impl DriftReader {
     /// `target`: desired ring fill in frames (latency added by the ring).
     pub fn new(cons: Consumer, target: usize) -> Self {
@@ -336,8 +338,38 @@ pub(crate) fn bessel_i0(x: f64) -> f64 {
     sum
 }
 
+/// The Kaiser-windowed sinc both resamplers read: `ZEROS` zero crossings at
+/// `RES` points each, plus two zeros so [`sinc_at`] can always read `i + 1`.
+pub(crate) fn sinc_table() -> Box<[f32]> {
+    let i0b = bessel_i0(BETA);
+    (0..ZEROS * RES + 2)
+        .map(|i| {
+            let u = i as f64 / RES as f64;
+            if u >= ZEROS as f64 {
+                return 0.0;
+            }
+            let sinc = if u == 0.0 { 1.0 } else { (std::f64::consts::PI * u).sin() / (std::f64::consts::PI * u) };
+            let x = u / ZEROS as f64;
+            (sinc * bessel_i0(BETA * (1.0 - x * x).sqrt()) / i0b) as f32
+        })
+        .collect()
+}
+
+/// The kernel `u` zero crossings from its centre, read from a [`sinc_table`]
+/// with linear interpolation; 0 past the last crossing.
+#[inline]
+pub(crate) fn sinc_at(table: &[f32], u: f64) -> f64 {
+    let x = u * RES as f64;
+    let i = x as usize;
+    if i >= ZEROS * RES {
+        return 0.0;
+    }
+    let f = x - i as f64;
+    f64::from(table[i]) * (1.0 - f) + f64::from(table[i + 1]) * f
+}
+
 /// Reads a [`Consumer`] that holds audio at `fs_in` frames per second and
-/// produces it at `fs_out`. Like a [`DriftReader`] it keeps the ring at its
+/// produces it at `fs_out`. Like a `DriftReader` it keeps the ring at its
 /// target fill level, by nudging the ratio of the two rates by a few hundred
 /// ppm at most. The frames the kernel needs are kept in a fixed buffer
 /// filled from the ring, so nothing allocates after construction.
@@ -403,18 +435,7 @@ impl RateReader {
         let (fs_in, fs_out) = (f64::from(fs_in.max(1)), f64::from(fs_out.max(1)));
         // cut off below the lower of the two Nyquist frequencies
         let fc = BW * (fs_out / fs_in).clamp(1.0 / MAX_RATIO, 1.0);
-        let i0b = bessel_i0(BETA);
-        let table: Box<[f32]> = (0..ZEROS * RES + 2)
-            .map(|i| {
-                let u = i as f64 / RES as f64;
-                if u >= ZEROS as f64 {
-                    return 0.0;
-                }
-                let sinc = if u == 0.0 { 1.0 } else { (std::f64::consts::PI * u).sin() / (std::f64::consts::PI * u) };
-                let x = u / ZEROS as f64;
-                (sinc * bessel_i0(BETA * (1.0 - x * x).sqrt()) / i0b) as f32
-            })
-            .collect();
+        let table = sinc_table();
         let half = ZEROS as f64 / (2.0 * fc);
         let reach = half.floor() as u64 + 1;
         let lead = half.ceil() as u64 + 1;
@@ -466,17 +487,6 @@ impl RateReader {
     /// Number of input frames now in the ring.
     pub fn fill(&self) -> usize {
         self.cons.len()
-    }
-
-    #[inline]
-    fn kernel(&self, u: f64) -> f64 {
-        let x = u * RES as f64;
-        let i = x as usize;
-        if i >= ZEROS * RES {
-            return 0.0;
-        }
-        let f = x - i as f64;
-        f64::from(self.table[i]) * (1.0 - f) + f64::from(self.table[i + 1]) * f
     }
 
     /// How many input frames must be in the ring for the next `n` output
@@ -562,7 +572,7 @@ impl RateReader {
             for j in self.pos - self.reach..=last {
                 // distance from the position, from small numbers only
                 let d = ((j as i64 - self.pos as i64) as f64 - self.frac).abs();
-                let w = self.kernel(d * self.scale);
+                let w = sinc_at(&self.table, d * self.scale);
                 let f = self.hist[j as usize & self.mask];
                 l += f64::from(f[0]) * w;
                 r += f64::from(f[1]) * w;
@@ -585,33 +595,17 @@ impl RateReader {
     }
 }
 
-/// A [`RateReader`] for any pair of rates. Equal rates used to get a
-/// [`DriftReader`] (2-point linear interpolation: -56 dB at 1 kHz, -16.5 dB at
-/// 10 kHz at 100 ppm drift); the sinc reader costs about 2 % of a core per
-/// stream and 1.06 ms of latency, and keeps the error under -100 dB.
-pub enum Reader {
-    /// Resample between the ring's rate and the reader's (which may be equal).
-    Rate(RateReader),
-}
+/// The reader every backend uses: a [`RateReader`] for any pair of rates.
+/// Equal rates used to get a `DriftReader` (2-point linear interpolation:
+/// -56 dB at 1 kHz, -16.5 dB at 10 kHz at 100 ppm drift); the sinc reader
+/// costs about 2 % of a core per stream and 1.06 ms of latency, and keeps
+/// the error under -100 dB.
+pub type Reader = RateReader;
 
-impl Reader {
-    /// `target`: the fill level to keep, in frames at `fs_in` (the ring's rate).
-    pub fn new(cons: Consumer, target: usize, fs_in: u32, fs_out: u32) -> Reader {
-        Reader::Rate(RateReader::new(cons, target, fs_in, fs_out))
-    }
-
-    /// Produce `out_l.len()` frames from the inner reader. With `add`, the
-    /// result is added to the existing contents; otherwise it overwrites
-    /// them. Returns false if the ring ran dry.
-    #[inline]
-    pub fn read(&mut self, out_l: &mut [f32], out_r: &mut [f32], add: bool) -> bool {
-        match self {
-            Reader::Rate(r) => r.read(out_l, out_r, add),
-        }
-    }
-
+impl RateReader {
     /// Like [`read`](Self::read) but writes interleaved stereo into `out`
-    /// (`out.len() / 2` frames), using `scratch` (>= 2 * frames) as space.
+    /// (`out.len() / 2` frames), using `scratch_l` and `scratch_r` (each at
+    /// least that many frames) as space.
     pub fn read_interleaved(&mut self, out: &mut [f32], scratch_l: &mut [f32], scratch_r: &mut [f32]) -> bool {
         let n = (out.len() / 2).min(scratch_l.len()).min(scratch_r.len());
         let ok = self.read(&mut scratch_l[..n], &mut scratch_r[..n], false);
@@ -626,16 +620,12 @@ impl Reader {
     /// The delay the kernel adds, in frames at the ring's rate: half its
     /// width (51 frames, 1.06 ms, at 48 kHz in and out).
     pub fn delay(&self) -> u32 {
-        match self {
-            Reader::Rate(r) => r.half.ceil() as u32,
-        }
+        self.half.ceil() as u32
     }
 
     /// Number of times the ring ran dry or had to be trimmed, so far.
     pub fn glitches(&self) -> u32 {
-        match self {
-            Reader::Rate(r) => r.glitches,
-        }
+        self.glitches
     }
 }
 

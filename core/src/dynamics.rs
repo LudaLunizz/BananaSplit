@@ -29,7 +29,7 @@
 //!   allocation, locks or syscalls; parameters are atomics read once per
 //!   cycle; the state never becomes non-finite.
 
-use crate::engine::{AtomicF32, NUM_STRIPS};
+use crate::engine::{AtomicF32, NUM_STRIPS, db_to_gain};
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering::Relaxed};
 
 /// One setting: config key, name for people, unit, range, default.
@@ -381,11 +381,6 @@ const COMP_DETECT_S: f32 = 0.020;
 const FLOOR: f32 = 1e-9;
 
 #[inline(always)]
-fn db_to_gain(db: f32) -> f32 {
-    10f32.powf(db / 20.0)
-}
-
-#[inline(always)]
 fn to_db(x: f32) -> f32 {
     20.0 * x.max(FLOOR).log10()
 }
@@ -537,8 +532,8 @@ impl DynRt {
 
         let (mut gate_min, mut comp_min) = (1.0f32, 0.0f32);
         for i in 0..n {
-            // (capped: a huge but finite sample times the input gain would be inf,
-            // and inf in the dB smoother turns the gain into NaN)
+            // (capped although sanitize() bounds the samples: inf in the dB
+            // smoother would turn the gain into NaN)
             let x = (l[i].abs().max(r[i].abs()) * trim).min(f32::MAX);
 
             // ---- gate: target gain, then a glide towards it
@@ -640,6 +635,7 @@ impl DynRt {
     }
 
     /// True if the gate or the compressor is (or is gliding) in the path.
+    #[cfg(test)]
     pub fn active(&self) -> bool {
         !self.idle()
     }
@@ -687,22 +683,15 @@ impl DuckRt {
     }
 
     /// True while the ducker turns (or is gliding back from turning) its strip down.
+    #[cfg(test)]
     pub fn active(&self) -> bool {
         self.db != 0.0
-    }
-
-    /// Back to not ducking with no glide (the strip was silent).
-    pub fn reset(&mut self, p: &DynParams) {
-        self.db = 0.0;
-        self.env = 0.0;
-        self.keyed = false;
-        self.hold_left = 0;
-        p.duck_gr.store(0.0);
     }
 
     /// Duck one cycle of a stereo strip in place. `key` is the key strip's
     /// signal of this cycle (`None`: the key is silent, muted, or the strip
     /// itself), left and right, as long as `l`/`r` or longer.
+    #[cfg(test)]
     pub fn process(&mut self, p: &DynParams, key: Option<(&[f32], &[f32])>, l: &mut [f32], r: &mut [f32]) {
         let n = l.len().min(r.len());
         let mut g = [1.0f32; 256];
