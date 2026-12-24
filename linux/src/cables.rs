@@ -228,10 +228,14 @@ fn matching_modules(list: &str, node_names: &[String]) -> Vec<String> {
 }
 
 /// Unload every cable module with one of these node names. Returns how many
-/// were removed.
+/// were removed; `Err` if any of them could not be.
 pub fn sweep(node_names: &[String]) -> Result<usize, String> {
     let list = pactl(&["list", "short", "modules"])?;
-    Ok(matching_modules(&list, node_names).iter().filter(|id| pactl(&["unload-module", id]).is_ok()).count())
+    let ids = matching_modules(&list, node_names);
+    for id in &ids {
+        pactl(&["unload-module", id]).map_err(|e| format!("module {id}: {e}"))?; // lint-allow(flattened-error): the error type here is a String shown to the user
+    }
+    Ok(ids.len())
 }
 
 /// Is a cable module with this node name loaded?
@@ -671,14 +675,14 @@ impl Cables {
 impl Drop for Cables {
     fn drop(&mut self) {
         let names: Vec<String> = self.live.iter_mut().filter_map(Option::take).map(|c| c.node_name).collect();
-        if !names.is_empty()
-            && let Err(e) = sweep(&names)
-        {
-            eprintln!("bananasplit: could not remove the virtual cables: {e}");
-        }
-        // Tell the watchdog the cables are gone, then let it exit.
+        let gone = names.is_empty()
+            || sweep(&names).map_err(|e| eprintln!("bananasplit: could not remove the virtual cables: {e}")).is_ok();
+        // Tell the watchdog the cables are gone (if they are: else it removes
+        // them itself, as after a crash), then let it exit.
         if let Some(mut r) = self.reaper.take() {
-            let _ = writeln!(r.stdin, "{DISARM}");
+            if gone {
+                let _ = writeln!(r.stdin, "{DISARM}");
+            }
             drop(r.stdin);
             let _ = r.child.wait();
         }

@@ -157,7 +157,6 @@ struct PortRef {
     name: String,
     client: c_int,
     port: c_int,
-    caps: c_uint,
 }
 
 /// "Client: Port", or the port's name when it already starts with the client's
@@ -256,7 +255,7 @@ impl Alsa {
                     }
                     let pname = CStr::from_ptr((a.snd_seq_port_info_get_name)(pi)).to_string_lossy().into_owned();
                     let name = port_name(&cname, &pname, &list);
-                    list.push(PortRef { name, client: id, port: (a.snd_seq_port_info_get_port)(pi), caps });
+                    list.push(PortRef { name, client: id, port: (a.snd_seq_port_info_get_port)(pi) });
                 }
             }
             (a.snd_seq_port_info_free)(pi);
@@ -449,7 +448,7 @@ mod tests {
         let mut taken = Vec::new();
         let n = port_name("X-TOUCH MINI", "X-TOUCH MINI MIDI 1", &taken);
         assert_eq!(n, "X-TOUCH MINI MIDI 1");
-        taken.push(PortRef { name: n, client: 20, port: 0, caps: 0 });
+        taken.push(PortRef { name: n, client: 20, port: 0 });
         assert_eq!(port_name("X-TOUCH MINI", "X-TOUCH MINI MIDI 1", &taken), "X-TOUCH MINI MIDI 1 (2)");
         assert_eq!(port_name("nanoKONTROL2", "CTRL", &taken), "nanoKONTROL2: CTRL");
         assert!(hidden("PipeWire-System", 144, 130) && hidden("System", 0, 130) && hidden("Anything", 130, 130));

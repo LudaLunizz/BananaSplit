@@ -1068,7 +1068,6 @@ fn set_bit_u8(a: &std::sync::atomic::AtomicU8, bit: usize, on: bool) {
     };
 }
 
-/// Apply one control change. Returns a short message for the page.
 /// The take in the player, as the take list has it now, if that is not
 /// what the player loaded: a take selected while it was being recorded has
 /// grown since (resuming or seeking would stop at the old end).

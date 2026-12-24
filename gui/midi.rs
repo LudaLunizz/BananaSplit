@@ -312,10 +312,13 @@ impl Mode {
     fn relative(self) -> bool {
         matches!(self, Mode::Rel2 | Mode::Rel64 | Mode::RelSign)
     }
-    /// Steps of a relative encoder in one message.
+    /// Steps of a relative encoder in one message; 0 past 15, the most a
+    /// real encoder sends at once (and what learning takes for one): a value
+    /// of another encoding (a sign-bit 65 read as two's complement is -63)
+    /// must not throw a level across its range.
     fn steps(self, v: u8) -> i32 {
         let v = v as i32;
-        match self {
+        let s = match self {
             Mode::Rel2 => {
                 if v < 64 {
                     v
@@ -332,7 +335,8 @@ impl Mode {
                 }
             }
             _ => 0,
-        }
+        };
+        if s.abs() > 15 { 0 } else { s }
     }
 }
 
@@ -474,7 +478,6 @@ pub enum Input {
 #[derive(Debug, Clone, Default)]
 pub struct Decoder {
     msb: [[u8; 32]; 16],
-    lsb: [[u8; 32]; 16],
     nrpn_param: [u16; 16],
     nrpn_val: [u16; 16],
     /// The channels whose CC 99/98 named a parameter (until another 99/98 or 101/100).
@@ -539,11 +542,9 @@ impl Decoder {
                 out.push((Src::Cc { ch, cc: d1 }, Input::Raw(d2)));
                 if d1 < 32 {
                     self.msb[c][d1 as usize] = d2;
-                    self.lsb[c][d1 as usize] = 0;
                     out.push((Src::Cc14 { ch, msb: d1 }, Input::Pos(coarse(d2) as f32 / N14)));
                 } else if d1 < 64 {
                     let k = (d1 - 32) as usize;
-                    self.lsb[c][k] = d2;
                     let v = (self.msb[c][k] as u16) << 7 | d2 as u16;
                     out.push((Src::Cc14 { ch, msb: d1 - 32 }, Input::Pos(v as f32 / N14)));
                 }
@@ -1602,6 +1603,8 @@ mod tests {
         assert_eq!((Mode::Rel2.steps(1), Mode::Rel2.steps(127), Mode::Rel2.steps(120)), (1, -1, -8));
         assert_eq!((Mode::Rel64.steps(65), Mode::Rel64.steps(62)), (1, -2));
         assert_eq!((Mode::RelSign.steps(3), Mode::RelSign.steps(67)), (3, -3));
+        // another encoding's value moves nothing (not 63 steps)
+        assert_eq!((Mode::Rel2.steps(65), Mode::Rel64.steps(1), Mode::Rel64.steps(127)), (0, 0, 0));
     }
 
     fn t(p: &str) -> Action {

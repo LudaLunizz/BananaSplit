@@ -1351,7 +1351,8 @@ unsafe extern "C" fn on_load_failed(_v: Ptr, _ev: c_int, _uri: *const c_char, _e
 
 /// `--hidden`: stay in the tray if there is one; else start minimized.
 unsafe extern "C" fn hidden_check(_d: Ptr) -> c_int {
-    if !tray_available() {
+    // (opened from the menu while it started: the user wants it on screen)
+    if !tray_available() && !window_visible() {
         let Some((libs, win)) = with(|a| (a.libs, a.window)) else { return 0 };
         if let (Some((gtk, _, _)), true) = (&libs.ui, own_window(libs.ui.is_some(), win)) {
             // SAFETY: valid window.
@@ -1420,7 +1421,7 @@ pub struct Opts {
 pub fn parse_args(args: &[String]) -> Result<Opts, String> {
     let mut it = args.iter();
     let url = it.next().ok_or("--window needs a URL")?.clone();
-    if !url.starts_with("http://127.0.0.1:") {
+    if !crate::desktop::is_own_page(&url) {
         return Err("--window only opens BananaSplit's own page".into());
     }
     let mut o = Opts { url, hidden: false, close_to_tray: true, size: None, token: None };
@@ -1662,7 +1663,13 @@ pub fn error_dialog(text: &str) {
         ("notify-send", vec!["--app-name=BananaSplit", head, body]),
     ];
     for (cmd, args) in tries {
-        if std::process::Command::new(cmd).args(&args).stdin(std::process::Stdio::null()).status().is_ok() {
+        // (zenity without a display starts and fails: try the next one)
+        if std::process::Command::new(cmd)
+            .args(&args)
+            .stdin(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+        {
             return;
         }
     }
@@ -1778,6 +1785,7 @@ mod tests {
         assert!(a(&[]).is_err());
         assert!(a(&["http://127.0.0.1:1/", "--size", "big"]).is_err());
         assert_eq!(a(&["http://127.0.0.1:1/", "--size", "10x10"]).unwrap().size, Some((640, 480)));
+        assert!(a(&["http://127.0.0.1:1@evil.example/"]).is_err(), "another host behind a user name");
         assert_eq!(fit_size(None, Some((1366, 728))), (1334, 696));
         assert_eq!(fit_size(None, Some((2560, 1400))), (1780, 1000));
         assert_eq!(fit_size(Some((1500, 900)), None), (1500, 900));

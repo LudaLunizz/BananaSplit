@@ -9,7 +9,7 @@ use super::{DevOp, Hub, Request, changed_take, lock, pan_text, set_bit_u8};
 use bananasplit::engine::{BUS_IDS, NUM_STRIPS};
 use bananasplit::eq::DEFAULT_BANDS;
 use bananasplit::player::PlayState;
-use bananasplit::recorder::{self, ALL_LINKS};
+use bananasplit::recorder;
 use std::sync::atomic::Ordering::SeqCst;
 
 /// Held while a command reads a group of settings, changes one and stores
@@ -174,8 +174,7 @@ pub fn apply(hub: &Hub, cmd: Cmd) -> Result<String, ApiError> {
             let rec = &hub.recorder;
             if on {
                 let names = lock(&hub.names).clone();
-                let files =
-                    rec.start(sh.rec_links_in_use() & ALL_LINKS, &names, &crate::gui_platform::local_timestamp())?;
+                let files = rec.start(sh.rec_links_in_use(), &names, &crate::gui_platform::local_timestamp())?;
                 Ok(match files.len() {
                     1 => format!("recording to {}", files[0].display()),
                     n => format!(
@@ -208,14 +207,20 @@ pub fn apply(hub: &Hub, cmd: Cmd) -> Result<String, ApiError> {
             Ok(if rec.is_recording() { "applies to the next recording".into() } else { "ok".into() })
         }
         Cmd::Layout { strips, v, b } => {
-            let now = bananasplit::engine::Layout::from_off(sh.off.load());
+            let was = sh.off.load();
+            let now = bananasplit::engine::Layout::from_off(was);
             let l = bananasplit::engine::Layout {
                 strips: strips.unwrap_or(now.strips),
                 v: v.unwrap_or(now.v),
                 b: b.unwrap_or(now.b),
             };
             sh.off.store(l.off());
-            ask(hub, DevOp::Layout(l))
+            let r = ask(hub, DevOp::Layout(l));
+            // given up (503): the main loop never makes it, so the mixer keeps the old layout too
+            if r.as_ref().is_err_and(|e| e.status == 503) {
+                sh.off.store(was);
+            }
+            r
         }
         Cmd::Name { ch, name } => {
             hub.request(Request::Rename(ch, name));

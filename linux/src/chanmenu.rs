@@ -110,24 +110,6 @@ pub fn views(cables: &Cables, info: &PulseInfo, conns: &[Vec<String>]) -> Vec<Ch
         .collect()
 }
 
-fn jstr(o: &mut String, s: &str) {
-    o.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => o.push_str("\\\""),
-            '\\' => o.push_str("\\\\"),
-            '<' | '>' | '&' | '\u{2028}' | '\u{2029}' => {
-                let _ = write!(o, "\\u{:04x}", c as u32);
-            }
-            c if (c as u32) < 0x20 => {
-                let _ = write!(o, "\\u{:04x}", c as u32);
-            }
-            c => o.push(c),
-        }
-    }
-    o.push('"');
-}
-
 fn cands_json(o: &mut String, cs: &[Candidate]) {
     o.push('[');
     for (k, c) in cs.iter().enumerate() {
@@ -135,9 +117,9 @@ fn cands_json(o: &mut String, cs: &[Candidate]) {
             o.push(',');
         }
         o.push_str("{\"client\":");
-        jstr(o, &c.client);
+        crate::gui::jstr(o, &c.client);
         o.push_str(",\"label\":");
-        jstr(o, &c.label);
+        crate::gui::jstr(o, &c.label);
         let _ = write!(o, ",\"kind\":\"{}\",\"default\":{}}}", c.kind.as_str(), c.default);
     }
     o.push(']');
@@ -152,7 +134,7 @@ pub fn list_json(backend: &Backend, cfg: &Config, cables: &Cables, info: &PulseI
     match cables.unavailable() {
         Some(why) => {
             o.push_str("{\"ok\":false,\"why\":");
-            jstr(&mut o, why);
+            crate::gui::jstr(&mut o, why);
             o.push('}');
         }
         None => o.push_str("{\"ok\":true,\"why\":null}"),
@@ -175,11 +157,11 @@ pub fn list_json(backend: &Backend, cfg: &Config, cables: &Cables, info: &PulseI
                 o.push(',');
             }
             let _ = write!(o, "{{\"id\":{},\"app\":", s.id);
-            jstr(&mut o, &s.app);
+            crate::gui::jstr(&mut o, &s.app);
             o.push_str(",\"media\":");
-            jstr(&mut o, &s.media);
+            crate::gui::jstr(&mut o, &s.media);
             o.push_str(",\"on\":");
-            jstr(&mut o, info.description(s.target, rec).unwrap_or(""));
+            crate::gui::jstr(&mut o, info.description(s.target, rec).unwrap_or(""));
             let ch = channel_of(info, cables, s.target, rec).map_or(-1, |c| c as i64);
             let _ = write!(o, ",\"ch\":{ch}}}");
         }
@@ -194,13 +176,13 @@ pub fn list_json(backend: &Backend, cfg: &Config, cables: &Cables, info: &PulseI
         let live = cables.live(ch);
         let name = live.or(set.spec(ch)).map_or(String::new(), |c| c.description.clone());
         let _ = write!(o, "{{\"id\":\"{}\",\"cable\":{{\"on\":{},\"name\":", source_id(ch), live.is_some());
-        jstr(&mut o, &name);
+        crate::gui::jstr(&mut o, &name);
         o.push_str("},\"conn\":[");
         for (k, c) in conns.get(ch).into_iter().flatten().enumerate() {
             if k > 0 {
                 o.push(',');
             }
-            jstr(&mut o, c);
+            crate::gui::jstr(&mut o, c);
         }
         o.push_str("],\"connect\":[");
         let list = if ch < NUM_STRIPS { &cfg.strips[ch].connect } else { &cfg.buses[ch - NUM_STRIPS].connect };
@@ -208,7 +190,7 @@ pub fn list_json(backend: &Backend, cfg: &Config, cables: &Cables, info: &PulseI
             if k > 0 {
                 o.push(',');
             }
-            jstr(&mut o, p);
+            crate::gui::jstr(&mut o, p);
         }
         o.push_str("]}");
     }
