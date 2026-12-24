@@ -1,6 +1,6 @@
 # Architecture
 
-BananaSplit is a 6-strip / 5-bus virtual audio mixer for Linux, Windows and macOS.
+BananaSplit is a virtual audio mixer with up to 8 strips and 8 buses for Linux, Windows and macOS.
 This file is the map of the code: where things live and which rules hold across
 them. For what the program does, read the [README](README.md); for the HTTP API,
 [docs/api.md](docs/api.md); for MIDI, [docs/midi.md](docs/midi.md).
@@ -71,7 +71,7 @@ plug-in does inside its `process`.
 
 | File | What it owns |
 |---|---|
-| `engine.rs` | `Shared` (the settings and meters of 6 strips and 5 buses), `Engine` (turns the strip inputs into the bus outputs once per cycle), routing, gain and pan maths |
+| `engine.rs` | `Shared` (the settings and meters of 8 strips and 8 buses), `Engine` (turns the strip inputs into the bus outputs once per cycle), routing, gain and pan maths |
 | `eq.rs` | the 6-band EQ on every strip and bus |
 | `dynamics.rs` | gate and compressor on every input strip |
 | `passion.rs` | the Passion Fruit tone pad of every input strip: one point in a circle sets a tilt, a presence bell (through the EQ's filters) and a light echo |

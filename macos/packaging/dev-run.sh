@@ -26,10 +26,10 @@ stamp=target/dev/signed.sha256
 
 # what the signature covers, before copying
 new_plist=$(mktemp)
-trap 'rm -f "$new_plist"' EXIT
 sed "s/@VERSION@/$version/g" packaging/Info.plist > "$new_plist"
-want=$(cat target/debug/bananasplit "$new_plist" assets/icons/bananasplit.icns packaging/entitlements.plist |
-    shasum -a 256 | cut -d' ' -f1)
+# (the identity too: setting DEV_SIGNING_IDENTITY signs the same app again)
+want=$({ cat target/debug/bananasplit "$new_plist" assets/icons/bananasplit.icns packaging/entitlements.plist
+    echo "${DEV_SIGNING_IDENTITY:--}"; } | shasum -a 256 | cut -d' ' -f1)
 
 if [ ! -f "$stamp" ] || [ "$(cat "$stamp")" != "$want" ] || [ ! -x "$app/Contents/MacOS/bananasplit" ]; then
     cp target/debug/bananasplit "$app/Contents/MacOS/bananasplit"
@@ -39,4 +39,5 @@ if [ ! -f "$stamp" ] || [ "$(cat "$stamp")" != "$want" ] || [ ! -x "$app/Content
     echo "$want" > "$stamp"
     echo "dev-run: signed $app again (something changed)"
 fi
+rm -f "$new_plist" # exec below replaces this shell: no EXIT trap would run
 exec "$app/Contents/MacOS/bananasplit" "$@"

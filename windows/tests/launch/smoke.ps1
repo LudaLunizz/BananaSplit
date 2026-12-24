@@ -12,15 +12,20 @@
 # - with "Closing the window keeps it running" off, closing the window quits;
 # - the updater asks nothing while it is off, installs a new version in the
 #   place of the running one, and Restart now starts it.
-# Run on a Windows desktop session (CI: windows-latest).
+# CI only (a throw-away Windows runner): it force-quits every bananasplit.exe,
+# restarts Explorer, adds a Windows user and changes the Run key, and its
+# port is the app's own. It refuses to run outside GitHub Actions.
 #
 #   pwsh windows/tests/launch/smoke.ps1 -Exe path\to\bananasplit.exe
 #
-# Uses a throw-away profile folder, so the real settings are not touched.
+# Its BananaSplit uses a throw-away profile folder.
 param(
     [Parameter(Mandatory = $true)][string]$Exe,
     [int]$Port = 8790
 )
+if ($env:GITHUB_ACTIONS -ne 'true') {
+    throw 'smoke.ps1 is for CI only: it kills every bananasplit.exe and Explorer and adds a Windows user'
+}
 $ErrorActionPreference = 'Continue'
 $Exe = (Resolve-Path $Exe).Path
 $base = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { $env:TEMP }

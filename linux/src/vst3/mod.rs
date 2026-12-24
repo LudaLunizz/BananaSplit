@@ -345,7 +345,10 @@ impl Host {
             match &self.strips[s].live {
                 Some(inst) => {
                     let (c, k) = inst.state();
-                    if let Err(e) = write_atomic(&path, &state_bytes(&c, &k)) {
+                    if c.is_empty() {
+                        // getState failed: an empty file would replace the good one
+                        eprintln!("bananasplit: strip {}'s plug-in gave no state; the saved one is kept", s + 1);
+                    } else if let Err(e) = write_atomic(&path, &state_bytes(&c, &k)) {
                         eprintln!("bananasplit: cannot save strip {}'s plug-in: {e}", s + 1);
                     }
                 }
@@ -811,8 +814,7 @@ mod tests {
 
     #[test]
     fn a_plug_in_that_stopped_a_start_stays_off_at_every_later_start() {
-        let dir = std::env::temp_dir().join(format!("bs-vst3-blocked-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = bananasplit_core::scratch::Scratch::new("vst3-blocked");
         let sv = Saved {
             bundle: "/nowhere/Crash.vst3".into(),
             cid: [7; 16],
@@ -825,13 +827,12 @@ mod tests {
         for start in 1..=2 {
             let shared = Shared::new();
             shared.sample_rate.store(48_000, Relaxed);
-            let mut h = Host::new(InsertTap::new(), shared, dir.clone());
+            let mut h = Host::new(InsertTap::new(), shared, dir.path().to_path_buf());
             h.restore();
             let err = h.strips[1].error.as_deref().unwrap_or_default();
             assert!(err.contains("stopped while it loaded Crash"), "start {start}: {err}");
             assert!(!dir.join("loading").exists(), "start {start}");
         }
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

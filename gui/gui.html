@@ -305,7 +305,6 @@ button { cursor: pointer; }
 .rt:hover { color: var(--text); }
 .rt.a[aria-pressed="true"] { color: #0b1015; background: var(--blue); border-color: var(--blue); }
 .rt.b[aria-pressed="true"] { color: #0b1015; background: var(--purple); border-color: var(--purple); }
-.rt.self { visibility: hidden; }
 .rt.loop:not([aria-pressed="true"]) { opacity: .35; cursor: not-allowed; }
 /* a bus's sources: inputs on one line, the other buses below. Pressed: it
    goes straight in; outlined: it only gets here through another bus; glow:
@@ -920,7 +919,6 @@ button { cursor: pointer; }
 .rt:hover { color: var(--text); }
 .rt.a[aria-pressed="true"] { color: #0b1015; background: var(--blue); border-color: var(--blue); }
 .rt.b[aria-pressed="true"] { color: #0b1015; background: var(--purple); border-color: var(--purple); }
-.rt.self { visibility: hidden; }
 .rt.loop:not([aria-pressed="true"]) { opacity: .35; cursor: not-allowed; }
 /* a bus's sources: inputs on one line, the other buses below. Pressed: it
    goes straight in; dashed: it only gets here through another bus; ringed:
@@ -1532,7 +1530,7 @@ useLook(document.documentElement.dataset.look || "classic");
   </section>
 </main>
 <div class="cmenu" id="cmenu" role="menu" hidden></div>
-<div class="cmenu" id="sbmenu" role="menu" hidden>
+<div class="cmenu" id="sbmenu" role="dialog" aria-labelledby="sbmenuh" hidden>
   <h4 id="sbmenuh"></h4>
   <label class="cs" for="sbfile">Sound file: the path of a WAV or MP3</label>
   <form id="sbfilef" style="display:flex;gap:6px;margin:0 6px 4px"><input id="sbfile" spellcheck="false" autocomplete="off" placeholder="/home/you/Sounds/horn.mp3"><button class="hbtn">Load</button></form>
@@ -3022,7 +3020,7 @@ for (const a of PAD_ART) {
   const img = el("img", ""); img.src = "/pad-art/" + a + ".png"; img.alt = "";
   b.append(img);
   b.addEventListener("click", () => {
-    $("sbmenu").hidden = true;
+    closeSbMenu();
     send({ op: "soundboard", pad: sbMenuPad, icon: "art:" + a }, true).then((ok) => { if (ok) sbRefreshSoon(); });
   });
   $("sbart").append(b);
@@ -3062,7 +3060,7 @@ $("sbclear").addEventListener("click", () => {
 $("sbfile").addEventListener("keydown", (e) => { if (e.key !== "Escape") e.stopPropagation(); });
 $("sbiconf").addEventListener("submit", (e) => {
   e.preventDefault();
-  $("sbmenu").hidden = true;
+  closeSbMenu();
   send({ op: "soundboard", pad: sbMenuPad, icon: $("sbicon").value }, true).then((ok) => { if (ok) sbRefreshSoon(); });
 });
 document.addEventListener("click", (e) => { if (!e.target.closest("#sbmenu")) $("sbmenu").hidden = true; });
@@ -3141,7 +3139,7 @@ function buildSceneMenu() {
     b.setAttribute("role", "menuitemradio");
     b.setAttribute("aria-checked", String(name === cur));
     b.append(el("span", "chk", name === cur ? "✓" : ""), document.createTextNode(name));
-    b.addEventListener("click", () => { closeMenus(); hold("scene", 1500); send({ op: "scene", act: "load", name }, false); });
+    b.addEventListener("click", () => { closeMenus(); send({ op: "scene", act: "load", name }, false); });
     m.append(b);
   }
   m.append(el("div", "msep"));
@@ -3806,6 +3804,8 @@ document.addEventListener("keydown", (e) => {
   }
   if (e.altKey || e.metaKey || document.querySelector("dialog[open]")) return;
   if (t && (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA")) return;
+  // in a menu the keys belong to it: M must not mute the selected strip
+  if (t && t.closest && t.closest(".menu, .cmenu, #sbmenu")) return;
   const u = ui[selected];
   const k = e.key;
   // a held key must not flip a switch 30 times a second (only the strip keys repeat)
@@ -3821,11 +3821,11 @@ document.addEventListener("keydown", (e) => {
   else if (k === "]") select(selected + 1);
   else if (k === "F2") startRename(u);
   else if (k === "p" || k === "P") showPads(!padsShown());
-  else if (k >= "1" && k <= "8" && k.length === 1 && u.routes && u.routes.filter((r) => !r.hidden)[+k - 1] && !(t && t.closest && t.closest(".menu, .cmenu"))) u.routes.filter((r) => !r.hidden)[+k - 1].click();
-  // a bus card: its "From" row in order, 1-6 the inputs, 7 8 9 0 the
-  // other four buses (the same as a click: a send into it, or refused if
-  // it would close a loop)
-  else if (k >= "0" && k <= "9" && k.length === 1 && u.srcKeys && !(t && t.closest && t.closest(".menu, .cmenu"))) u.srcKeys[(+k + 9) % 10].click();
+  else if (k >= "1" && k <= "8" && k.length === 1 && u.routes && u.routes.filter((r) => !r.hidden)[+k - 1]) u.routes.filter((r) => !r.hidden)[+k - 1].click();
+  // a bus card: 1-9 and 0 its "From" row in order, the inputs and then the
+  // other buses (the same as a click: a send into it, or refused if it
+  // would close a loop)
+  else if (k >= "0" && k <= "9" && k.length === 1 && u.srcKeys && u.srcKeys[(+k + 9) % 10]) u.srcKeys[(+k + 9) % 10].click();
   else return;
   e.preventDefault();
 });
@@ -4078,15 +4078,15 @@ function render(S) {
       const curT = document.documentElement.dataset.theme || "auto";
       if (curT !== t) applyTheme(t);
       document.querySelectorAll("[data-theme-v]").forEach((b) => setPressed(b, b.dataset.themeV === t));
-  }
-  // (compared with the look the server sent last: a look this page does not have shows Classic)
-  if (!held("look") && S.app.look && S.app.look !== lookSent) { lookSent = S.app.look; applyLook(S.app.look); }
-  if (!held("zoom") && S.app.zoom !== userZoom) { userZoom = S.app.zoom; layout(); }
-  if (!held("autostart")) setChecked($("m-autostart"), S.app.autostart);
-  if (!held("tray")) setChecked($("m-tray"), S.app.closeToTray);
-  if (!held("devlevels")) setChecked($("m-devlevels"), S.app.deviceLevels !== false);
-  if ($("m-install").hidden !== S.app.installed) $("m-install").hidden = S.app.installed;
-  setTitle($("m-tray"), S.app.tray ? "" : MAC ? "No menu bar icon here: closing the window quits BananaSplit" : "No tray here: closing the window minimizes it instead");
+    }
+    // (compared with the look the server sent last: a look this page does not have shows Classic)
+    if (!held("look") && S.app.look && S.app.look !== lookSent) { lookSent = S.app.look; applyLook(S.app.look); }
+    if (!held("zoom") && S.app.zoom !== userZoom) { userZoom = S.app.zoom; layout(); }
+    if (!held("autostart")) setChecked($("m-autostart"), S.app.autostart);
+    if (!held("tray")) setChecked($("m-tray"), S.app.closeToTray);
+    if (!held("devlevels")) setChecked($("m-devlevels"), S.app.deviceLevels !== false);
+    if ($("m-install").hidden !== S.app.installed) $("m-install").hidden = S.app.installed;
+    setTitle($("m-tray"), S.app.tray ? "" : MAC ? "No menu bar icon here: closing the window quits BananaSplit" : "No tray here: closing the window minimizes it instead");
   }
   // the first start: the "Virtual cables" window opens by itself, once
   if (S.app.welcome && !welcomed) { welcomed = true; $("cab-welcome").hidden = false; openCables(); }
@@ -4615,7 +4615,7 @@ $("eqreset").addEventListener("click", () => {
 // [config key, label, unit, min, max, default]: the same table as dynamics.rs
 const GATE_SPEC = [["gate_threshold", "Threshold", "dB", -80, 0, -50], ["gate_range", "Range", "dB", -80, 0, -80], ["gate_attack", "Attack", "ms", 0.1, 50, 1], ["gate_hold", "Hold", "ms", 0, 2000, 100], ["gate_release", "Release", "ms", 5, 4000, 200]];
 const DN_SPEC = [["denoise_amount", "Amount", "%", 0, 100, 100]];
-const DUCK_SPEC = [["duck_key", "Key strip", "", 1, 6, 1], ["duck_threshold", "Threshold", "dB", -80, 0, -40], ["duck_depth", "Depth", "dB", -60, 0, -15], ["duck_attack", "Attack", "ms", 1, 1000, 30], ["duck_hold", "Hold", "ms", 0, 3000, 300], ["duck_release", "Release", "ms", 10, 5000, 800]];
+const DUCK_SPEC = [["duck_key", "Key strip", "", 1, NUM_STRIPS, 1], ["duck_threshold", "Threshold", "dB", -80, 0, -40], ["duck_depth", "Depth", "dB", -60, 0, -15], ["duck_attack", "Attack", "ms", 1, 1000, 30], ["duck_hold", "Hold", "ms", 0, 3000, 300], ["duck_release", "Release", "ms", 10, 5000, 800]];
 const CG_SPEC = [["clipguard_ceiling", "Ceiling", "dB", -24, 0, -1]];
 const COMP_SPEC = [["comp_threshold", "Threshold", "dB", -60, 0, -18], ["comp_ratio", "Ratio", ":1", 1, 20, 3], ["comp_knee", "Knee", "dB", 0, 24, 6], ["comp_attack", "Attack", "ms", 0.1, 200, 10], ["comp_release", "Release", "ms", 10, 4000, 150], ["comp_makeup", "Make-up", "dB", 0, 24, 0]];
 let dynCh = -1;
@@ -4848,6 +4848,7 @@ async function fxRefresh() {
   fxPaintPills();
   if (fxCh >= 0) fxFillPicker();
 }
+const fxKey = (p) => p.path + "\n" + p.class;
 function fxFillPicker() {
   const sel = $("fxsel");
   const st = (fxAll && fxAll.strips && fxAll.strips[fxCh]) || {};
@@ -4861,15 +4862,15 @@ function fxFillPicker() {
     first.value = "";
     sel.append(first);
     const groups = new Map();
-    list.forEach((p, i) => {
+    list.forEach((p) => {
       const v = p.vendor || "Other";
       if (!groups.has(v)) { const g = el("optgroup"); g.label = v; groups.set(v, g); sel.append(g); }
       const o = el("option", null, p.name + (p.sub ? "  (" + p.sub.replace(/\|/g, ", ") + ")" : ""));
-      o.value = String(i);
+      o.value = fxKey(p); // not the list position: a rescan may reorder the list
       if (p.path === st.path && p.class === st.class) o.selected = true;
       groups.get(v).append(o);
     });
-    if (keep && sel.querySelector('option[value="' + keep + '"]')) sel.value = keep;
+    if (keep && [...sel.options].some((o) => o.value === keep)) sel.value = keep;
   }
   $("fxload").disabled = !(fxAll && fxAll.scanned && list.length);
 }
@@ -5008,7 +5009,7 @@ $("fxscan").addEventListener("click", async () => {
   await fxAct({ a: "scan" }, false);
 });
 $("fxload").addEventListener("click", async () => {
-  const p = fxAll && fxAll.plugins && fxAll.plugins[Number($("fxsel").value)];
+  const p = fxAll && fxAll.plugins && fxAll.plugins.find((q) => fxKey(q) === $("fxsel").value);
   if (!p || $("fxsel").value === "" || fxCh < 0) return;
   setText($("fxinfo"), "Trying " + p.name + "…");
   $("fxload").disabled = true;
@@ -5578,7 +5579,6 @@ const EGG = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/4gIoSUNDX1BST0ZJ
   const box = document.getElementById("eggbox"), img = document.getElementById("eggimg");
   const hide = () => { box.hidden = true; };
   document.getElementById("egg").addEventListener("click", () => {
-    if (!EGG) return;
     if (!img.src) img.src = EGG;
     box.hidden = false;
   });

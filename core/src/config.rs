@@ -165,8 +165,8 @@ pub struct RecorderConfig {
     pub mode: Mode,
     /// Minutes per file (0 = no time limit).
     pub split_minutes: u32,
-    /// Linked channels, same bit layout as [`Shared::rec_links`]: bits 0-5
-    /// are the strips, then V1 .. B2 (`links`).
+    /// Linked channels, same bit layout as [`Shared::rec_links`]: bits 0-7
+    /// are the strips, then V1 .. B3 (`links`).
     pub links: u16,
     /// Buses the player plays into (bit b = bus b).
     pub play_to: u8,

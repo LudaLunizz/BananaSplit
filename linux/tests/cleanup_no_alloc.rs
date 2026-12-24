@@ -56,6 +56,7 @@ static A: Counting = Counting;
 #[test]
 fn cleanup_never_allocates() {
     let sh = Shared::new();
+    sh.off.store(0); // every channel in use: strips 7-8, V4, V5 and B3 too
     let mut eng = Engine::new(sh.clone());
     eng.set_sample_rate(48_000);
     for s in 0..NUM_STRIPS {

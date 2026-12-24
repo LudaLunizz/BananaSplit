@@ -7,7 +7,7 @@ set -e
 BIN=$(realpath "$1")
 E2E=$(cd "$(dirname "$0")/../../linux/tests/e2e" && pwd)
 cargo test --locked --test live --no-run
-[ -f "$E2E/libjack.so.0" ] || gcc -shared -fPIC -O2 -o "$E2E/libjack.so.0" "$E2E/mockjack.c" -lpthread -lm
+gcc -shared -fPIC -O2 -o "$E2E/libjack.so.0" "$E2E/mockjack.c" -lpthread -lm
 T=$(mktemp -d)
 mkdir -p "$T/.config/bananasplit"
 printf '[global]\ncreate_cables = false\n[gui]\nlisten =\n[recorder]\nfolder = %s/rec\nlinks = A1\n' "$T" \

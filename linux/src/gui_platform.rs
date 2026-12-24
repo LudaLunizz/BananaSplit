@@ -25,8 +25,8 @@ pub fn peer_is_ours(peer: SocketAddr, us: SocketAddr) -> Option<bool> {
     // whole list) only when the kernel cannot be asked.
     match crate::sockdiag::owner(peer, us) {
         Ok(crate::sockdiag::Answer::Uid(uid)) => return Some(uid == crate::sys::uid()),
-        Ok(crate::sockdiag::Answer::Unknown) => return None,
-        Err(()) => {}
+        // "no such socket" is also what a kernel without tcp_diag answers: /proc decides
+        Ok(crate::sockdiag::Answer::Unknown) | Err(()) => {}
     }
     let t4 = crate::sys::read_text("/proc/net/tcp");
     ours_in(t4.as_deref(), || crate::sys::read_text("/proc/net/tcp6"), peer, us, crate::sys::uid())

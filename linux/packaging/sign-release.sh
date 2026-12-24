@@ -96,25 +96,31 @@ case "${1:-}" in
     # Only files built from the commit the tag names in this clone are
     # signed: someone who got into the GitHub account could move the tag
     # there, or run an altered release.yml from a branch.
-    COMMIT=$(git -C "$HERE" rev-parse --verify --quiet "$TAG^{commit}") \
-      || fail "no tag $TAG in this clone ($HERE): make or fetch it first"
+    COMMIT=$(git -C "$HERE" rev-parse --verify --quiet "refs/tags/$TAG^{commit}") \
+      || fail "no tag $TAG in this clone ($HERE): tag the commit you checked (do not fetch GitHub's tag)"
+    # the release, its notes and its source archives follow GitHub's tag
+    REMOTE=$(gh api "repos/$REPO/commits/$TAG" --jq .sha) || fail "GitHub has no $TAG"
+    [ "$REMOTE" = "$COMMIT" ] || fail "GitHub's $TAG is $REMOTE, not this clone's $COMMIT"
     WORK=$(mktemp -d)
     trap 'rm -rf "$WORK"' EXIT
     NAME="bananasplit-$TAG"
-    # The files release.yml left for the tag (the newest run, if it ran more
-    # than once), into $1: only from a finished, successful run of
-    # release.yml in this repository (a pull request's run could leave files
-    # of the same name) that built $COMMIT. Sets RUN; empty when there are
-    # none (expired after 90 days, or not run).
+    # The files release.yml left for the tag, into $1: from the newest
+    # finished, successful run of release.yml in this repository (a pull
+    # request's run could leave files of the same name) that built $COMMIT;
+    # newer runs of something else (a dispatch from main) are passed over.
+    # Sets RUN; empty when there are none (expired after 90 days, or not run).
     run_files() {
-      RUN=$(gh api "repos/$REPO/actions/artifacts?name=$NAME" \
-        --jq '[.artifacts[] | select(.expired | not)] | sort_by(.created_at) | last | .workflow_run.id // empty')
-      [ -n "$RUN" ] || return 0
-      FROM=$(run_from "$RUN")
-      case "$FROM" in
-        ".github/workflows/release.yml push success $REPO $COMMIT" | ".github/workflows/release.yml workflow_dispatch success $REPO $COMMIT") ;;
-        *) fail "$NAME is from run $RUN ($FROM), not a successful run of release.yml on $TAG's commit $COMMIT (start a rebuild with --ref $TAG)" ;;
-      esac
+      RUNS=$(gh api "repos/$REPO/actions/artifacts?name=$NAME" \
+        --jq '[.artifacts[] | select(.expired | not)] | sort_by(.created_at) | reverse | .[].workflow_run.id')
+      RUN=
+      [ -n "$RUNS" ] || return 0
+      for R in $RUNS; do
+        FROM=$(run_from "$R") || continue
+        case "$FROM" in
+          ".github/workflows/release.yml push success $REPO $COMMIT" | ".github/workflows/release.yml workflow_dispatch success $REPO $COMMIT") RUN=$R; break ;;
+        esac
+      done
+      [ -n "$RUN" ] || fail "$NAME is from run(s) $RUNS (newest: $FROM), not a successful run of release.yml on $TAG's commit $COMMIT (start a rebuild with --ref $TAG)"
       gh run download "$RUN" --repo "$REPO" --name "$NAME" --dir "$1"
     }
     # what built run $1: ".github/workflows/release.yml <event> <result> <repository> <commit>"
@@ -148,11 +154,12 @@ case "${1:-}" in
         --jq '[.artifacts[] | select(.expired | not)] | sort_by(.created_at) | reverse | .[].workflow_run.id')
       MATCH=
       CHECKED=0
+      OTHER=
       for RUN in $RUNS; do
         FROM=$(run_from "$RUN") || continue
         case "$FROM" in
           ".github/workflows/release.yml push success $REPO $COMMIT" | ".github/workflows/release.yml workflow_dispatch success $REPO $COMMIT") ;;
-          *) continue ;;
+          *) OTHER="$OTHER $RUN"; continue ;;
         esac
         # (one that cannot be downloaded: try the next)
         gh run download "$RUN" --repo "$REPO" --name "$NAME" --dir "$WORK/run-$RUN" || continue
@@ -170,6 +177,9 @@ case "${1:-}" in
         echo "$TAG's SHA256SUMS.txt is the one release.yml run $MATCH built"
       elif [ "$CHECKED" -gt 0 ]; then
         fail "$TAG's SHA256SUMS.txt is not one that a successful release.yml run built"
+      elif [ -n "$OTHER" ]; then
+        # only builds of something else are left: never sign unchecked then
+        fail "the only release.yml files for $TAG are from runs of other commits or failed runs:$OTHER"
       elif [ "${BANANASPLIT_SIGN_UNCHECKED:-}" != 1 ]; then
         fail "no files of release.yml left for $TAG to compare its SHA256SUMS.txt with (they expire after 90 days); check its checksums another way, then run again with BANANASPLIT_SIGN_UNCHECKED=1"
       fi
@@ -179,7 +189,11 @@ case "${1:-}" in
       echo "uploaded SHA256SUMS.txt and its .sig to $TAG; untick pre-release when it is ready for everyone"
       exit 0
     fi
-    # No release yet: make it from the files the release workflow left.
+    # No release yet: only for a commit whose CI passed (release.yml runs no
+    # tests, and a later push to main can cancel the commit's own CI run)
+    GREEN=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$COMMIT&status=success" --jq '.total_count')
+    [ "${GREEN:-0}" -gt 0 ] || fail "CI (ci.yml) has not passed on $TAG's commit $COMMIT: run it there first"
+    # Make it from the files the release workflow left.
     run_files "$WORK/files"
     [ -n "$RUN" ] || fail "no release files for $TAG: has the release workflow finished for it?"
     cd "$WORK/files"

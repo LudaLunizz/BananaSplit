@@ -29,7 +29,6 @@ pub const ROWS: usize = NUM_STRIPS + NUM_BUSES;
 /// The screen is laid out for at least this many columns.
 pub const MIN_COLS: usize = 80;
 const METER_W: usize = 9; // (10 before the D column)
-const NAME_W: usize = 15;
 const MAX_NAME_W: usize = 32;
 const FLOOR_DB: f32 = -60.0;
 const DECAY_DB_PER_FRAME: f32 = 1.5; // ~45 dB/s at 30 fps
@@ -203,6 +202,12 @@ fn shown(sh: &Shared) -> Vec<usize> {
 /// The buses in use (the route columns, keys 1, 2, ... in order).
 fn shown_buses(sh: &Shared) -> Vec<usize> {
     shown(sh).into_iter().filter_map(|c| c.checked_sub(NUM_STRIPS)).collect()
+}
+
+/// More rows than the classic 6 + 5: the blank line, the bus separator and
+/// the key help make room, so the screen still fits 80x24.
+fn crowded(sh: &Shared) -> bool {
+    shown(sh).len() > 11
 }
 
 /// The shown row `step` rows away from `sel` (wrapping or held at the ends).
@@ -568,9 +573,10 @@ impl View {
         }
     }
 
-    /// Width of the NAME column for the current terminal width.
-    fn name_w(&self) -> usize {
-        NAME_W + self.cols.saturating_sub(MIN_COLS).min(MAX_NAME_W - NAME_W)
+    /// Width of the NAME column for the current terminal width and `buses`
+    /// route columns: what the row leaves over (15 at 80 columns and 5 buses).
+    fn name_w(&self, buses: usize) -> usize {
+        self.cols.max(MIN_COLS).saturating_sub(50 + 3 * buses).clamp(6, MAX_NAME_W)
     }
 
     /// Draw the whole screen for the current page as one string of ANSI
@@ -581,11 +587,12 @@ impl View {
         o.push_str("\x1b[H");
         let line_end = "\x1b[0m\x1b[K\n";
         let cols = self.cols.max(MIN_COLS);
-        let nw = self.name_w();
         // sel+id+link, name, gain, two meters, peak, flags, routes (3 columns a bus)
         let buses = shown_buses(sh);
-        let row_w = 4 + 1 + nw + 1 + 6 + 2 + METER_W + 1 + METER_W + 6 + 9 + 2 + 3 * buses.len() - 1; // 79 at 80 cols, 5 buses
+        let nw = self.name_w(buses.len());
+        let row_w = 4 + 1 + nw + 1 + 6 + 2 + METER_W + 1 + METER_W + 6 + 9 + 2 + 3 * buses.len() - 1; // 79 at 80 cols
         let strips = shown(sh).len() - buses.len();
+        let crowded = crowded(sh);
 
         let period_ms =
             if info.sample_rate > 0 { info.buffer_size as f64 * 1000.0 / info.sample_rate as f64 } else { 0.0 };
@@ -623,7 +630,9 @@ impl View {
             Page::Eq => self.render_eq(&mut o, sh, cfg, info, cols),
         }
 
-        let _ = write!(o, "{line_end}");
+        if !crowded {
+            let _ = write!(o, "{line_end}");
+        }
         let sel_name =
             if self.sel < NUM_STRIPS { &cfg.strips[self.sel].name } else { &cfg.buses[self.sel - NUM_STRIPS].name };
         let conn_text = conn.get(self.sel).map_or("", String::as_str);
@@ -638,6 +647,7 @@ impl View {
             let _ = write!(o, " \x1b[2m ○ rec \x1b[0m \x1b[2m{rec_text}{line_end}");
         }
         match self.page {
+            Page::Mixer if crowded => {}
             Page::Mixer => {
                 let _ = write!(
                     o,
@@ -678,7 +688,7 @@ impl View {
         o
     }
 
-    /// The 13 lines of the mixer table (header, 6 strips, separator, 5 buses).
+    /// The lines of the mixer table: header, the strips in use, separator, the buses in use.
     fn render_mixer(&self, o: &mut String, sh: &Shared, cfg: &Config, nw: usize, row_w: usize, buses: &[usize]) {
         let line_end = "\x1b[0m\x1b[K\n";
         let ids: Vec<&str> = buses.iter().map(|&b| BUS_IDS[b]).collect();
@@ -698,7 +708,7 @@ impl View {
         let links = sh.rec_links.load(Relaxed);
         let first_bus = NUM_STRIPS + buses.first().copied().unwrap_or(0);
         for r in shown(sh) {
-            if r == first_bus {
+            if r == first_bus && !crowded(sh) {
                 let _ = write!(o, "\x1b[2m  ── buses {}{line_end}", "─".repeat(row_w - 11));
             }
             let selected = r == self.sel;
@@ -1027,6 +1037,30 @@ mod tests {
             assert!(text_width(line) < cols, "{} cols (limit {}): {line}", text_width(line), cols - 1);
         }
         plain.lines().map(str::to_string).collect()
+    }
+
+    #[test]
+    fn eight_strips_and_eight_buses_fit_80_by_24() {
+        let sh = Shared::default();
+        sh.off.store(0);
+        let cfg = Config::default();
+        let info = Info {
+            client: "BananaSplit",
+            sample_rate: 48000,
+            buffer_size: 128,
+            cpu: 1.0,
+            xruns: 0,
+            oversize: 0,
+            panics: 0,
+            lat_in: 128,
+            lat_out: 128,
+            cables: 8,
+            vban: "",
+        };
+        let v = View { status: "x".repeat(200), ..View::default() };
+        let lines = fits(&v.render(&sh, &cfg, &info, &[]), 80);
+        assert!(lines.len() < 24, "{} rows: {lines:#?}", lines.len());
+        assert!(lines.iter().any(|l| l.contains("B3")), "every bus has a column");
     }
 
     #[test]

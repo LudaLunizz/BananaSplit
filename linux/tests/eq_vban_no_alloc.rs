@@ -57,6 +57,7 @@ static A: Counting = Counting;
 #[test]
 fn eq_and_vban_never_allocate() {
     let sh = Shared::new();
+    sh.off.store(0); // every channel in use: strips 7-8, V4, V5 and B3 too
     let tap = VbanTap::new();
     let mut eng = Engine::new(sh.clone());
     eng.set_sample_rate(48_000);
@@ -79,7 +80,7 @@ fn eq_and_vban_never_allocate() {
         let s = cycle % NUM_STRIPS;
         sh.strips[s].gain_db.store(-((cycle % 60) as f32));
         sh.strips[s].mute.store(cycle % 7 == 0, SeqCst);
-        sh.strips[s].routes.store((cycle % 32) as u8, SeqCst);
+        sh.strips[s].routes.store((cycle % 256) as u8, SeqCst);
         // EQ: move every parameter of some band of some channel
         let ch = cycle % (NUM_STRIPS + NUM_BUSES);
         let b = &sh.eq(ch).bands[cycle % BANDS];

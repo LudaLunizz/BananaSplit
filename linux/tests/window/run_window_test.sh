@@ -29,12 +29,14 @@ fi
 
 T=$(mktemp -d)
 mkdir -p "$T/webkit" "$T/home" "$T/fakebin"
+mkdir -m 700 "$T/run"
 gcc -shared -fPIC -O2 -o "$T/webkit/libwebkit2gtk-4.1.so.0" "$HERE/mockwebkit.c" $(pkg-config --cflags --libs gobject-2.0 glib-2.0) \
   "$(pkg-config --variable=libdir gobject-2.0 2>/dev/null || echo /usr/lib/x86_64-linux-gnu)/libgtk-3.so.0"
-[ -f "$ROOT/tests/e2e/libjack.so.0" ] || gcc -shared -fPIC -O2 -o "$ROOT/tests/e2e/libjack.so.0" "$ROOT/tests/e2e/mockjack.c" -lpthread -lm
+gcc -shared -fPIC -O2 -o "$ROOT/tests/e2e/libjack.so.0" "$ROOT/tests/e2e/mockjack.c" -lpthread -lm
 printf '#!/bin/sh\necho "$@" >> "%s"\n' "$T/browser.log" > "$T/fakebin/chromium"
 chmod +x "$T/fakebin/chromium"
-export HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config" XDG_DATA_HOME="$T/home/.local/share" XDG_CACHE_HOME="$T/home/.cache"
+# its own runtime folder too: the port note and token there would replace a running BananaSplit's
+export HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config" XDG_DATA_HOME="$T/home/.local/share" XDG_CACHE_HOME="$T/home/.cache" XDG_RUNTIME_DIR="$T/run"
 export MOCKJACK_REPORT="$T/report.txt" MOCKJACK_REALTIME=1 MOCKJACK_CYCLES=100000000 NO_AT_BRIDGE=1 GDK_BACKEND=x11
 export MOCKWEBKIT_LOG="$T/webkit.log" MOCKWEBKIT_FIRE=context-menu,load-failed PATH="$T/fakebin:$PATH"
 unset WAYLAND_DISPLAY XDG_ACTIVATION_TOKEN DESKTOP_STARTUP_ID

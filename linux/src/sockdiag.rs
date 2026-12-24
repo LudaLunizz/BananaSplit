@@ -8,6 +8,8 @@
 //! ([`request`], [`reply`]), so their layout is tested without a socket.
 //! When the kernel cannot be asked (no `inet_diag`, a sandbox that forbids
 //! netlink) [`owner`] says so and the caller reads `/proc/net/tcp` as before.
+//! A kernel without `tcp_diag` answers "no such socket" (ENOENT) to every
+//! question, so the caller reads `/proc` after that answer too.
 
 use std::ffi::c_int;
 use std::fs::File;
@@ -158,13 +160,13 @@ mod tests {
     }
 
     /// A real connection: the kernel names this process's user for both ends,
-    /// and nothing for one that does not exist. (Skipped where netlink is not allowed.)
+    /// and nothing for one that does not exist. Tests run where netlink is allowed (CI, a desktop).
     #[test]
     fn the_kernel_names_the_owner_of_a_real_connection() {
         let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let c = TcpStream::connect(l.local_addr().unwrap()).unwrap();
         let (srv, _) = l.accept().unwrap();
-        let Ok(a) = owner(c.local_addr().unwrap(), c.peer_addr().unwrap()) else { return };
+        let a = owner(c.local_addr().unwrap(), c.peer_addr().unwrap()).expect("the kernel answers over netlink");
         assert_eq!(a, Answer::Uid(crate::sys::uid()), "the client's end");
         assert_eq!(owner(srv.local_addr().unwrap(), srv.peer_addr().unwrap()), Ok(Answer::Uid(crate::sys::uid())));
         drop((c, srv));

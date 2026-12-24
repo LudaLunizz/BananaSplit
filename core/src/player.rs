@@ -675,7 +675,7 @@ impl TakeInfo {
     /// Returns a message when the file cannot be read or is not a WAV or MP3 file.
     pub fn of_file(path: &Path) -> Result<TakeInfo, String> {
         let info = FileInfo::read(path)?;
-        let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
+        let meta = std::fs::metadata(path).map_err(|e| e.to_string())?; // lint-allow(flattened-error): the error type here is a String shown to the user
         let name = path.file_stem().and_then(|n| n.to_str()).unwrap_or("sound").to_string();
         Ok(TakeInfo {
             key: name.clone(),

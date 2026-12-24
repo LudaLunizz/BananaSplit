@@ -72,7 +72,8 @@ def main():
                         struct.pack_into("<H", data, vs["off"] + 2 * i, 1)
                     # unlink this entry from the chain
                     if prev is None:
-                        struct.pack_into("<I", data, o + 8, vn_aux + vna_next if vna_next else 0)
+                        # (from `a`, not the old vn_aux: an earlier head entry may be gone already)
+                        struct.pack_into("<I", data, o + 8, (a - o) + vna_next if vna_next else 0)
                     else:
                         pa = prev
                         p_next, = struct.unpack_from("<I", data, pa + 12)

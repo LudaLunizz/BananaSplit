@@ -60,12 +60,9 @@ pub fn key(clients: &[String], physical: &[String]) -> Option<String> {
 }
 
 /// `OnePlus Nord Buds 3 Pro-283` → `OnePlus Nord Buds 3 Pro`: the number
-/// changes when the device reconnects.
+/// changes when the device reconnects. `HDMI-2` keeps its name.
 fn strip_serial(c: &str) -> &str {
-    match c.rsplit_once('-') {
-        Some((name, n)) if !name.is_empty() && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => name,
-        _ => c,
-    }
+    crate::devices::numbered(c).unwrap_or(c)
 }
 
 fn parse(text: &str) -> BTreeMap<(usize, String), Levels> {
@@ -95,7 +92,15 @@ impl DeviceLevels {
     /// The levels next to the config file `config`.
     pub fn load(config: &Path) -> DeviceLevels {
         let path = config.parent().map_or_else(|| PathBuf::from(FILE), |d| d.join(FILE));
-        let slots = std::fs::read_to_string(&path).map(|t| parse(&t)).unwrap_or_default();
+        let slots = match std::fs::read_to_string(&path) {
+            Ok(t) => parse(&t),
+            Err(e) => {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    eprintln!("bananasplit: {}: {e}; starting without saved device levels", path.display());
+                }
+                Default::default()
+            }
+        };
         DeviceLevels { path, slots, current: Default::default(), pending: Default::default(), dirty: false }
     }
 
@@ -201,6 +206,8 @@ mod tests {
         assert_eq!(key(&[], &devs), None);
         assert_eq!(strip_serial("USB-"), "USB-");
         assert_eq!(strip_serial("-12"), "-12");
+        let hdmi: Vec<String> = vec!["HDMI-1".into(), "HDMI-2".into()];
+        assert_eq!(key(&hdmi[..1], &hdmi), Some("HDMI-1".into()), "two outputs, two slots");
     }
 
     #[test]
@@ -249,8 +256,7 @@ mod tests {
 
     #[test]
     fn buds_get_their_own_levels_and_the_speakers_theirs_back() {
-        let dir = std::env::temp_dir().join(format!("bs-devlevels-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = bananasplit_core::scratch::Scratch::new("devlevels");
         let mut d = DeviceLevels::load(&dir.join("bananasplit.ini"));
         let (spk, both) = (Some("Spk".to_string()), Some("Buds + Spk".to_string()));
         assert_eq!(settled(&mut d, 0, None, lv(0.0, 12.0)), None); // nothing connected yet
@@ -265,13 +271,11 @@ mod tests {
         let mut e = DeviceLevels::load(&dir.join("bananasplit.ini"));
         assert_eq!(e.slots, d.slots);
         assert_eq!(settled(&mut e, 0, both, lv(0.0, 12.0)), Some(lv(-16.0, -23.0))); // at the start too
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn levels_set_in_the_terminal_view_win_at_the_next_start() {
-        let dir = std::env::temp_dir().join(format!("bs-devlevels-keep-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = bananasplit_core::scratch::Scratch::new("devlevels-keep");
         let ini = dir.join("bananasplit.ini");
         std::fs::write(dir.join(FILE), "V1 -16.0 -23.0 Spk\n").unwrap();
         let mut t = DeviceLevels::load(&ini);
@@ -280,7 +284,6 @@ mod tests {
         t.save().unwrap();
         let mut g = DeviceLevels::load(&ini);
         assert_eq!(settled(&mut g, 0, Some("Spk".into()), lv(-30.0, -40.0)), None, "nothing put back over it");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

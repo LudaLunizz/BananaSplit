@@ -50,6 +50,7 @@ static A: Counting = Counting;
 #[test]
 fn process_never_allocates() {
     let sh = Shared::new();
+    sh.off.store(0); // every channel in use: strips 7-8, V4, V5 and B3 too
     let mut eng = Engine::new(sh.clone());
     let input = vec![0.25f32; 4096];
     let mut outs_store = vec![vec![0.0f32; 4096]; NUM_BUSES * 2];
@@ -63,11 +64,11 @@ fn process_never_allocates() {
         sh.strips[s].mute.store(cycle % 7 == 0, SeqCst);
         sh.strips[s].solo.store(cycle % 11 == 0, SeqCst);
         sh.strips[s].mono.store(cycle % 3 == 0, SeqCst);
-        sh.strips[s].routes.store((cycle % 32) as u8, SeqCst);
+        sh.strips[s].routes.store((cycle % 256) as u8, SeqCst);
         sh.buses[cycle % NUM_BUSES].mute.store(cycle % 5 == 0, SeqCst);
         // bus sends, loops included (the engine must keep them open), and
         // the server changing its sample rate under the EQs
-        sh.buses[cycle % NUM_BUSES].routes.store((cycle.wrapping_mul(13) % 32) as u8, SeqCst);
+        sh.buses[cycle % NUM_BUSES].routes.store((cycle.wrapping_mul(13) % 256) as u8, SeqCst);
         if cycle % 250 == 0 {
             sh.sample_rate.store([44_100, 48_000, 96_000, 0][cycle / 250 % 4], SeqCst);
             sh.strips[s].eq.on.store(true, SeqCst);

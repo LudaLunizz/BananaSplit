@@ -9,7 +9,7 @@ export MOCKJACK_REPORT="$TMP/report.txt"
 LD_LIBRARY_PATH="$HERE" "$BIN" --headless --config "$TMP/bananasplit.ini" 2>"$TMP/stderr.txt" &
 PID=$!
 sleep 7
-kill -INT $PID; wait $PID; RC=$?
+kill -INT $PID 2>/dev/null || true; RC=0; wait $PID || RC=$?
 cat "$TMP/stderr.txt"; cat "$MOCKJACK_REPORT"
 fail() {
   echo "E2E FAIL: $1"
@@ -39,7 +39,7 @@ export MOCKJACK_REPORT="$TMP/report.txt"
 LD_LIBRARY_PATH="$HERE" "$BIN" --headless --config "$TMP/bananasplit.ini" 2>"$TMP/stderr.txt" &
 PID=$!
 sleep 7
-kill -INT $PID; wait $PID; RC=$?
+kill -INT $PID 2>/dev/null || true; RC=0; wait $PID || RC=$?
 [ $RC -eq 0 ] || { cat "$TMP/stderr.txt"; fail "gate: exit code $RC"; }
 grep -q "^SIGNAL cycle=500 frame=77 BananaSplit:A1_L -> system:playback_1 value=0.125050$" "$MOCKJACK_REPORT" || { cat "$MOCKJACK_REPORT"; fail "gate: A1_L"; }
 grep -q "^SIGNAL cycle=500 frame=77 BananaSplit:B1_L -> OBS:input_1 value=0.000050$" "$MOCKJACK_REPORT" || fail "gate: B1_L"
@@ -53,7 +53,7 @@ export PACTL_LOG="$TMP/pactl.log" MOCKJACK_REPORT="$TMP/report.txt" MOCKJACK_CAB
 PATH="$HERE/fakebin:$PATH" LD_LIBRARY_PATH="$HERE" "$BIN" --headless 2>"$TMP/stderr.txt" &
 PID=$!
 sleep 2
-kill -TERM $PID; wait $PID; RC=$?
+kill -TERM $PID 2>/dev/null || true; RC=0; wait $PID || RC=$?
 [ $RC -eq 0 ] || fail "cables: exit code $RC"
 grep -q "^pactl unload-module 7$" "$PACTL_LOG" || fail "stale cable not removed"
 grep -q "unload-module 9" "$PACTL_LOG" && fail "removed a module that is not ours"

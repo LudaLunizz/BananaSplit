@@ -149,9 +149,8 @@ jobs:
     # Signing and notarizing happen only when the maintainer's Developer ID
     # secrets exist (macos/packaging/SIGNING.md); without them every step
     # below that checks MACOS_CERTIFICATE is skipped and the app is signed
-    # ad hoc, as before.
-    env:
-      MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+    # ad hoc, as before. Everything is compiled before the secrets are
+    # touched, so no build script or proc macro runs with the identity usable.
     defaults:
       run:
         working-directory: macos
@@ -172,9 +171,24 @@ jobs:
             exit 1
           fi
 
-      - name: Import the Developer ID certificate
-        if: env.MACOS_CERTIFICATE != ''
+      - name: Build (before any secret is read)
         env:
+          MACOSX_DEPLOYMENT_TARGET: "11.0" # as bundle.sh, so its own build finds nothing to do
+        run: |
+          for t in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build --locked --release --target "$t"
+          done
+
+      - name: Is there a Developer ID?
+        id: cert
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+        run: if [ -n "$MACOS_CERTIFICATE" ]; then echo "signing=yes" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Import the Developer ID certificate
+        if: steps.cert.outputs.signing == 'yes'
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
           MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
         run: |
           kc="$RUNNER_TEMP/signing.keychain-db"
@@ -197,7 +211,7 @@ jobs:
           echo "NOTARY_KEYCHAIN=$kc" >> "$GITHUB_ENV"
 
       - name: Store the notary credentials
-        if: env.MACOS_CERTIFICATE != ''
+        if: steps.cert.outputs.signing == 'yes'
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -232,7 +246,7 @@ jobs:
           if-no-files-found: error
 
       - name: Remove the signing keychain
-        if: always() && env.MACOS_CERTIFICATE != ''
+        if: always() && steps.cert.outputs.signing == 'yes'
         run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
 
   # The workflow doesn't publish the release: linux/packaging/sign-release.sh

@@ -181,7 +181,7 @@ The recorder can take any combination of the channels in use, numbered the same 
 * **Formats:** MP3 (default), at 320 kbit/s unless `bitrate =` says 128, 160, 192, 224 or 256; or 16-bit, 24-bit or 32-bit float WAV. MP3 and 16- and 24-bit files clip anything above full scale, and the GUI and terminal UI warn you when that happens; 32-bit float keeps it. 16-bit WAV is dithered (TPDF, one bit), so quiet fades stay smooth; digital silence stays exactly silent. BananaSplit's MP3 encoder is its own (MPEG-1 Layer III, constant bitrate, joint stereo, short blocks on attacks).
 * **Files** go to `~/Music/BananaSplit/` by default, in a folder per day (`YYYY-MM-DD/`), named `YYYY-MM-DD_HH-MM-SS_<label>.mp3` (or `.wav`) in local time. Each file goes into the folder of the day it starts on, so a take that runs past midnight continues in the next day's folder. An existing file is never overwritten. The WAV header, or the MP3's Info frame, is rewritten every 2 seconds, so a recording is still playable if BananaSplit is killed. Takes continue in `_part2`, `_part3` … files every hour (`split =` in `[recorder]`, in minutes; `0` = off) and always before 4 GB, split at the same sample for every track. An MP3 part also holds a few milliseconds of its neighbours, which its LAME tag hides, so the parts join without a seam.
 * **Sample rate:** files have the rate the audio server runs at (the top bar shows it), so they play at their real speed. MP3 holds 32, 44.1 and 48 kHz: at another server rate the take is converted (96 and 192 kHz to 48 kHz, 88.2 kHz to 44.1 kHz) with the windowed-sinc resampler VBAN uses, and the recorder panel says so. If the server changes its rate during a take, the take continues in new files at the new rate, `YYYY-MM-DD_HH-MM-SS-2_<label>.mp3`, starting on the same sample for every track, and the recorder panel says so.
-* **Real-time safe:** the audio callback copies each cycle into a preallocated lock-free ring buffer (no allocation, locks or syscalls; see `tests/recorder_no_alloc.rs`), a separate thread takes the tracks apart, and a thread per track encodes and writes them. If the disk stalls for longer than the buffers hold (about 9 s with all 11 channels, much longer for fewer), the missing part is filled with silence so the tracks stay in sync, and the UI reports how many frames were lost.
+* **Real-time safe:** the audio callback copies each cycle into a preallocated lock-free ring buffer (no allocation, locks or syscalls; see `tests/recorder_no_alloc.rs`), a separate thread takes the tracks apart, and a thread per track encodes and writes them. If the disk stalls for longer than the buffers hold (a few seconds with all 16 channels, much longer for fewer), the missing part is filled with silence so the tracks stay in sync, and the UI reports how many frames were lost.
 * **Disk space:** a take does not start, and a running take stops cleanly (its files finished), when the disk of the recordings folder has less than 1 GB free. It checks every 2 seconds while recording; the recorder panel says why (`rec.error` in the state, `disk.low` while it is that full). Free some space and press REC again.
 * The recorder is available in the terminal UI and the GUI. `--headless` runs without it, exactly as before.
 
@@ -274,7 +274,7 @@ Every input strip has a ducker and a clip guard, in that order, after its fader 
 
 **Clip guard** (`clipguard = on`, `clipguard_ceiling` −24 to 0 dBFS, default −1): a ceiling at the very end of the strip. A sudden shout, a hot GAIN knob or a fader at +12 never leaves the strip above it, so nothing the strip sends clips on its way to the buses, the stream or a recording. It is a brickwall like the [bus limiter](#bus-limiter) (a 5 ms hold and an 80 ms release, one gain for left and right), but on sample peaks with no look-ahead, so it adds no latency; placed on the strip, it works with any microphone. Keep the bus limiter for the true peak of what goes to a stream. Below the ceiling the strip is unchanged. It cannot repair sound that clipped before it reached BananaSplit (in the microphone or the sound card): keep the sound card's input level below its top.
 
-The DYN editor shows how far the ducker turns the strip down now and how far the clip guard held it down lately. In the API: `op=duck`, `op=clipguard`, `dynset` with the keys above, and `/strips/{1-6}/duck/...`, `/strips/{1-6}/clipguard/...` in API v1, which MIDI controllers can learn as well.
+The DYN editor shows how far the ducker turns the strip down now and how far the clip guard held it down lately. In the API: `op=duck`, `op=clipguard`, `dynset` with the keys above, and `/strips/{1-8}/duck/...`, `/strips/{1-8}/clipguard/...` in API v1, which MIDI controllers can learn as well.
 
 ## VST 3 effects on the strips
 
@@ -471,9 +471,9 @@ format = mp3
 bitrate = 320
 # mix (one stereo file) | multi (one file per linked channel)
 mode = mix
-# 1-6 = strips, V1-V3 / B1-B2 = buses, or none
+# 1-8 = strips, V1-V5 / B1-B3 = buses, or none
 links = 1,V1
-# the buses recordings play on (any of V1..B2, or none)
+# the buses recordings play on (any of V1..B3, or none)
 play_to = V1
 # minutes per file: a longer take goes on in _part2, _part3, ... (0 = off)
 split = 60
@@ -503,7 +503,7 @@ name = Linux
 # the receiver's IPv4 address (x.x.x.255 = broadcast)
 to = 192.168.1.20
 port = 6980
-# 1-6 = a strip after its fader, V1-V3 / B1-B2 = a bus
+# 1-8 = a strip after its fader, V1-V5 / B1-B3 = a bus
 source = B1
 # int16 | int24 | int32 | float32
 format = int16
@@ -582,6 +582,7 @@ Cable names come from `client_name` in lower case, with `-` as `_` (`bananasplit
 
 ```sh
 cargo test                       # the unit tests, the "audio path never allocates" tests, MP3 against libmpg123
+cargo build --locked --release --features test-update-source   # the build the tests below run
 tests/e2e/run_e2e.sh             # runs the real binary against a mock libjack (needs gcc, curl and python3)
 node tests/gui/ui_check.js       # clicks every control of the app in Chromium (needs Node.js + Playwright)
 node tests/gui/fixes_check.js    # the 2.7.1 fixes that show in the page, in Chromium

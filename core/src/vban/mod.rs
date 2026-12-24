@@ -10,7 +10,7 @@
 //!   both sides), any VBAN sample rate up to 4x the mixer's: the stream is
 //!   resampled to the mixer's rate and its clock drift is corrected (see
 //!   `rx.rs`).
-//! * An **outgoing** stream sends one of the 11 channels (a strip after its
+//! * An **outgoing** stream sends one of the 16 channels (a strip after its
 //!   fader, or a bus) to an IPv4 address and port (a `.255` broadcast
 //!   address works too), at the mixer's sample rate, as 16-, 24- or 32-bit
 //!   PCM or 32-bit float, stereo or mono.
@@ -138,7 +138,7 @@ pub fn parse_port(v: &str) -> Result<u16, String> {
     v.trim().parse::<u16>().ok().filter(|&p| p > 0).ok_or_else(|| format!("expected a UDP port 1-65535, got {v:?}"))
 }
 
-/// `1`..`6` -> strip index.
+/// `1`..`8` -> strip index.
 ///
 /// # Errors
 ///
@@ -671,6 +671,7 @@ fn rx_thread(inner: &Inner) {
     let mut ignored = 0u64;
     let mut own_port: Option<u16> = None;
     let mut local: Vec<(Ipv4Addr, bool)> = Vec::new(); // is_local() answers so far
+    let mut local_at = Instant::now(); // asked again after a while: the network may have changed
     // any UDP datagram fits (VBAN packets are at most 1464 bytes, but a
     // sender that ignores that limit still gets through)
     let mut buf = vec![0u8; 65_536];
@@ -777,7 +778,11 @@ fn rx_thread(inner: &Inner) {
                 Err(e)
                     if matches!(
                         e.kind(),
-                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut | std::io::ErrorKind::Interrupted
+                        std::io::ErrorKind::WouldBlock
+                            | std::io::ErrorKind::TimedOut
+                            | std::io::ErrorKind::Interrupted
+                            // Windows: an ICMP "port unreachable" for an earlier send
+                            | std::io::ErrorKind::ConnectionReset
                     ) => {}
                 Err(_) => std::thread::sleep(Duration::from_millis(20)), // e.g. ICMP errors reported on the socket
             },
@@ -788,6 +793,10 @@ fn rx_thread(inner: &Inner) {
         if crate::clock::since(last_status, now) >= STATUS_EVERY {
             last_status = Some(now);
             seen.retain(|s| now.duration_since(s.last) < SEEN_FOR);
+            if now.duration_since(local_at) >= SEEN_FOR {
+                local.clear();
+                local_at = now;
+            }
             let mut st = lock(&inner.status);
             st.listening = sock.as_ref().and_then(|s| s.local_addr().ok()).map(|a| a.port());
             st.error = if cfg.enabled { bind_error.clone() } else { None };

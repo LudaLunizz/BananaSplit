@@ -467,7 +467,7 @@ fn run_gui(ctx: &mut Ctx, cfg: &mut Config, notes: Vec<String>, opts: &GuiOpts) 
                     cfg.gui.sky_autopause = on;
                     hub.set_look(&cfg.gui);
                 }
-                // levels per output device: Linux only for now (the setting is kept)
+                // levels per output device exist on Linux only; the setting is kept so a shared config keeps it
                 Request::DeviceLevels(on) => cfg.gui.device_levels = on,
                 Request::Zoom(z) => {
                     cfg.gui.zoom = z;

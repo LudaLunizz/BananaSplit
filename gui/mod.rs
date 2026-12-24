@@ -180,7 +180,7 @@ pub enum Request {
     BufferSize(u32),
     Reconnect,
     Quit,
-    /// Rename channel (0..5 strips, 6..10 buses).
+    /// Rename channel (0..7 strips, 8..15 buses).
     Rename(usize, String),
     /// Bring the window up (a second `bananasplit --gui`); the startup /
     /// activation token of the launch, if any.
@@ -445,7 +445,7 @@ impl Hub {
         *lock(&self.client) = name.to_string();
     }
 
-    /// The 11 channel names (used for multi-track file names).
+    /// The 16 channel names (used for multi-track file names).
     pub fn set_names(&self, names: Vec<String>) {
         *lock(&self.names) = names;
     }
@@ -496,7 +496,7 @@ impl Hub {
         self.closing.load(SeqCst)
     }
 
-    /// The 11 channel names as last set.
+    /// The 16 channel names as last set.
     pub fn names(&self) -> Vec<String> {
         lock(&self.names).clone()
     }
@@ -1863,6 +1863,7 @@ mod tests {
         command(&h, "op=link&ch=5&v=1").unwrap();
         sh.off.store(Layout { strips: 5, ..Layout::CLASSIC }.off());
         assert_eq!(sh.rec_links_in_use(), 0);
+        assert_eq!(v1::Target::parse("/strips/6/record").unwrap().read(&h), 0.0, "API v1 and MIDI LEDs agree");
         assert!(command(&h, "op=rec&v=1").unwrap_err().msg.contains("link"), "nothing linked that is shown");
         assert!(!h.recorder.is_recording());
         assert_eq!(sh.rec_links.load(Relaxed), 1 << 5, "the link is kept");

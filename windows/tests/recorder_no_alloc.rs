@@ -54,6 +54,7 @@ static A: Counting = Counting;
 #[test]
 fn process_with_recorder_never_allocates() {
     let sh = Shared::new();
+    sh.off.store(0); // every channel in use: strips 7-8, V4, V5 and B3 too
     let tap = RecTap::with_ring_words(1 << 20);
     let mut eng = Engine::new(sh.clone());
     eng.attach_recorder(tap.clone());
@@ -78,7 +79,7 @@ fn process_with_recorder_never_allocates() {
         sh.strips[s].mute.store(cycle % 7 == 0, SeqCst);
         sh.strips[s].solo.store(cycle % 11 == 0, SeqCst);
         sh.strips[s].mono.store(cycle % 3 == 0, SeqCst);
-        sh.strips[s].routes.store((cycle % 32) as u8, SeqCst);
+        sh.strips[s].routes.store((cycle % 256) as u8, SeqCst);
         sh.buses[cycle % NUM_BUSES].mute.store(cycle % 5 == 0, SeqCst);
         sh.rec_links.store((cycle as u16).wrapping_mul(37) & ALL_LINKS, SeqCst);
         for st in 0..NUM_STRIPS {

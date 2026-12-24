@@ -1,4 +1,4 @@
-//! Recorder: capture any combination of the 11 mixer channels to MP3 or WAV.
+//! Recorder: capture any combination of the 16 mixer channels to MP3 or WAV.
 //!
 //! Every channel can be *linked* to the recorder, using the same numbering as
 //! the rest of BananaSplit: strips `1`..`6` (tapped post-fader: after gain, mute,
@@ -30,7 +30,7 @@
 //! countable in an MP3's Info frame). Each track has a thread of its own
 //! that encodes and writes it, and finishes a part (its header, the disk
 //! sync) while the next part is already being written, so neither a slow
-//! disk at a split nor 11 tracks of MP3 encoding hold up the ring.
+//! disk at a split nor 16 tracks of MP3 encoding hold up the ring.
 //!
 //! MP3 files (the default, 320 kbit/s) start with an Info frame whose LAME
 //! tag gives their exact length, so the parts of a take play back to back
@@ -67,7 +67,7 @@ pub const NUM_SOURCES: usize = NUM_STRIPS + NUM_BUSES;
 /// Bit mask with every source linked.
 pub const ALL_LINKS: u16 = u16::MAX >> (16 - NUM_SOURCES);
 /// Default ring size in 32-bit words (16 MiB, allocated on first take):
-/// ~4 s of all 22 channels at 48 kHz, ~43 s of a stereo mix.
+/// ~2.7 s of all 16 sources (32 mono channels) at 48 kHz, ~43 s of a stereo mix.
 pub const DEFAULT_RING_WORDS: usize = 1 << 22;
 /// Largest `data` chunk per file. RIFF sizes are 32-bit; stay clear of 4 GiB.
 /// MP3 files stop there too (their Info frame counts bytes in 32 bits).
@@ -88,7 +88,7 @@ const HDR: usize = 5;
 /// Words before the samples of every block in the ring (see the module docs).
 pub const HEADER_WORDS: usize = HDR;
 const MAGIC: u32 = 0xB5A1_0000;
-// The state word: session (bits 0..16), MULTI, the 16-channel mask, ACTIVE.
+// The state word: session (bits 0-15), MULTI (16), the 16-source mask (17-32), ACTIVE (63).
 const ACTIVE: u64 = 1 << 63;
 const MULTI: u64 = 1 << 16;
 const MASK_SHIFT: u32 = 17;
@@ -393,7 +393,7 @@ pub struct Ring {
 impl Ring {
     /// A ring of `words` 32-bit words, rounded up to a power of two and at
     /// least big enough for one block of every source (a header and
-    /// `MAX_FRAMES` frames of 22 channels). Allocates, so not for the audio thread.
+    /// `MAX_FRAMES` frames of every source's two channels). Allocates, so not for the audio thread.
     pub fn new(words: usize) -> Ring {
         let words = words.max(HDR + 2 * NUM_SOURCES * MAX_FRAMES).next_power_of_two();
         Ring {
@@ -470,8 +470,8 @@ impl RingWriter<'_> {
 /// The part of the recorder the audio thread sees.
 ///
 /// `state` packs everything a cycle needs into one atomic word so the audio
-/// thread always sees a consistent session: bit 31 = recording, bits 17..27
-/// = latched link mask (multi mode), bit 16 = multi mode, bits 0..15 =
+/// thread always sees a consistent session: bit 63 = recording, bits 17-32
+/// = latched link mask (multi mode), bit 16 = multi mode, bits 0-15 =
 /// session id.
 pub struct RecTap {
     ring: OnceLock<Ring>,
@@ -1925,7 +1925,7 @@ impl Recorder {
         lock(&self.status).on
     }
 
-    /// Start a take. `links` = sources to record, `names` = the 11 channel
+    /// Start a take. `links` = sources to record, `names` = the 16 channel
     /// names (for multi-mode file names), `stamp` = file-name prefix.
     /// Returns the files made, one per track.
     ///
