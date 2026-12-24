@@ -517,7 +517,7 @@ impl Mixer {
         if renaming {
             let focus = std::mem::take(&mut self.ov.focus_new);
             let text = &mut self.ov.rename.as_mut().expect("renaming").1;
-            if let Some(done) = crate::menus::edit_field(ui, name_r, text, 32, focus) {
+            if let Some(done) = crate::menus::edit_field(ui, name_r, text, 32, focus, &format!("Name of {}", c.id)) {
                 if let Some(new) = done.filter(|n| !n.is_empty() && *n != c.name) {
                     cx.sink.send(&format!("name{ch}"), &[("op", "name"), ("ch", &ch.to_string()), ("v", &new)]);
                 }
@@ -615,7 +615,7 @@ impl Mixer {
         let trim = self.held(&tk, c.trim, cx.now);
         let kr = Rect::from_min_size(pos2(x0, y), vec2(30.0, 30.0));
         let label = format!("{} input gain", c.id);
-        if let Some(v) = knob(ui, id(("trim", ch)), kr, trim, -24.0, 24.0, 0.0, 0.2, accent, &label) {
+        if let Some(v) = knob(ui, id(("trim", ch)), kr, trim, -24.0, 24.0, 0.0, (0.2, 0.5), accent, &label) {
             // held unrounded (only what is sent is rounded): else the steps
             // of a slow drag at high display scaling round away and it sticks
             self.hold(&tk, v, cx.now);
@@ -724,7 +724,7 @@ impl Mixer {
         let pan = self.held(&pk, c.pan, cx.now);
         let kr = Rect::from_min_size(pos2(x0, yb - 30.0), vec2(30.0, 30.0));
         let label = format!("{} {}", c.id, if strip { "pan" } else { "balance" });
-        if let Some(v) = knob(ui, id(("pan", ch)), kr, pan, -1.0, 1.0, 0.0, 0.01, accent, &label) {
+        if let Some(v) = knob(ui, id(("pan", ch)), kr, pan, -1.0, 1.0, 0.0, (0.01, 0.05), accent, &label) {
             self.hold(&pk, v, cx.now); // unrounded, as the input gain
             cx.sink.send(&pk, &[("op", "pan"), ("ch", &ch.to_string()), ("v", &format!("{v:.2}"))]);
         }
@@ -767,7 +767,7 @@ impl Mixer {
             draw_meter(&p, meter, lvl, silenced);
             let fader = Rect::from_min_max(pos2(meter.max.x + 6.0, area.min.y), pos2(x1, area.max.y));
             draw_scale(&p, fader);
-            if let Some(v) = fader_ctl(ui, id(("gain", ch)), fader, gain) {
+            if let Some(v) = fader_ctl(ui, id(("gain", ch)), fader, gain, &format!("{} level", c.id)) {
                 self.hold(&gk, v, cx.now);
                 cx.sink.send(&gk, &[("op", "gain"), ("ch", &ch.to_string()), ("v", &format!("{v:.1}"))]);
             }
@@ -775,8 +775,11 @@ impl Mixer {
                 // the limiter: its box sits on its level; drag it, double-click for off
                 let lk = format!("limit{ch}");
                 let held = self.held(&lk, c.limit, cx.now);
+                // a limit above 0 dB (the config, a scene, MIDI or the API) sits at 0 dB, as
+                // on the page: else the first nudge of a drag reads as "past 0 dB: off"
                 let box_at = |db: f64| {
-                    let ly = area.min.y + area.height() * db_to_frac(db.min(LIM_OFF)) - 14.0;
+                    let db = if db >= LIM_OFF - 0.05 { LIM_OFF } else { db.min(0.0) };
+                    let ly = area.min.y + area.height() * db_to_frac(db) - 14.0;
                     Rect::from_min_size(pos2(meter.min.x - 1.0, ly.max(area.min.y)), vec2(mw + 10.0, 28.0))
                 };
                 let tip = if held >= LIM_OFF - 0.05 {
@@ -784,7 +787,7 @@ impl Mixer {
                 } else {
                     format!(
                         "Limiter of {0}: {held:.1} dB. Nothing leaves {0} louder than this, whatever the fader \
-                         says. Drag to change it; double-click: off",
+                         says. Drag or use the arrow keys to change it; double-click or Home: off",
                         c.id
                     )
                 };
@@ -806,7 +809,7 @@ impl Mixer {
                     let v = frac_to_db((y - area.min.y) / area.height());
                     Some(if v > 1.0 { LIM_OFF } else { v.clamp(LIM_MIN, 0.0) }) // past 0 dB (and a bit): off
                 } else {
-                    None
+                    slider_keys(ui, &resp, (1.0, 0.1), LIM_OFF, LIM_MIN, |d| lim_step(held, d))
                 };
                 let limit = match new.filter(|v| (v - held).abs() >= 0.05) {
                     Some(v) => {
@@ -1047,7 +1050,7 @@ impl Mixer {
         let fr = Rect::from_min_max(pos2(x0, y), pos2(x1 - 58.0, y + 22.0));
         if let Some(text) = self.ov.folder.as_mut() {
             let focus = std::mem::take(&mut self.ov.focus_new);
-            if let Some(done) = crate::menus::edit_field(ui, fr, text, 1024, focus) {
+            if let Some(done) = crate::menus::edit_field(ui, fr, text, 1024, focus, "Recordings folder") {
                 if let Some(new) = done.filter(|n| !n.is_empty() && *n != s.rec.folder) {
                     cx.sink.send("folder", &[("op", "recset"), ("folder", &new)]);
                 }
@@ -1267,8 +1270,20 @@ fn button(ui: &mut Ui, id: Id, r: Rect, text: &str, on: bool, tint: Color32) -> 
     p.rect_filled(r, 3.0, fill);
     let tc = if on { Color32::from_rgb(0x10, 0x12, 0x14) } else { col::TEXT };
     let size = if r.height() < 20.0 { 10.0 } else { 12.0 };
-    p.with_clip_rect(r).text(r.center(), Align2::CENTER_CENTER, text, FontId::proportional(size), tc);
+    let mut g = p.layout_no_wrap(text.into(), FontId::proportional(size), tc);
+    let room = r.width() - 2.0;
+    if g.size().x > room {
+        // a narrow window's crowded route rows: the label shrinks to fit
+        g = p.layout_no_wrap(text.into(), FontId::proportional(fit_font(size, g.size().x, room)), tc);
+    }
+    p.with_clip_rect(r).galley(r.center() - g.size() / 2.0, g, tc);
     resp
+}
+
+/// The font size that fits a label `width` wide at `size` into `room`
+/// (text widens with its size), down to 6 points.
+fn fit_font(size: f32, width: f32, room: f32) -> f32 {
+    if width <= room { size } else { (size * room / width).max(6.0) }
 }
 
 /// A group's − or +: one channel fewer or more. Dimmed and dead when `ok`
@@ -1292,6 +1307,7 @@ fn lay_button(ui: &mut Ui, id: Id, r: Rect, text: &str, ok: bool, label: &str) -
 /// An armed-track cell of the recorder: a dot (red when armed), id, name.
 fn track(ui: &mut Ui, id: Id, r: Rect, ch_id: &str, name: &str, on: bool) -> Response {
     let resp = ui.interact(r, id, Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, format!("Arm {ch_id} {name}")));
     let p = ui.painter();
     p.rect_filled(r, 3.0, if resp.hovered() { col::BTN } else { col::WELL });
     p.circle_filled(pos2(r.min.x + 9.0, r.center().y), 3.0, if on { col::RED } else { col::FAINT });
@@ -1306,7 +1322,8 @@ fn track(ui: &mut Ui, id: Id, r: Rect, ch_id: &str, name: &str, on: bool) -> Res
     resp
 }
 
-/// A knob: drag up or down by `per_px` a pixel, double-click for `home`.
+/// A knob: drag up or down by `per_px` a pixel, double-click for `home`;
+/// the arrow keys step by `step` (Shift: a fifth of it, the page's fine step).
 /// Returns the new value while it is changed. `label` names it for screen
 /// readers (the page's `aria-label`).
 #[allow(clippy::too_many_arguments)]
@@ -1318,7 +1335,7 @@ fn knob(
     lo: f64,
     hi: f64,
     home: f64,
-    per_px: f64,
+    (per_px, step): (f64, f64),
     tint: Color32,
     label: &str,
 ) -> Option<f64> {
@@ -1331,6 +1348,8 @@ fn knob(
         if d != 0.0 {
             out = Some((v + d * per_px).clamp(lo, hi));
         }
+    } else {
+        out = slider_keys(ui, &resp, (step, step / 5.0), hi, lo, |d| (v + d).clamp(lo, hi));
     }
     let shown = out.unwrap_or(v);
     resp.widget_info(|| egui::WidgetInfo::slider(true, shown, label));
@@ -1345,6 +1364,59 @@ fn knob(
     let dir = vec2(a.sin(), -a.cos());
     p.line_segment([c + dir * (rad * 0.25), c + dir * (rad - 2.0)], Stroke::new(2.5, tint));
     out
+}
+
+/// The keys of a focused fader, knob or limiter, as on the page: the arrows
+/// step by `step.0` (Shift: `step.1`), Page Up and Down by 6, Home and End go
+/// to `home` and `end`; `by` makes the new value from a step. The arrows stay
+/// with the control while it has the focus (they would move the focus on).
+fn slider_keys(
+    ui: &Ui,
+    resp: &Response,
+    step: (f64, f64),
+    home: f64,
+    end: f64,
+    by: impl Fn(f64) -> f64,
+) -> Option<f64> {
+    if !resp.has_focus() {
+        return None;
+    }
+    let arrows = egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, ..Default::default() };
+    ui.memory_mut(|m| m.set_focus_lock_filter(resp.id, arrows));
+    ui.input(|i| {
+        use egui::Key;
+        let fine = if i.modifiers.shift { step.1 } else { step.0 };
+        let steps = [
+            (Key::ArrowUp, fine),
+            (Key::ArrowRight, fine),
+            (Key::ArrowDown, -fine),
+            (Key::ArrowLeft, -fine),
+            (Key::PageUp, 6.0),
+            (Key::PageDown, -6.0),
+        ];
+        if let Some((_, d)) = steps.into_iter().find(|(k, _)| i.key_pressed(*k)) {
+            Some(by(d))
+        } else if i.key_pressed(Key::Home) {
+            Some(home)
+        } else if i.key_pressed(Key::End) {
+            Some(end)
+        } else {
+            None
+        }
+    })
+}
+
+/// One arrow-key step `d` of a limit at `cur`, as the page's `limStep`: a
+/// limit above 0 dB goes to 0 dB on a step down and off on a step up; past
+/// 0 dB is off.
+fn lim_step(cur: f64, d: f64) -> f64 {
+    if cur > 0.0 {
+        if d < 0.0 { 0.0 } else { LIM_OFF }
+    } else if cur + d > 0.0 {
+        LIM_OFF
+    } else {
+        (cur + d).max(LIM_MIN)
+    }
 }
 
 /// The fader's grooves and its dB marks.
@@ -1364,8 +1436,9 @@ fn draw_scale(p: &egui::Painter, r: Rect) {
 }
 
 /// The fader's cap: drag it (or click on the groove) to set the gain,
-/// double-click for 0 dB. Returns the new value while it is changed.
-fn fader_ctl(ui: &mut Ui, id: Id, r: Rect, gain: f64) -> Option<f64> {
+/// double-click for 0 dB; the arrow keys step by 1 dB. Returns the new value
+/// while it is changed. `label` names it for screen readers.
+fn fader_ctl(ui: &mut Ui, id: Id, r: Rect, gain: f64, label: &str) -> Option<f64> {
     let resp = ui.interact(r, id, Sense::click_and_drag());
     let mut out = None;
     if resp.double_clicked() {
@@ -1377,8 +1450,11 @@ fn fader_ctl(ui: &mut Ui, id: Id, r: Rect, gain: f64) -> Option<f64> {
         if (v - gain).abs() >= 0.05 {
             out = Some(v);
         }
+    } else {
+        out = slider_keys(ui, &resp, (1.0, 0.1), 12.0, -60.0, |d| (gain + d).clamp(-60.0, 12.0));
     }
     let shown = out.unwrap_or(gain);
+    resp.widget_info(|| egui::WidgetInfo::slider(true, shown, label));
     let gx = r.max.x - 14.0;
     let y = r.min.y + r.height() * db_to_frac(shown);
     let cap = Rect::from_center_size(pos2(gx, y), vec2(30.0, 14.0));
@@ -1448,6 +1524,24 @@ mod tests {
         assert!(!listens(Some("Speakers"), "Speakers 2"));
         assert!(!listens(Some(""), ""));
         assert!(!listens(None, "Speakers"));
+    }
+
+    #[test]
+    fn a_label_wider_than_its_button_shrinks() {
+        assert_eq!(fit_font(12.0, 10.0, 20.0), 12.0, "it fits");
+        assert_eq!(fit_font(12.0, 16.0, 8.0), 6.0, "half as wide: half the size");
+        assert_eq!(fit_font(12.0, 13.0, 10.0), 12.0 * 10.0 / 13.0);
+        assert_eq!(fit_font(12.0, 40.0, 5.0), 6.0, "not below 6 points");
+    }
+
+    #[test]
+    fn a_limit_steps_as_on_the_page() {
+        assert_eq!(lim_step(-3.0, -1.0), -4.0);
+        assert_eq!(lim_step(-0.5, 1.0), LIM_OFF, "past 0 dB: off");
+        assert_eq!(lim_step(6.0, -0.1), 0.0, "above 0 dB (the API set it): down to 0");
+        assert_eq!(lim_step(LIM_OFF, -1.0), 0.0, "off: a step down sets 0 dB");
+        assert_eq!(lim_step(LIM_OFF, 1.0), LIM_OFF);
+        assert_eq!(lim_step(-39.5, -6.0), LIM_MIN);
     }
 
     #[test]

@@ -20,8 +20,8 @@
 //! own, play exactly the samples that went in: the hourly parts of a take
 //! follow each other without a gap.
 
-use super::dec::{mdct_window, window};
-use super::tables::{ALIAS_C, COUNT1, HUFF, KBPS, LINBITS, SFB_LONG, SFB_SHORT, SLEN};
+use super::dec::window;
+use super::tables::{COUNT1, HUFF, KBPS, LINBITS, SFB_LONG, SFB_SHORT, SLEN, Shared, shared};
 use std::f64::consts::PI;
 use std::sync::OnceLock;
 
@@ -60,12 +60,9 @@ struct Consts {
     /// ISO decoder's unscaled inverse.
     mdct36: Vec<[f32; 36]>,
     mdct12: [[f32; 12]; 6],
-    win: [[f32; 36]; 4],
-    win12: [f32; 12],
-    cs: [f32; 8],
-    ca: [f32; 8],
-    /// x^(4/3), 2^(-3q/16) and 2^(q/4) for q in QMIN..=QMAX.
-    pow43: Vec<f32>,
+    /// The tables the decoder computes too.
+    t: &'static Shared,
+    /// 2^(-3q/16) and 2^(q/4) for q in QMIN..=QMAX.
     ipow: Vec<f32>,
     pow2q: Vec<f32>,
     /// Code lengths with sign bits, per table 0..=31 (`xlen * xlen`).
@@ -107,11 +104,7 @@ fn consts() -> &'static Consts {
                 })
                 .collect(),
             mdct12,
-            win: std::array::from_fn(|bt| std::array::from_fn(|i| mdct_window(bt as u8, i) as f32)),
-            win12: std::array::from_fn(|i| (PI / 12.0 * (i as f64 + 0.5)).sin() as f32),
-            cs: std::array::from_fn(|i| (1.0 / (1.0 + ALIAS_C[i] * ALIAS_C[i]).sqrt()) as f32),
-            ca: std::array::from_fn(|i| (ALIAS_C[i] / (1.0 + ALIAS_C[i] * ALIAS_C[i]).sqrt()) as f32),
-            pow43: (0..=IXMAX).map(|i| f64::from(i).powf(4.0 / 3.0) as f32).collect(),
+            t: shared(),
             ipow: (QMIN..=QMAX).map(|q| 2f64.powf(-3.0 * f64::from(q) / 16.0) as f32).collect(),
             pow2q: (QMIN..=QMAX).map(|q| 2f64.powf(f64::from(q) / 4.0) as f32).collect(),
             hlen,
@@ -265,7 +258,7 @@ impl Gr {
             let step = c.pow2q[(self.q(b, gg) - QMIN) as usize];
             let mut noise = 0f32;
             for i in band.start..band.end {
-                let d = self.xr[i].abs() - c.pow43[self.ix[i] as usize] * step;
+                let d = self.xr[i].abs() - c.t.pow43[self.ix[i] as usize] * step;
                 noise += d * d;
             }
             out[b] = noise / band.thr;
@@ -653,8 +646,9 @@ struct Psy {
     short_offset: [f32; 13],
 }
 
-/// xr energy of a full-scale sine in one long block (measured once, so the
-/// threshold in quiet sits at the right level whatever the scaling).
+/// The loudness (dB SPL) a full-scale sine is taken to have: the threshold
+/// in quiet is set relative to it, through that sine's xr energy (measured
+/// once, `full_scale_energy`, so it sits right whatever the scaling).
 const FULL_SCALE_DB_SPL: f64 = 96.0;
 /// Safety margin under the threshold in quiet (someone may turn it up).
 const ATH_LOWER_DB: f64 = 6.0;
@@ -839,29 +833,9 @@ impl Encoder {
         })
     }
 
-    /// The sample rate in Hz.
-    pub fn sample_rate(&self) -> u32 {
-        self.rate
-    }
-
     /// The bitrate in kbit/s.
     pub fn kbps(&self) -> u32 {
         self.kbps
-    }
-
-    /// Samples per channel given so far.
-    pub fn samples(&self) -> u64 {
-        self.samples
-    }
-
-    /// Audio frames written (the Info frame not counted).
-    pub fn frames(&self) -> u64 {
-        self.frames
-    }
-
-    /// Bytes of audio frames written (the Info frame not counted).
-    pub fn bytes(&self) -> u64 {
-        self.bytes
     }
 
     /// Size of the Info frame (a frame without padding).
@@ -886,7 +860,7 @@ impl Encoder {
     }
 
     /// Before the first sample: the end of the previous file of the
-    /// recording (at most `PREROLL` frames used), so the start of this one
+    /// recording (at most `PREROLL` samples per channel used), so the start of this one
     /// is encoded as in the middle of a stream. Decoders skip it (the LAME
     /// tag's encoder delay grows by its length).
     pub fn preroll(&mut self, lr: &[f32], out: &mut Vec<u8>) {
@@ -900,7 +874,7 @@ impl Encoder {
     }
 
     /// After the last sample: the start of the next file of the recording
-    /// (at most `TAIL` frames used), encoded but not counted (it is in the
+    /// (at most `TAIL` samples per channel used), encoded but not counted (it is in the
     /// LAME tag's padding). Only `encode_tail` and `finish` may follow.
     pub fn encode_tail(&mut self, lr: &[f32], out: &mut Vec<u8>) {
         if self.finished {
@@ -1123,14 +1097,14 @@ impl Encoder {
                         for (k, row) in c.mdct12.iter().enumerate() {
                             let mut acc = 0f32;
                             for i in 0..12 {
-                                acc += row[i] * z[6 + 6 * w + i] * c.win12[i];
+                                acc += row[i] * z[6 + 6 * w + i] * c.t.win12[i];
                             }
                             // stored window-major: w * 192 + frequency line
                             xr[ch][w * 192 + 6 * sb + k] = acc;
                         }
                     }
                 } else {
-                    let win = &c.win[usize::from(bt)];
+                    let win = &c.t.win[usize::from(bt)];
                     for (k, row) in c.mdct36.iter().enumerate() {
                         let mut acc = 0f32;
                         for i in 0..36 {
@@ -1146,8 +1120,8 @@ impl Encoder {
                     for i in 0..8 {
                         let (u, d) = (18 * sb - 1 - i, 18 * sb + i);
                         let (bu, bd) = (xr[ch][u], xr[ch][d]);
-                        xr[ch][u] = bu * c.cs[i] + bd * c.ca[i];
-                        xr[ch][d] = bd * c.cs[i] - bu * c.ca[i];
+                        xr[ch][u] = bu * c.t.cs[i] + bd * c.t.ca[i];
+                        xr[ch][d] = bd * c.t.cs[i] - bu * c.t.ca[i];
                     }
                 }
                 for (v, &l) in xr[ch].iter_mut().zip(&self.lowpass) {
@@ -1453,7 +1427,7 @@ fn full_scale_energy() -> f64 {
                     for row in &c.mdct36 {
                         let mut acc = 0f32;
                         for i in 0..36 {
-                            acc += row[i] * z[i] * c.win[0][i];
+                            acc += row[i] * z[i] * c.t.win[0][i];
                         }
                         e += f64::from(acc) * f64::from(acc);
                     }

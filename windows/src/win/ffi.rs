@@ -146,40 +146,11 @@ pub const GENERIC_WRITE: u32 = 0x4000_0000;
 pub const FILE_SHARE_READ: u32 = 1;
 pub const FILE_SHARE_WRITE: u32 = 2;
 pub const OPEN_EXISTING: u32 = 3;
-pub const ENABLE_PROCESSED_INPUT: u32 = 0x1;
-pub const ENABLE_LINE_INPUT: u32 = 0x2;
-pub const ENABLE_ECHO_INPUT: u32 = 0x4;
-pub const ENABLE_MOUSE_INPUT: u32 = 0x10;
-pub const ENABLE_QUICK_EDIT_MODE: u32 = 0x40;
-pub const ENABLE_EXTENDED_FLAGS: u32 = 0x80;
-pub const ENABLE_PROCESSED_OUTPUT: u32 = 0x1;
-pub const ENABLE_VIRTUAL_TERMINAL_PROCESSING: u32 = 0x4;
-pub const CP_UTF8: u32 = 65001;
-pub const KEY_EVENT: u16 = 0x1;
-pub const VK_LEFT: u16 = 0x25;
-pub const VK_UP: u16 = 0x26;
-pub const VK_RIGHT: u16 = 0x27;
-pub const VK_DOWN: u16 = 0x28;
 pub const CTRL_C_EVENT: u32 = 0;
 pub const CTRL_BREAK_EVENT: u32 = 1;
 pub const CTRL_CLOSE_EVENT: u32 = 2;
 pub const CTRL_LOGOFF_EVENT: u32 = 5;
 pub const CTRL_SHUTDOWN_EVENT: u32 = 6;
-
-/// INPUT_RECORD with the KEY_EVENT_RECORD arm of the union spelled out
-/// (EventType, 2 bytes padding, 16-byte union) = 20 bytes.
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct INPUT_RECORD {
-    pub EventType: u16,
-    pub _pad: u16,
-    pub bKeyDown: BOOL,
-    pub wRepeatCount: u16,
-    pub wVirtualKeyCode: u16,
-    pub wVirtualScanCode: u16,
-    pub UnicodeChar: u16,
-    pub dwControlKeyState: u32,
-}
 
 // MessageBox
 pub const MB_OK: u32 = 0x0;
@@ -526,12 +497,7 @@ unsafe extern "system" {
     pub fn CloseHandle(h: HANDLE) -> BOOL;
     pub fn GetStdHandle(which: u32) -> HANDLE;
     pub fn GetConsoleMode(h: HANDLE, mode: *mut u32) -> BOOL;
-    pub fn SetConsoleMode(h: HANDLE, mode: u32) -> BOOL;
-    pub fn GetConsoleOutputCP() -> u32;
-    pub fn SetConsoleOutputCP(cp: u32) -> BOOL;
-    pub fn SetConsoleTitleW(title: *const u16) -> BOOL;
     pub fn SetConsoleCtrlHandler(handler: Option<unsafe extern "system" fn(u32) -> BOOL>, add: BOOL) -> BOOL;
-    pub fn ReadConsoleInputW(h: HANDLE, buf: *mut INPUT_RECORD, len: u32, read: *mut u32) -> BOOL;
     pub fn GetConsoleProcessList(list: *mut u32, count: u32) -> u32;
     pub fn FreeConsole() -> BOOL;
     pub fn SetStdHandle(which: u32, h: HANDLE) -> BOOL;
@@ -874,7 +840,6 @@ mod tests {
     #[test]
     fn struct_layouts_match_the_sdk() {
         assert_eq!(std::mem::size_of::<WAVEFORMATEX>(), 18);
-        assert_eq!(std::mem::size_of::<INPUT_RECORD>(), 20);
         assert_eq!(std::mem::size_of::<GUID>(), 16);
         assert_eq!(std::mem::size_of::<PROPERTYKEY>(), 20);
         #[cfg(target_pointer_width = "64")]

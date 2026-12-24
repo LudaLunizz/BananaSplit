@@ -6,7 +6,7 @@
 //! | JACK client, one graph clock       | WASAPI streams, master clock + drift-corrected rings |
 //! | PipeWire null-sink cables (pactl)  | Splitter or VB-Audio cables (drivers, optional)   |
 //! | JACK port regex in `connect`       | part of a device name in `connect`                |
-//! | termios raw mode, signals          | console raw mode, console control handler        |
+//! | termios raw mode, signals          | console control handler                          |
 //! | (JACK is the low-latency path)     | an ASIO driver as the clock, when one is picked (`asio`) |
 
 pub mod apphome;
@@ -32,8 +32,6 @@ use std::sync::atomic::Ordering::{Relaxed, SeqCst};
 use std::time::{Duration, Instant};
 use wasapi::{Enumerator, Graph, RATE, Stats};
 
-pub const SERVER_GONE: &str = "the Windows audio service stopped";
-
 /// How often to look for added/removed devices and default-device changes.
 const RESCAN: Duration = Duration::from_secs(2);
 
@@ -52,7 +50,7 @@ pub struct Status {
 /// The virtual cable check at start (a note when none is installed). True if
 /// none is installed: on the very first start, the app's page opens its
 /// "Virtual cables" window (`cables::report`).
-pub fn first_run(cfg: &mut Config, _path: &std::path::Path, headless: bool, notes: &mut Vec<String>) -> bool {
+pub fn first_run(headless: bool, notes: &mut Vec<String>) -> bool {
     let _com = match ffi::ComInit::mta() {
         Ok(c) => c,
         Err(e) => {
@@ -61,7 +59,7 @@ pub fn first_run(cfg: &mut Config, _path: &std::path::Path, headless: bool, note
         }
     };
     match Enumerator::new() {
-        Ok(en) => cables::first_run(&en, cfg, headless, notes),
+        Ok(en) => cables::first_run(&en, headless, notes),
         Err(e) => {
             notes.push(e);
             false
@@ -111,7 +109,7 @@ pub struct Session {
     last_scan: Instant,
     dirty: bool,
     built_at: Instant,
-    /// New tries of the devices in `Graph::failed` so far, and the next one.
+    /// New tries of the devices that failed in `Graph` so far, and the next one.
     retries: u32,
     retry_at: Instant,
     rec_tap: Arc<RecTap>,
@@ -161,15 +159,9 @@ impl Session {
         })
     }
 
-    /// The audio threads stop by themselves on device errors and the graph
-    /// is rebuilt, so there is no fatal "server gone" state on Windows.
-    pub fn shutdown(&self) -> bool {
-        false
-    }
-
     /// Edge-triggered: true once when a device appeared/disappeared, a
-    /// default device changed, or a stream died. The caller debounces and
-    /// then calls `connect`, which rebuilds the graph.
+    /// default device changed, or a stream died. The caller then calls
+    /// `connect`, which rebuilds the graph.
     pub fn take_changed(&mut self) -> bool {
         let mut fresh = false;
         if self.stats.invalidated.swap(false, Relaxed) {
@@ -188,7 +180,7 @@ impl Session {
             } else if self.graph.is_none() || self.dirty {
                 self.dirty = true; // retry a failed build now and then
                 fresh = true;
-            } else if let Some(g) = self.graph.as_ref().filter(|g| !g.failed.is_empty())
+            } else if let Some(g) = self.graph.as_ref().filter(|g| g.has_failed())
                 && Instant::now() >= self.retry_at
             {
                 // A device another app held: rebuild (which interrupts all
@@ -224,7 +216,7 @@ impl Session {
                 self.play_tap.clone(),
             ) {
                 Ok(g) => {
-                    if g.failed.is_empty() {
+                    if !g.has_failed() {
                         self.retries = 0;
                     }
                     self.retry_at = Instant::now() + retry_delay(self.retries);

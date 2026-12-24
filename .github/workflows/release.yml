@@ -82,7 +82,7 @@ jobs:
 
   windows:
     name: Windows executable
-    runs-on: windows-latest
+    runs-on: windows-2025
     defaults:
       run:
         working-directory: windows

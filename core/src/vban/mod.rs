@@ -430,10 +430,6 @@ pub struct VbanStatus {
     pub ignored: u64,
 }
 
-fn khz(sr: u32) -> String {
-    if sr.is_multiple_of(1000) { format!("{} kHz", sr / 1000) } else { format!("{:.1} kHz", sr as f64 / 1000.0) }
-}
-
 impl InStatus {
     /// One line for the UIs.
     pub fn describe(&self, cfg: &InStream) -> String {
@@ -453,8 +449,8 @@ impl InStatus {
             },
             InState::Receiving => {
                 let mut s = format!(
-                    "{} · {} ch · {}",
-                    khz(self.sample_rate),
+                    "{} kHz · {} ch · {}",
+                    crate::recorder::khz(self.sample_rate),
                     self.channels,
                     self.format.map_or("", SampleFormat::label)
                 );
@@ -485,8 +481,8 @@ impl OutStatus {
             OutState::Sending => {
                 let to = cfg.to.map_or(String::new(), |ip| format!("{ip}:{}", cfg.port));
                 let mut s = format!(
-                    "to {to} · {} · {} · {}",
-                    khz(sample_rate),
+                    "to {to} · {} kHz · {} · {}",
+                    crate::recorder::khz(sample_rate),
                     if cfg.channels == 1 { "mono" } else { "stereo" },
                     cfg.format.label()
                 );
@@ -549,13 +545,25 @@ impl Vban {
             tx_ver: AtomicU64::new(0),
         });
         let mut threads = Vec::new();
-        let i = inner.clone();
-        if let Ok(h) = std::thread::Builder::new().name("bs-vban-rx".into()).spawn(move || rx_thread(&i)) {
-            threads.push(h);
+        let spawn = |name: &str, run: fn(&Inner)| {
+            let i = inner.clone();
+            std::thread::Builder::new().name(name.into()).spawn(move || run(&i))
+        };
+        // a thread that did not start says so where only it would write
+        match spawn("bs-vban-rx", rx_thread) {
+            Ok(h) => threads.push(h),
+            Err(e) => {
+                eprintln!("bananasplit: cannot start the VBAN receive thread: {e}");
+                lock(&inner.status).error = Some(format!("cannot start the VBAN receive thread: {e}"));
+            }
         }
-        let i = inner.clone();
-        if let Ok(h) = std::thread::Builder::new().name("bs-vban-tx".into()).spawn(move || tx_thread(&i)) {
-            threads.push(h);
+        match spawn("bs-vban-tx", tx_thread) {
+            Ok(h) => threads.push(h),
+            Err(e) => {
+                eprintln!("bananasplit: cannot start the VBAN send thread: {e}");
+                let error = Some(format!("cannot start the VBAN send thread: {e}"));
+                lock(&inner.status).outs.fill(OutStatus { state: OutState::Blocked, error, ..OutStatus::default() });
+            }
         }
         Vban { inner, threads: Mutex::new(threads) }
     }

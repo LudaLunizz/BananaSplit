@@ -310,6 +310,12 @@ pub fn entries(drivers: &[Driver], capture: bool) -> Vec<Entry> {
         .collect()
 }
 
+/// Would `d` open now with these channels (after another app, e.g. a DAW,
+/// held it)? Opened and unloaded again; nothing starts.
+pub fn opens(d: &Driver, ins: &[usize], outs: &[usize]) -> bool {
+    Host::open(d, ins.to_vec(), outs.to_vec(), Arc::default()).is_ok()
+}
+
 // ------------------------------------------------------------------ host
 
 /// What the mixer does in one ASIO period.
@@ -810,6 +816,8 @@ mod tests {
     static RELEASED: AtomicBool = AtomicBool::new(false);
     static DISPOSED: AtomicBool = AtomicBool::new(false);
     static LAST_OUT: AtomicI32 = AtomicI32::new(0);
+    /// The next `init` fails once, as when another app holds the driver.
+    static HELD: AtomicBool = AtomicBool::new(false);
     /// One test at a time: the host allows one driver per process.
     static SERIAL: Mutex<()> = Mutex::new(());
 
@@ -856,7 +864,7 @@ mod tests {
         left
     }
     unsafe extern "system" fn init(_: *mut c_void, _: *mut c_void) -> AsioBool {
-        1
+        AsioBool::from(!HELD.swap(false, SeqCst))
     }
     unsafe extern "system" fn name(_: *mut c_void, out: *mut u8) {
         // SAFETY: the ABI's buffer is 32 bytes.
@@ -1097,6 +1105,16 @@ mod tests {
         drop(host);
         assert!(DISPOSED.load(SeqCst) && RELEASED.load(SeqCst));
         assert!(!OPEN.load(SeqCst));
+    }
+
+    #[test]
+    fn a_driver_another_app_held_opens_on_the_next_try() {
+        let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let d = Driver { name: "Fake Held".into(), clsid: FAKE };
+        HELD.store(true, SeqCst);
+        assert!(!opens(&d, &[0], &[0]), "held by another app");
+        assert!(opens(&d, &[0], &[0]), "let go: it opens");
+        assert!(!OPEN.load(SeqCst), "unloaded after each try");
     }
 
     #[test]

@@ -330,6 +330,11 @@ pub fn stamp_day(stamp: &str) -> Option<&str> {
     ok.then_some(d)
 }
 
+/// Is `name` a day's folder (`YYYY-MM-DD`, nothing after it)?
+pub fn is_day_folder(name: &str) -> bool {
+    name.len() == 10 && stamp_day(name).is_some()
+}
+
 /// Expand a leading `~` to the user's home folder: `$HOME`, and on Windows
 /// `%USERPROFILE%` first (where `~\` works too).
 pub fn expand_home(v: &str) -> PathBuf {
@@ -1341,10 +1346,7 @@ impl Take {
             for e in std::fs::read_dir(root).into_iter().flatten().flatten() {
                 let n = e.file_name();
                 let d = e.path();
-                if n.to_str().is_some_and(|n| n.len() == 10 && stamp_day(n).is_some() && n >= from)
-                    && d.is_dir()
-                    && !dirs.contains(&d)
-                {
+                if n.to_str().is_some_and(|n| is_day_folder(n) && n >= from) && d.is_dir() && !dirs.contains(&d) {
                     dirs.push(d);
                 }
             }
@@ -1701,8 +1703,8 @@ fn convert_note(server: u32, file: u32) -> String {
     format!("MP3 cannot hold the audio server's {} kHz: this take is recorded at {} kHz", khz(server), khz(file))
 }
 
-/// `48`, `44.1`.
-fn khz(rate: u32) -> String {
+/// A sample rate in kHz, as text: `48`, `44.1`.
+pub(crate) fn khz(rate: u32) -> String {
     let k = rate as f64 / 1000.0;
     if rate.is_multiple_of(1000) { format!("{k:.0}") } else { format!("{k:.1}") }
 }
@@ -1760,11 +1762,6 @@ pub struct Status {
 }
 
 impl Status {
-    /// Length of the current (or last) take in seconds; the same as `secs`.
-    pub fn seconds(&self) -> f64 {
-        self.secs
-    }
-
     /// The files being written (the last one of each track).
     pub fn current_files(&self) -> &[PathBuf] {
         &self.files[self.files.len().saturating_sub(self.tracks.max(1))..]
@@ -1795,6 +1792,8 @@ struct Inner {
     settings: Settings,
     session: u16,
     tx: Option<mpsc::Sender<Cmd>>,
+    /// A start waits for the writer (without this lock); `stop` clears it.
+    starting: bool,
 }
 
 /// Recorder control. Thread-safe; used by the TUI and GUI threads.
@@ -1853,7 +1852,7 @@ impl Recorder {
             free_space: None,
             disk_every: DISK_CHECK,
             start_wait: Duration::from_secs(5),
-            inner: Mutex::new(Inner { settings, session: 0, tx: thread.as_ref().map(|_| tx) }),
+            inner: Mutex::new(Inner { settings, session: 0, tx: thread.as_ref().map(|_| tx), starting: false }),
             status,
             thread: Mutex::new(thread),
         }
@@ -1940,7 +1939,7 @@ impl Recorder {
     pub fn start(&self, links: u16, names: &[String], stamp: &str) -> Result<Vec<PathBuf>, String> {
         let mut inner = lock(&self.inner);
         let tx = inner.tx.clone().ok_or("the recorder is not running")?;
-        if lock(&self.status).on {
+        if inner.starting || lock(&self.status).on {
             return Err("already recording".into());
         }
         let links = links & ALL_LINKS;
@@ -1998,9 +1997,16 @@ impl Recorder {
             }
             return Err("the recorder thread has stopped".into());
         }
-        if ack_rx.recv_timeout(self.start_wait).is_err()
-            && state.compare_exchange(HANDED, GIVEN_UP, SeqCst, SeqCst).is_ok()
-        {
+        // The wait is without the lock: `stop` and `settings` from other
+        // threads (MIDI, the page) must not wait for a writer that is still
+        // finishing the last take on a slow disk.
+        inner.starting = true;
+        drop(inner);
+        let gave_up = ack_rx.recv_timeout(self.start_wait).is_err()
+            && state.compare_exchange(HANDED, GIVEN_UP, SeqCst, SeqCst).is_ok();
+        let mut inner = lock(&self.inner);
+        let stopped = !std::mem::take(&mut inner.starting);
+        if gave_up {
             return Err("the recorder thread is not responding".into());
         }
         {
@@ -2021,13 +2027,23 @@ impl Recorder {
             };
         }
         self.tap.activate(session, multi, mask);
+        if stopped {
+            // a stop that came while it waited: as if it came right after
+            self.stop_locked(&inner);
+        }
         Ok(files)
     }
 
     /// Stop the current take (non-blocking; files are finalized by the
-    /// writer thread within a few periods).
+    /// writer thread within a few periods). A take still starting stops as
+    /// soon as the writer has it.
     pub fn stop(&self) {
-        let inner = lock(&self.inner);
+        let mut inner = lock(&self.inner);
+        inner.starting = false;
+        self.stop_locked(&inner);
+    }
+
+    fn stop_locked(&self, inner: &Inner) {
         {
             let mut st = lock(&self.status);
             if !st.on {
@@ -2249,7 +2265,7 @@ fn fail(t: Option<Take>, tap: &RecTap, status: &Mutex<Status>, e: &io::Error) {
 mod tests {
     use super::*;
     use crate::engine::{BUS_IDS, Engine, Shared};
-    use std::sync::atomic::AtomicU64;
+    use std::sync::atomic::{AtomicBool, AtomicU64};
 
     /// Minimal independent WAV reader: (format tag, channels, rate, bits, samples as f32).
     pub(crate) fn read_wav(path: &Path) -> (u16, u16, u32, u16, Vec<f32>) {
@@ -2824,7 +2840,7 @@ mod tests {
         assert_eq!(read_wav(&st.files[0]).4.len(), 2 * 10 * N);
         assert_eq!(read_wav(&st.files[1]).2, 32000);
         assert_eq!(read_wav(&st.files[1]).4.len(), 2 * 5 * N);
-        assert!((st.seconds() - (10.0 * N as f64 / 44100.0 + 5.0 * N as f64 / 32000.0)).abs() < 1e-9);
+        assert!((st.secs - (10.0 * N as f64 / 44100.0 + 5.0 * N as f64 / 32000.0)).abs() < 1e-9);
         assert!(st.note.as_deref().is_some_and(|n| n.contains("44.1 to 32 kHz")), "{st:?}");
     }
 
@@ -3236,6 +3252,41 @@ mod tests {
         let wavs = wavs(dir);
         assert_eq!(wavs, went, "{gave_up} given up, {went} recorded");
         assert!(gave_up > 0, "the zero wait never ran out (try again)");
+    }
+
+    /// A writer held up by a slow disk holds up the start that waits for
+    /// it, not a stop from another thread; that stop still stops the take.
+    #[test]
+    fn a_stop_does_not_wait_for_a_busy_writer() {
+        static BUSY: AtomicBool = AtomicBool::new(false);
+        fn slow(_: &Path) -> Option<(u64, u64)> {
+            if std::thread::current().name() == Some("bs-recorder") && BUSY.swap(false, SeqCst) {
+                std::thread::sleep(Duration::from_millis(1500));
+            }
+            None
+        }
+        let scratch = tmpdir("busy-writer");
+        let tap = RecTap::new();
+        let mut rec = Recorder::new(tap.clone(), 48000, wav_settings(scratch.path())).with_free_space(slow);
+        rec.disk_every = Duration::ZERO;
+        let names: Vec<String> = (0..NUM_SOURCES).map(|i| i.to_string()).collect();
+        rec.start(1, &names, "A").unwrap();
+        BUSY.store(true, SeqCst);
+        while BUSY.load(SeqCst) {
+            std::thread::sleep(Duration::from_millis(1)); // the writer is in `slow` now
+        }
+        rec.stop();
+        std::thread::scope(|s| {
+            let b = s.spawn(|| rec.start(1, &names, "B"));
+            std::thread::sleep(Duration::from_millis(100)); // B waits for the writer
+            let t0 = Instant::now();
+            rec.stop();
+            let _ = rec.settings();
+            assert!(t0.elapsed() < Duration::from_millis(100), "stop waited {:?}", t0.elapsed());
+            assert!(b.join().unwrap().is_ok(), "B began");
+        });
+        assert!(!rec.is_recording() && !tap.is_active(), "and the stop stopped it");
+        rec.shutdown();
     }
 
     #[test]

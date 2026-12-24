@@ -7,7 +7,7 @@
 //! `#[path = "../../gui/mod.rs"] mod gui;`; the few things that really differ
 //! between the systems are in the app's own `gui_platform` module (see below).
 //!
-//! * `GET  /`            the page
+//! * `GET  /`            the page (`/deck`: the touch deck)
 //! * `GET  /api/events`  Server-Sent Events: one JSON state object per UI frame
 //! * `GET  /api/state`   the latest JSON state, once
 //! * `GET  /api/takes`   the recordings in the recorder folder (JSON)
@@ -15,8 +15,12 @@
 //! * `GET  /api/ping`    `bananasplit-gui` (lets a second `bananasplit --gui` find this one)
 //! * `GET  /api/devices` what each channel can be connected to (its menu, JSON)
 //! * `GET  /api/update`  the updater's release page and notes (JSON)
+//! * `GET  /api/soundboard`  the Soundboard's pads (JSON); `GET /pad-art/...` their pictures
 //! * `POST /api/cmd`     one control change, form-encoded (`op=gain&ch=0&v=-3.5`)
+//! * `GET  /api/v1/state`, `GET /api/v1/paths`, `POST /api/v1/...`  API v1 (`v1.rs`)
 //! * plus what the app's `gui_platform` adds (Windows and macOS: `GET /api/cables`)
+//!
+//! The full list, with every operation, is `docs/api.md`.
 //!
 //! All mixer parameters (EQ, input gain and pan included) are atomics in
 //! [`Shared`], so the page changes them exactly like the terminal UI does,
@@ -965,7 +969,7 @@ pub fn state_json(sh: &Shared, f: &Frame) -> String {
     o.push_str(",\"path\":");
     jstr(&mut o, &recorder::expand_home(&s.folder).display().to_string());
     o.push_str(",\"secs\":");
-    jnum(&mut o, st.seconds(), 2);
+    jnum(&mut o, st.secs, 2);
     o.push_str(",\"quiet\":");
     jnum(&mut o, if st.on { st.quiet_secs } else { 0.0 }, 1);
     let _ = write!(o, ",\"dropped\":{},\"clipped\":{},\"tracks\":{},\"files\":[", st.dropped, st.clipped, st.tracks);
@@ -1307,7 +1311,9 @@ fn handle(mut s: TcpStream, hub: &Hub, port: u16) {
             Ok(u) => respond(&mut s, 200, "application/json", updater::details_json(&u).as_bytes(), ""),
             Err(e) => fail(&mut s, Some(&req), &ApiError::new(404, e), ""),
         },
-        ("GET", "/api/soundboard") => respond(&mut s, 200, "application/json", soundboard_pads_json().as_bytes(), ""),
+        ("GET", "/api/soundboard") => {
+            respond(&mut s, 200, "application/json", soundboard_pads_json(hub).as_bytes(), "")
+        }
         ("GET", "/api/takes") => respond(&mut s, 200, "application/json", hub.takes.list_json().as_bytes(), ""),
         ("GET", "/api/devices") => match hub.ask(DevOp::List) {
             Ok(j) => respond(&mut s, 200, "application/json", j.as_bytes(), ""),

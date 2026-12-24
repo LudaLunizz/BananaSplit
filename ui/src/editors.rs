@@ -162,8 +162,7 @@ impl Mixer {
     fn set_band(&mut self, sink: &dyn Sink, ch: usize, k: usize, field: &str, v: f64, text: &str, now: f64) {
         let key = format!("band{ch}/{k}/{field}");
         self.hold(&key, v, now);
-        let form_key = if field == "type" { "type" } else { field };
-        sink.send(&key, &[("op", "band"), ("ch", &ch.to_string()), ("band", &k.to_string()), (form_key, text)]);
+        sink.send(&key, &[("op", "band"), ("ch", &ch.to_string()), ("band", &k.to_string()), (field, text)]);
     }
 
     /// Draw the open editor, if any.
@@ -301,7 +300,8 @@ impl Mixer {
 
         // the band cards
         ui.columns(6, |cols| {
-            for (k, b) in bands.iter().enumerate() {
+            // (a mixer of another version may send more: six columns)
+            for (k, b) in bands.iter().enumerate().take(6) {
                 let ui = &mut cols[k];
                 egui::Frame::new().fill(col::WELL).corner_radius(6).inner_margin(8.0).show(ui, |ui| {
                     ui.horizontal(|ui| {
@@ -401,7 +401,7 @@ impl Mixer {
                     vec![("op", "eq"), ("ch", &chs), ("v", "1")],
                 ] {
                     // each its own key: none replaces another
-                    sink.send(&net_key(&f), &f);
+                    sink.act(&f);
                 }
             }
             if ui
@@ -598,6 +598,9 @@ impl Mixer {
             moved = Some((f64::from(d.x), f64::from(-d.y)));
         }
         if resp.has_focus() {
+            // the arrows stay with the pad (they would move the focus on)
+            let arrows = egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, ..Default::default() };
+            ui.memory_mut(|m| m.set_focus_lock_filter(resp.id, arrows));
             let step = if ui.input(|i| i.modifiers.shift) { 0.01 } else { 0.05 };
             let (dx, dy) = ui.input(|i| {
                 let k = |key| if i.key_pressed(key) { 1.0 } else { 0.0 };
@@ -704,10 +707,6 @@ fn pf_words(x: f64, y: f64) -> String {
     if parts.is_empty() { "neutral".into() } else { parts.join(", ") }
 }
 
-fn net_key(f: &[(&str, &str)]) -> String {
-    crate::net::form(f)
-}
-
 /// `1.5k`, `120`, `120 Hz`, `1,5 kHz` as Hz.
 fn parse_f(t: &str) -> Option<f64> {
     let t = t.trim().to_lowercase().replace(',', ".");
@@ -732,7 +731,6 @@ fn note(ui: &mut Ui, t: &str) {
     ui.add(egui::Label::new(egui::RichText::new(t).size(10.5).color(col::DIM)).wrap());
 }
 
-/// A gain-reduction bar (0 to -40 dB).
 /// The gate's line under its sliders, as the page words it: off, open,
 /// closed (all the way down) or by how much it is down.
 fn gate_text(on: bool, gr: f64) -> String {
@@ -757,6 +755,7 @@ fn comp_text(on: bool, gr: f64) -> String {
     if on { format!("{gr:.1} dB") } else { "off".into() }
 }
 
+/// A gain-reduction bar (0 to -40 dB).
 fn gr(ui: &mut Ui, label: &str, db: f64, full: f64, text: String) {
     ui.horizontal(|ui| {
         ui.label(egui::RichText::new(label).size(10.5).color(col::DIM));

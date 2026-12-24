@@ -621,7 +621,10 @@ pub fn reach(sends: &[u8; NUM_BUSES], from: usize) -> u8 {
 /// ones in bus order as long as they close no loop (the controls never set
 /// one; two changes racing could). Returns those sends and an order in which
 /// every bus comes after the buses feeding it.
-fn bus_graph(requested: &[u8; NUM_BUSES], active: &[u8; NUM_BUSES]) -> ([u8; NUM_BUSES], [usize; NUM_BUSES]) {
+pub(crate) fn bus_graph(
+    requested: &[u8; NUM_BUSES],
+    active: &[u8; NUM_BUSES],
+) -> ([u8; NUM_BUSES], [usize; NUM_BUSES]) {
     let mut g = *active;
     for b in 0..NUM_BUSES {
         g[b] &= ALL_BUSES & !(1 << b);
@@ -984,7 +987,7 @@ impl Engine {
                     self.clean[s].reset(&p.dynamics);
                 }
                 if let Some(ins) = self.insert_rt[s].as_mut() {
-                    ins.idle(self.rate);
+                    ins.idle(n, self.rate);
                 }
                 continue;
             }
@@ -2319,7 +2322,7 @@ mod tests {
             fn process(&mut self, _l: &mut [f32], _r: &mut [f32], _rate: u32) {
                 panic!("run while the strip is silent");
             }
-            fn idle(&mut self, _rate: u32) {
+            fn idle(&mut self, _frames: usize, _rate: u32) {
                 self.0.fetch_add(1, Relaxed);
             }
         }

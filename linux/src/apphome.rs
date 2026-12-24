@@ -24,6 +24,8 @@
 //!
 //! Apps are known by their program's file name (`Discord`), else their
 //! application.name, else their stream's node.name; case does not matter.
+//! A program that runs many different apps (Wine, Electron, Java, Python,
+//! Node) is no name for one: those are known by their application.name.
 //! The file is separate from the config, so older versions still read the
 //! config.
 
@@ -38,7 +40,18 @@ const FILE: &str = "app-strips";
 
 /// The name an app is remembered by.
 pub fn key(s: &Stream) -> &str {
-    if s.binary.is_empty() { &s.app } else { &s.binary }
+    if s.binary.is_empty() || (runs_other_apps(&s.binary) && !s.app.is_empty()) { &s.app } else { &s.binary }
+}
+
+/// A program that runs many different apps, so its name tells them apart:
+/// Wine (`wine64-preloader`), Electron, Java, Python, Node.
+fn runs_other_apps(binary: &str) -> bool {
+    let b = binary.to_ascii_lowercase();
+    b.starts_with("wine")
+        || b.ends_with("-preloader")
+        || b.starts_with("electron")
+        || b.starts_with("python")
+        || matches!(b.as_str(), "java" | "node")
 }
 
 /// The strip `app` is noted on (the name in any case).
@@ -407,6 +420,16 @@ mod tests {
 
     /// Strawberry names no device of its own: its stream has no
     /// `target.object`, and only its node.name says who it is.
+    #[test]
+    fn apps_run_by_wine_or_electron_are_told_apart() {
+        let app = |binary: &str, app: &str| Stream { app: app.into(), ..st(1, binary, 0, "") };
+        assert_eq!(key(&app("wine64-preloader", "foobar2000")), "foobar2000");
+        assert_eq!(key(&app("electron", "Slack")), "Slack");
+        assert_eq!(key(&app("python3.13", "Music Player")), "Music Player");
+        assert_eq!(key(&app("wine-preloader", "")), "wine-preloader");
+        assert_eq!(key(&app("Discord", "WEBRTC VoiceEngine")), "Discord");
+    }
+
     fn strawberry(id: u32, target: u32) -> Stream {
         Stream { app: "strawberry".into(), node: "strawberry".into(), ..st(id, "", target, "") }
     }

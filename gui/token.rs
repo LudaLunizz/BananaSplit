@@ -12,7 +12,9 @@
 //! The page, the deck and the window get it in the URL's fragment (`#t=...`,
 //! which the browser never sends to a server), read it once, take it out of
 //! the address bar and keep it in `sessionStorage`. A window process gets it
-//! in its environment (`ENV`), not on its command line.
+//! in its environment (`ENV`), not on its command line. A browser opened
+//! instead of the window does get it on its command line (the address,
+//! `--app=…#t=…`), where programs of the same user can read it while it runs.
 //!
 //! This only keeps out programs that can reach 127.0.0.1 but cannot read the
 //! user's files (a sandboxed app); a program that runs as the user unconfined

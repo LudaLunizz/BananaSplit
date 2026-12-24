@@ -122,7 +122,9 @@ theme and window settings, MIDI) and every `GET`.
 **Who has it.** The window BananaSplit opens, a browser it opens instead, and the touch deck opened
 from its menu (*Open the touch deck*) get it in the address's fragment (`#t=…`, which a browser never
 sends to a server), read it once, take it out of the address bar and keep it for that tab only
-(`sessionStorage`). The window process gets it in its environment, not on its command line.
+(`sessionStorage`). The window process gets it in its environment, not on its command line; a browser
+opened instead of the window gets it on its command line, in the address, where programs of the same
+user can see it while that browser runs.
 `bananasplit --quit` and a second `bananasplit --gui` read the file. A page or deck you open by hand
 (`http://127.0.0.1:8790/deck`) works for the mixer controls; its protected buttons (the deck's
 REC) say *"Open BananaSplit's window (or the deck from its menu) to use this"*. MIDI controllers run

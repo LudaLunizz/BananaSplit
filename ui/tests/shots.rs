@@ -308,20 +308,23 @@ fn a_channel_is_renamed() {
     assert_eq!(sent.0.borrow().last().map(String::as_str), Some("op=name&ch=0&v=Voice"), "{:?}", sent.0.borrow());
 }
 
+/// A sink that also keeps the key of every command.
+struct Keys(Sent, RefCell<Vec<String>>);
+
+impl Sink for Keys {
+    fn send(&self, key: &str, fields: &[(&str, &str)]) {
+        self.1.borrow_mut().push(key.to_string());
+        self.0.send(key, fields);
+    }
+    fn got(&self, path: &str) -> Option<Result<String, String>> {
+        self.0.got(path)
+    }
+}
+
 /// Resetting the EQ of two strips quickly: two commands with keys of their
 /// own (one shared key let the second replace the first while it waited).
 #[test]
 fn two_resets_both_go() {
-    struct Keys(Sent, RefCell<Vec<String>>);
-    impl Sink for Keys {
-        fn send(&self, key: &str, fields: &[(&str, &str)]) {
-            self.1.borrow_mut().push(key.to_string());
-            self.0.send(key, fields);
-        }
-        fn got(&self, path: &str) -> Option<Result<String, String>> {
-            self.0.got(path)
-        }
-    }
     let (mixer, state) = (RefCell::new(Mixer::default()), busy());
     let sink = Keys(Sent::default(), RefCell::default());
     let mut h = Harness::builder()
@@ -411,7 +414,7 @@ fn the_vban_and_midi_windows_open() {
     h.get_by_label("VBAN").click();
     h.run_steps(4);
     save(&mut h, "dialog-vban.png");
-    h.get_all_by_label("Off").next().unwrap().click(); // incoming stream 1 on
+    h.get_by_label("Incoming stream 1 on").click();
     h.step();
     assert_eq!(sent.0.borrow().last().unwrap(), "op=vbanin&slot=0&on=1");
     h.get_by_label("Close").click();
@@ -576,4 +579,130 @@ fn a_small_screen_draws() {
     if let Some(dir) = std::env::var_os("BS_UI_SHOTS") {
         img.save(std::path::Path::new(&dir).join("small.png")).unwrap();
     }
+}
+
+/// The fader has a name for screen readers, and a focused limiter takes the
+/// arrow keys (as on the page).
+#[test]
+fn the_fader_is_named_and_the_limiter_takes_keys() {
+    let (mixer, state, sent) = (RefCell::new(Mixer::default()), busy(), Sent::default());
+    let mut h = harness(&mixer, &state, &sent);
+    h.run();
+    assert!(h.query_by_label("1 level").is_some(), "strip 1's fader");
+    assert!(h.query_by_label("Arm 1 Mic").is_some(), "the armed-track toggle");
+    h.get_by_label("V1 limiter").focus(); // -3 dB in `busy`
+    h.run_steps(2);
+    h.key_press(egui::Key::ArrowDown);
+    h.run_steps(2);
+    h.key_press(egui::Key::ArrowDown);
+    h.run_steps(2);
+    assert_eq!(*sent.0.borrow(), ["op=limit&ch=8&v=-4.0", "op=limit&ch=8&v=-5.0"], "the focus stayed on it");
+}
+
+/// A limit above 0 dB (set by a scene or the API) sits at 0 dB: a small drag
+/// sets a level, it does not turn the limiter off.
+#[test]
+fn a_limit_above_0_db_is_not_turned_off_by_a_nudge() {
+    let (mixer, mut state, sent) = (RefCell::new(Mixer::default()), busy(), Sent::default());
+    state.ch[STRIPS].limit = 6.0;
+    let mut h = harness(&mixer, &state, &sent);
+    h.run();
+    let from = h.get_by_label("V1 limiter").rect().center();
+    h.hover_at(from);
+    h.drag_at(from);
+    h.step();
+    for k in 1..=2 {
+        h.hover_at(from + egui::vec2(0.0, 5.0 * k as f32)); // (past the drag threshold)
+        h.step();
+    }
+    h.drop_at(from + egui::vec2(0.0, 10.0));
+    h.run();
+    let last = sent.0.borrow().last().cloned().unwrap_or_default();
+    let db: f64 = last.strip_prefix("op=limit&ch=8&v=").and_then(|v| v.parse().ok()).expect(&last);
+    assert!(db <= 0.0, "dragged 10 points down: {last}");
+}
+
+/// "Release page" and then "Check now" both go: each is a command of its own.
+#[test]
+fn the_update_buttons_do_not_replace_each_other() {
+    let (mixer, mut state) = (RefCell::new(Mixer::default()), busy());
+    state.update = Some(bananasplit_ui::state::Update { phase: "idle".into(), ..Default::default() });
+    let sink = Keys(Sent::default(), RefCell::default());
+    let mut h = Harness::builder()
+        .with_context_setup(bananasplit_ui::setup)
+        .with_size([1920.0, 1080.0])
+        .wgpu()
+        .build_ui(|ui| mixer.borrow_mut().show(ui, Some(&state), true, None, &sink));
+    h.run();
+    h.get_by_label("Menu").click();
+    h.run_steps(3);
+    h.get_by_label("Check for updates…").click();
+    h.run_steps(4);
+    h.get_by_label("Release page").click();
+    h.step();
+    h.get_by_label("Check now").click();
+    h.step();
+    assert_eq!(*sink.0.0.borrow(), ["op=update&a=page", "op=update&a=check"]);
+    let keys = sink.1.borrow();
+    assert_ne!(keys[0], keys[1], "{keys:?}");
+}
+
+/// The device list did not come: the listening question says why instead
+/// of "Loading…" for good.
+#[test]
+fn a_list_that_did_not_come_shows_why() {
+    struct Broken(Sent);
+    impl Sink for Broken {
+        fn send(&self, key: &str, fields: &[(&str, &str)]) {
+            self.0.send(key, fields);
+        }
+        fn got(&self, path: &str) -> Option<Result<String, String>> {
+            if path == "/api/devices" { Some(Err("boom".into())) } else { self.0.got(path) }
+        }
+    }
+    let (mixer, mut state) = (RefCell::new(Mixer::default()), busy());
+    state.app.listen = None;
+    let sink = Broken(Sent::default());
+    let mut h = Harness::builder()
+        .with_context_setup(bananasplit_ui::setup)
+        .with_size([1920.0, 1080.0])
+        .wgpu()
+        .build_ui(|ui| mixer.borrow_mut().show(ui, Some(&state), true, None, &sink));
+    h.run_steps(4);
+    assert!(h.query_all_by_value("boom").next().is_some(), "the error shows");
+    assert!(h.query_all_by_value("Loading…").next().is_none());
+}
+
+/// The arrows move the Passion Fruit point again and again: the focus stays
+/// on the pad.
+#[test]
+fn the_arrows_keep_moving_the_passion_point() {
+    let (mixer, state, sent) = (RefCell::new(Mixer::default()), busy(), Sent::default());
+    let mut h = harness(&mixer, &state, &sent);
+    h.run();
+    h.get_all_by_label("Passion Fruit").next().unwrap().click();
+    h.run_steps(4);
+    h.get_by_role_and_label(egui::accesskit::Role::Slider, "warm 35 %, presence and echo 50 %").focus();
+    h.run_steps(2);
+    sent.0.borrow_mut().clear();
+    for _ in 0..2 {
+        h.key_press(egui::Key::ArrowUp);
+        h.run_steps(2);
+    }
+    let moves = sent.0.borrow().iter().filter(|c| c.starts_with("op=passion")).count();
+    assert_eq!(moves, 2, "{:?}", sent.0.borrow());
+}
+
+/// A mixer of another version that sends 7 EQ bands: the editor shows six
+/// and does not panic.
+#[test]
+fn an_eq_with_more_bands_than_columns_opens() {
+    let (mixer, mut state, sent) = (RefCell::new(Mixer::default()), busy(), Sent::default());
+    let extra = state.ch[0].eq.b[5].clone();
+    state.ch[0].eq.b.push(extra);
+    let mut h = harness(&mixer, &state, &sent);
+    h.run();
+    h.get_all_by_label("EQ").next().unwrap().click();
+    h.run_steps(4);
+    assert!(h.query_by_label("Reset bands").is_some(), "the editor is open");
 }

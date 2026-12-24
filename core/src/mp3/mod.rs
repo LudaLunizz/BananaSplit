@@ -19,7 +19,7 @@ pub mod tables;
 
 use dec::{Decoder, Header};
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{ErrorKind, Read, Seek, SeekFrom};
 use std::path::Path;
 
 /// MP3 can store these sample rates directly (MPEG-1).
@@ -66,7 +66,7 @@ pub struct Info {
     pub sample_rate: u32,
     /// Channels: 1 or 2.
     pub channels: u16,
-    /// Bitrate of the first audio frame.
+    /// Bitrate of the first audio frame (after any Info/Xing frame).
     pub kbps: u32,
     /// The bitrate changes from frame to frame (a "Xing" header, or frames
     /// that differ).
@@ -74,9 +74,9 @@ pub struct Info {
     /// Samples per channel in each frame (1152, or 576 for MPEG-2/2.5).
     pub spf: u32,
     /// File offset of the first audio frame (after any ID3v2 tag and
-    /// Info/Xing frame), and of the end of the audio (before ID3v1/APE tags).
+    /// Info/Xing frame).
     pub audio_start: u64,
-    /// File offset where the audio ends (see `audio_start`).
+    /// File offset where the audio ends (before ID3v1/APE tags).
     pub audio_end: u64,
     /// Audio frames (counted by the Info/Xing/VBRI header, else estimated).
     pub frames: u64,
@@ -103,8 +103,7 @@ impl Info {
     /// Byte length of the first `n` frames of a CBR stream (padding as
     /// encoders insert it).
     fn cbr_offset(&self, n: u64) -> u64 {
-        let per: u64 = if self.spf == 1152 { 144_000 } else { 72_000 };
-        n * per * u64::from(self.kbps) / u64::from(self.sample_rate.max(1))
+        n * dec::bytes_per_kbps(self.spf == 1152) * u64::from(self.kbps) / u64::from(self.sample_rate.max(1))
     }
 }
 
@@ -134,7 +133,7 @@ const WALK_MAX: u64 = 16 << 20;
 /// plus the rest of the bytes at their average size (a walk cut short by the
 /// limit, or by trailing data that is no tag: padding, Lyrics3, a damaged
 /// frame). `None`: not one frame found.
-fn count_frames(f: &mut File, info: &Info, first: &Header, max: u64) -> std::io::Result<Option<u64>> {
+fn count_frames(f: &mut (impl Read + Seek), info: &Info, first: &Header, max: u64) -> std::io::Result<Option<u64>> {
     f.seek(SeekFrom::Start(info.audio_start))?;
     let mut r = std::io::BufReader::with_capacity(64 * 1024, f);
     let (mut pos, mut n) = (info.audio_start, 0u64);
@@ -148,15 +147,15 @@ fn count_frames(f: &mut File, info: &Info, first: &Header, max: u64) -> std::io:
         if pos - info.audio_start >= max {
             break Some(false);
         }
-        if r.read_exact(&mut hb).is_err() {
-            break None;
+        // the file ends early (cut short): no frame; a read error is one
+        match r.read_exact(&mut hb) {
+            Err(e) if e.kind() == ErrorKind::UnexpectedEof => break None,
+            res => res?,
         }
         let Some(h) = Header::parse(&hb).filter(|h| h.same_stream(first)) else { break None };
         n += 1;
         pos += h.frame_len as u64;
-        if r.seek_relative(h.frame_len as i64 - 4).is_err() {
-            break None;
-        }
+        r.seek_relative(h.frame_len as i64 - 4)?;
     };
     if n == 0 {
         return Ok(None);
@@ -284,7 +283,7 @@ pub fn probe(path: &Path) -> Result<Info, String> {
         // the first frame after any Info frame, and frames at 1/3 and 2/3:
         // where constant frames would start (within a byte: encoders pad
         // a frame earlier or later)
-        let per: u64 = if spf == 1152 { 144_000 } else { 72_000 };
+        let per = dec::bytes_per_kbps(h.mpeg1);
         let est = |third: u64| bytes * third / 3 * u64::from(h.sample_rate) / (per * u64::from(h.kbps)).max(1);
         let mut hb = [0u8; 6];
         for n in [0, est(1), est(2)] {
@@ -294,8 +293,13 @@ pub fn probe(path: &Path) -> Result<Info, String> {
             }
             // lint-allow(flattened-error): the error type is String holding the operating system message
             f.seek(SeekFrom::Start(off - u64::from(off > 0))).map_err(|e| e.to_string())?;
-            let ok = f.read_exact(&mut hb).is_ok()
-                && (0..3).any(|d| Header::parse(&hb[d..]).is_some_and(|o| o.same_stream(&h) && o.kbps == h.kbps));
+            let ok = match f.read_exact(&mut hb) {
+                Ok(()) => {
+                    (0..3).any(|d| Header::parse(&hb[d..]).is_some_and(|o| o.same_stream(&h) && o.kbps == h.kbps))
+                }
+                Err(e) if e.kind() == ErrorKind::UnexpectedEof => false,
+                Err(e) => return Err(e.to_string()),
+            };
             if !ok {
                 info.cbr = false;
                 info.vbr = true;
@@ -313,7 +317,7 @@ pub fn probe(path: &Path) -> Result<Info, String> {
         _ => {
             if info.cbr {
                 // exact for constant frames: the largest n with offset(n) <= bytes
-                let per: u64 = if spf == 1152 { 144_000 } else { 72_000 };
+                let per = dec::bytes_per_kbps(h.mpeg1);
                 let mut n = bytes * u64::from(h.sample_rate) / (per * u64::from(h.kbps)).max(1);
                 while n > 0 && info.cbr_offset(n) > bytes {
                     n -= 1;
@@ -359,8 +363,7 @@ pub struct Reader {
     /// Decoded samples (L R …) not handed out yet, from `pcm_pos`.
     pcm: Vec<f32>,
     pcm_pos: usize,
-    /// Index of the next frame to decode and where it starts in the file.
-    next_frame: u64,
+    /// Where the next frame to decode starts in the file.
     file_pos: u64,
     /// Stream sample (counted from the stream's start, encoder delay
     /// included) of `pcm[0]`.
@@ -386,6 +389,8 @@ const INDEX_EVERY: u64 = 64;
 thread_local! {
     /// How often this thread walked a VBR file's headers for its index.
     pub(crate) static INDEX_WALKS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// Frames this thread's readers decoded.
+    static DECODED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 const READ_CHUNK: usize = 64 * 1024;
@@ -397,18 +402,18 @@ impl Reader {
     /// checked against the file.
     ///
     /// # Errors
-    /// The file cannot be opened (the message starts with the path), or
-    /// reading from it fails while decoding the first frames.
+    /// The file cannot be opened, or reading from it fails while decoding
+    /// the first frames (the operating system's message; the caller names
+    /// the file).
     pub fn open(path: &Path, info: &Info) -> Result<Reader, String> {
-        // lint-allow(flattened-error): the error type is String, naming the file; an io::Error has no source
-        let file = File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        // lint-allow(flattened-error): the error type is String holding the operating system message
+        let file = File::open(path).map_err(|e| e.to_string())?;
         let mut r = Reader {
             file,
             info: info.clone(),
             dec: Decoder::new(),
             pcm: Vec::with_capacity(2 * 1152 * 4),
             pcm_pos: 0,
-            next_frame: 0,
             file_pos: info.audio_start,
             pcm_start: 0,
             out: 0,
@@ -507,8 +512,15 @@ impl Reader {
         let k = target / spf;
         // frames decoded first and thrown away: the bit reservoir (up to 511
         // bytes of earlier frames) and the filters' memory must be there
-        // (VBR: the frames may be as small as the smallest: 16 bytes of main data)
-        let main = if self.info.cbr { (self.info.cbr_offset(1).max(1)).saturating_sub(36).max(16) } else { 16 };
+        // (VBR: the frames may be as small as the smallest, 32 kbit/s at
+        // 48 kHz with CRC: 58 bytes of main data in MPEG-1, 16 assumed in MPEG-2/2.5)
+        let main = if self.info.cbr {
+            (self.info.cbr_offset(1).max(1)).saturating_sub(36).max(16)
+        } else if self.info.spf == 1152 {
+            58
+        } else {
+            16
+        };
         let preroll = 2 + 511u64.div_ceil(main);
         let start = k.saturating_sub(preroll);
         let (start, pos) = if self.info.cbr {
@@ -552,7 +564,6 @@ impl Reader {
         self.dec.reset();
         self.pcm.clear();
         self.pcm_pos = 0;
-        self.next_frame = start;
         self.file_pos = pos;
         self.pcm_start = start * spf;
         self.eof = pos >= self.info.audio_end;
@@ -601,12 +612,12 @@ impl Reader {
             frame.clear();
             frame.extend_from_slice(self.bytes_at(at, n)?);
             self.file_pos += n as u64;
-            self.next_frame += 1;
-            let ok = self.dec.decode(&frame, &mut self.pcm);
+            #[cfg(test)]
+            DECODED.with(|d| d.set(d.get() + 1));
+            // (always decodes: `header_at` parsed this header)
+            self.dec.decode(&frame, &mut self.pcm);
             self.frame = frame;
-            if ok {
-                return Ok(true);
-            }
+            return Ok(true);
         }
     }
 
@@ -850,7 +861,10 @@ mod tests {
         let n = all.len() / 2;
         let mut r = Reader::open(&p, &info).unwrap();
         for pos in [0usize, 1, 5000, 48_000, 70_001, 90_000, 96_000, 100_000, n - 3000, n - 1] {
+            DECODED.with(|d| d.set(0));
             r.seek(pos as u64).unwrap();
+            // back to the indexed frame (up to 63), the preroll (11), the target's
+            assert!(DECODED.with(std::cell::Cell::get) <= 64 + 11 + 1, "at {pos}");
             let mut got = Vec::new();
             while got.len() < 2 * 3000 && r.read(3000 - got.len() / 2, &mut got).unwrap() > 0 {}
             let want = &all[2 * pos..(2 * (pos + 3000)).min(all.len())];
@@ -1019,6 +1033,41 @@ mod tests {
         assert!((half as f64 - exact as f64).abs() / (exact as f64) < 0.35, "{half} of {exact}");
         info.audio_end = info.audio_start; // nothing to walk
         assert_eq!(count_frames(&mut f, &info, &first, u64::MAX).unwrap(), None);
+    }
+
+    /// A read error during the walk (a USB disk) is the error, not the end.
+    #[test]
+    fn a_read_error_while_counting_is_an_error() {
+        struct FailsAfter(std::io::Cursor<Vec<u8>>, u64);
+        impl Read for FailsAfter {
+            fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+                let left = (self.1.saturating_sub(self.0.position()) as usize).min(b.len());
+                if left == 0 {
+                    return Err(std::io::Error::other("EIO"));
+                }
+                self.0.read(&mut b[..left])
+            }
+        }
+        impl Seek for FailsAfter {
+            fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+                self.0.seek(to)
+            }
+        }
+        let scratch = tmpdir("vbr-eio");
+        let drop_info = |b: Vec<u8>| b[Header::parse(&b).unwrap().frame_len..].to_vec();
+        let all = [
+            drop_info(encode(48000, 128, &signal(48000, 48_000))),
+            drop_info(encode(48000, 320, &signal(48000, 48_000))),
+        ]
+        .concat();
+        let p = scratch.path().join("vbr.mp3");
+        std::fs::write(&p, &all).unwrap();
+        let info = probe(&p).unwrap();
+        let first = Header::parse(&all).unwrap();
+        let mut whole = FailsAfter(std::io::Cursor::new(all.clone()), u64::MAX);
+        assert!(count_frames(&mut whole, &info, &first, u64::MAX).unwrap().is_some());
+        let mut cut = FailsAfter(std::io::Cursor::new(all.clone()), all.len() as u64 / 2);
+        assert_eq!(count_frames(&mut cut, &info, &first, u64::MAX).unwrap_err().to_string(), "EIO");
     }
 
     /// Damaged files never panic, and decode to finite samples.

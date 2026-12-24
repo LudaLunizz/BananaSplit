@@ -12,9 +12,9 @@
 //! background (`--no-open`, at login) only the icon shows.
 
 use crate::gui::{FromWindow, ToWindow, token};
-use bananasplit_ui::host::{Cmd, Host, OnClose, Options, Seen, Waker};
+use bananasplit_ui::host::{Cmd, Host, OnClose, Options, Seen, Waker, fit_size, rgba};
 use objc2::MainThreadMarker;
-use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
+use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSScreen};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
@@ -22,8 +22,6 @@ use tray_icon::menu::accelerator::{Accelerator, Code, Modifiers};
 use tray_icon::menu::{AboutMetadata, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
-/// The window's default size (logical pixels), within the screen.
-const DEFAULT_SIZE: (u32, u32) = (1200, 800);
 /// How long a quit from macOS (log out, the Dock's Quit) waits for the
 /// mixer to save and stop.
 const QUIT_WAIT: Duration = Duration::from_secs(5);
@@ -103,9 +101,9 @@ pub struct AppLoop {
 }
 
 /// The app's channels (made on the main thread before the mixer starts),
-/// the mixer's handle, and the app's end of the channel back. (`hidden`:
-/// started in the background; the window learns it from `Start`.)
-pub fn event_loop(_hidden: bool) -> (AppLoop, Ui, mpsc::Sender<FromUi>) {
+/// the mixer's handle, and the app's end of the channel back. (Started in
+/// the background, the window learns it from `Start`.)
+pub fn event_loop() -> (AppLoop, Ui, mpsc::Sender<FromUi>) {
     let (tx, rx) = mpsc::channel();
     let (back_tx, back_rx) = mpsc::channel();
     let wake: WakeSlot = Arc::new(Mutex::new(None));
@@ -113,21 +111,11 @@ pub fn event_loop(_hidden: bool) -> (AppLoop, Ui, mpsc::Sender<FromUi>) {
     (AppLoop { rx, tx, wake }, ui, back_tx)
 }
 
-/// The size to open with: the remembered or default one, within the screen
-/// (leaving room for the menu bar, the Dock and the title bar).
-pub fn fit_size(want: Option<(u32, u32)>, screen: Option<(u32, u32)>) -> (u32, u32) {
-    let (w, h) = want.unwrap_or(DEFAULT_SIZE);
-    match screen {
-        Some((sw, sh)) if sw > 0 && sh > 0 => {
-            (w.min(sw.saturating_sub(48)).max(640), h.min(sh.saturating_sub(120)).max(480))
-        }
-        _ => (w, h),
-    }
-}
-
-/// ARGB32 (big-endian) pixels as RGBA.
-pub fn rgba(argb: &[u8]) -> Vec<u8> {
-    argb.as_chunks::<4>().0.iter().flat_map(|p| [p[1], p[2], p[3], p[0]]).collect()
+/// The main screen in points, the unit of the window's size (a size saved
+/// on a large display must not open larger than the laptop's).
+fn screen() -> Option<(u32, u32)> {
+    let f = NSScreen::mainScreen(MainThreadMarker::new()?)?.frame();
+    Some((f.size.width as u32, f.size.height as u32))
 }
 
 fn icon(argb: &[u8]) -> Option<Icon> {
@@ -374,7 +362,7 @@ pub fn run(app: AppLoop, tx: mpsc::Sender<FromUi>, mixer_done: Arc<AtomicBool>) 
     let hidden = start.hidden;
     let options = Options {
         title: "BananaSplit".into(),
-        size: fit_size(start.size, None),
+        size: fit_size(start.size, screen()),
         min_size: (640, 480),
         hidden,
         minimized: false,
@@ -417,19 +405,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn window_size_fits_the_screen() {
-        assert_eq!(fit_size(None, Some((2560, 1440))), (1200, 800));
-        assert_eq!(fit_size(None, Some((1440, 900))), (1200, 780));
-        assert_eq!(fit_size(Some((1600, 900)), Some((1280, 800))), (1232, 680));
-        assert_eq!(fit_size(Some((1600, 900)), None), (1600, 900));
-        assert_eq!(fit_size(None, Some((640, 480))), (640, 480));
-    }
-
-    #[test]
     fn icons_are_square_argb() {
         assert_eq!(ICON_IDLE.len(), 64 * 64 * 4);
         assert_eq!(ICON_REC.len(), 64 * 64 * 4);
-        assert_eq!(rgba(&[1, 2, 3, 4, 5, 6, 7, 8]), [2, 3, 4, 1, 6, 7, 8, 5]);
         assert!(icon(ICON_IDLE).is_some() && icon(ICON_REC).is_some());
     }
 }

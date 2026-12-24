@@ -125,11 +125,13 @@ mod device {
         fn midiInStop(h: Handle) -> u32;
         fn midiInReset(h: Handle) -> u32;
         fn midiInClose(h: Handle) -> u32;
+        fn midiInGetID(h: Handle, id: *mut u32) -> u32;
         fn midiOutGetNumDevs() -> u32;
         fn midiOutGetDevCapsW(id: usize, caps: *mut OutCaps, size: u32) -> u32;
         fn midiOutOpen(h: *mut Handle, id: u32, callback: usize, instance: usize, flags: u32) -> u32;
         fn midiOutShortMsg(h: Handle, msg: u32) -> u32;
         fn midiOutClose(h: Handle) -> u32;
+        fn midiOutGetID(h: Handle, id: *mut u32) -> u32;
     }
 
     const CALLBACK_NULL: u32 = 0;
@@ -288,6 +290,16 @@ mod device {
             let e = unsafe { midiOutShortMsg(h, m) };
             if e != 0 { Err(format!("cannot send MIDI (WinMM error {e})")) } else { Ok(()) }
         }
+
+        /// An open handle whose device was unplugged has no device number any more.
+        fn alive(&mut self) -> (bool, bool) {
+            let mut id = 0u32;
+            // SAFETY: open handles (closed only through close_input/close_output) and an out pointer.
+            let input = self.input.as_ref().is_none_or(|i| unsafe { midiInGetID(i.h, &mut id) } == 0);
+            // SAFETY: as above.
+            let output = self.output.is_none_or(|h| unsafe { midiOutGetID(h, &mut id) } == 0);
+            (input, output)
+        }
     }
 
     impl Drop for WinMm {
@@ -297,7 +309,7 @@ mod device {
         }
     }
 
-    /// `gui_platform::midi_io()`: WinMM is part of Windows, so this does not fail.
+    /// The WinMM side of MIDI, for `gui::start_midi`; WinMM is part of Windows, so this does not fail.
     pub fn io() -> Result<Box<dyn Io>, String> {
         Ok(Box::new(WinMm { input: None, output: None }))
     }
@@ -318,6 +330,7 @@ mod device {
             assert!(io.open_input(name, Inbox::new(16)).unwrap_err().contains("no MIDI port"));
             assert!(io.open_output(name).unwrap_err().contains("no MIDI port"));
             assert_eq!(io.send(&[0x90, 36, 127]), Ok(()), "nothing open: nothing sent");
+            assert_eq!(io.alive(), (true, true), "nothing open: nothing lost");
         }
 
         /// What the callback pushes for each short message: channel messages

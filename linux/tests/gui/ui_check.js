@@ -846,20 +846,23 @@ async function until(pred, what, ms = 4000) {
     "Escape closes the main menu and gives the focus back to MENU");
   // the "To" keys fit their strip with every channel in use (8 strips, 5 + 3 buses)
   const lay0 = (await state()).layout;
-  await post({ op: "layout", strips: 8, v: 5, b: 3 });
-  await until((s) => s.layout.strips === 8 && s.layout.v === 5 && s.layout.b === 3, "8 strips, 5 + 3 buses");
   const sizes = [[1500, 900], [1920, 994]];
-  for (const [w, h] of sizes) {
-    await page.setViewportSize({ width: w, height: h });
-    await sleep(300);
-    // every row of keys fits, and no key leaves its strip (it ran into the next card)
-    const over = await page.evaluate(() => [...document.querySelectorAll(".strip")].filter((e) => e.offsetParent).flatMap((st) => {
-      const r = st.getBoundingClientRect();
-      return [...st.querySelectorAll(".routes")].filter((row) => row.scrollWidth > row.clientWidth
-        || [...row.children].some((k) => k.offsetParent && k.getBoundingClientRect().right > r.right))
-        .map((row) => st.querySelector(".name").textContent + " " + row.scrollWidth + ">" + row.clientWidth);
-    }));
-    check(over.length === 0, `${w}x${h}, 8/5/3: every strip's and bus's keys fit in it` + (over.length ? ": not " + over.join(", ") : ""));
+  // 8/3/2: eight inputs on every FROM row without the crowded layout (7 or 8 buses)
+  for (const [ls, lv, lb] of [[8, 3, 2], [8, 5, 3]]) {
+    await post({ op: "layout", strips: ls, v: lv, b: lb });
+    await until((s) => s.layout.strips === ls && s.layout.v === lv && s.layout.b === lb, `${ls} strips, ${lv} + ${lb} buses`);
+    for (const [w, h] of sizes) {
+      await page.setViewportSize({ width: w, height: h });
+      await sleep(300);
+      // every row of keys fits, and no key leaves its strip (it ran into the next card)
+      const over = await page.evaluate(() => [...document.querySelectorAll(".strip")].filter((e) => e.offsetParent).flatMap((st) => {
+        const r = st.getBoundingClientRect();
+        return [...st.querySelectorAll(".routes")].filter((row) => row.scrollWidth > row.clientWidth
+          || [...row.children].some((k) => k.offsetParent && k.getBoundingClientRect().right > r.right))
+          .map((row) => st.querySelector(".name").textContent + " " + row.scrollWidth + ">" + row.clientWidth);
+      }));
+      check(over.length === 0, `${w}x${h}, ${ls}/${lv}/${lb}: every strip's and bus's keys fit in it` + (over.length ? ": not " + over.join(", ") : ""));
+    }
   }
   // the pad menu: inside the window and near its pad, at both sizes; Escape, Enter, Empty this pad
   await page.locator("#tab-sb").click();

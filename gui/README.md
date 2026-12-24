@@ -19,6 +19,11 @@ so there is one copy to fix and review instead of three.
 | `takes.rs` | the recordings in the recorder folder: the rescan thread and the cached waveform overviews (`/api/takes`, `/api/wave`). |
 | `soundboard.rs` | the Soundboard: its board file, the starter sounds, the pad pictures and the pad actions. |
 | `running.rs` | finding and talking to a BananaSplit that is already running: `url`, the port and token notes, `probe`, `request_show`, `request_quit`. |
+| `v1.rs` | API v1 (`/api/v1/...`): every value as a path (`/strips/1/gain_db`) that a command sets, toggles, steps or fades; the MIDI bindings use it too. |
+| `midi.rs` | MIDI controllers: the bindings (a control to a v1 path or a scene), learning, feedback to motor faders and lights. The device side is each app's `midi::io()`. |
+| `json.rs` | a small JSON reader (with depth and size limits) for v1 command bodies and the MIDI bindings file. |
+| `sky.rs` | the Milky Way look's pause: the sky stands still on request, or while the graphics card is busy (read on Linux only). |
+| `theme_check.rs` | the theme files in `gui/themes/`: read, checked and turned into Rust by each app's build script. |
 | `cmd.rs` | `POST /api/cmd` as a typed `Cmd`: `Cmd::parse` reads and checks the form (it needs no mixer, so its rules are tested alone). |
 | `apply.rs` | `apply(hub, Cmd)`: doing it on the mixer; `command(hub, body)` is parse, then apply. |
 | `api.rs` | `ApiError { status, msg }`: every refusal the server makes. Its body is the message as plain text, or `{"error":"..."}` for a client that sends `Accept: application/json` (the page and the deck do). A request that works answers as before: plain text for a command, JSON for a state or a list. |
@@ -42,7 +47,8 @@ Rules:
 * No `cfg(target_os)` in the server code. A difference between the systems is a
   function in `gui_platform` (the one place that is allowed to be different),
   with the shared code calling it. (`window.rs` is declared for the apps with a
-  window process; that is the only `cfg` here.)
+  window process, and `sky.rs` reads the graphics card's load from Linux's
+  `/sys`, `None` elsewhere; those are the only `cfg`s here.)
 * Behaviour stays the same on every system unless the platform really differs:
   the HTTP responses, the `/api/state` JSON and the window protocol are one
   thing, tested once in the shared tests.

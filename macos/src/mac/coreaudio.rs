@@ -353,6 +353,38 @@ pub(super) fn launch<S: Cycle>(
     Proc::start(dev, guarded::<S>, state, beat, input).map_err(|(e, st)| (e, st.inner))
 }
 
+/// Does output `dev` start now (one that failed with 'nrdy' or 'stop', a
+/// USB device still waking)? An IOProc that does nothing (the HAL zeroes the
+/// output) is started and stopped again, with the inputs left off so the
+/// microphone indicator stays dark.
+pub fn output_starts(dev: AudioObjectID) -> bool {
+    unsafe extern "C" fn nothing(
+        _: AudioObjectID,
+        _: *const AudioTimeStamp,
+        _: *const AudioBufferList,
+        _: *const AudioTimeStamp,
+        _: *mut AudioBufferList,
+        _: *const AudioTimeStamp,
+        _: *mut c_void,
+    ) -> OSStatus {
+        0
+    }
+    let mut id: IoProcId = None;
+    // SAFETY: a registration of our own without state, removed below; `id` is a local out-pointer.
+    unsafe {
+        if ffi::AudioDeviceCreateIOProcID(dev, Some(nothing), std::ptr::null_mut(), &mut id) != 0 || id.is_none() {
+            return false;
+        }
+        let _ = ffi::streams_off(dev, id, /* input = */ true);
+        let started = ffi::AudioDeviceStart(dev, id) == 0;
+        if started {
+            ffi::AudioDeviceStop(dev, id);
+        }
+        ffi::AudioDeviceDestroyIOProcID(dev, id);
+        started
+    }
+}
+
 /// A started IOProc, whatever its state.
 trait Running: Send {
     fn calls(&self) -> u64;
@@ -644,6 +676,10 @@ pub struct Graph {
     /// Devices that did not start because another app used them
     /// exclusively: reconnected once they are free (`Session::take_changed`).
     pub hogged: Vec<AudioObjectID>,
+    /// Output devices that did not start for another reason: reconnected
+    /// once `output_starts` (not inputs: probing one lights the microphone
+    /// indicator).
+    pub failed_outs: Vec<AudioObjectID>,
     /// Each IOProc's cycle count at the last stall check, and for how many
     /// checks in a row it stood still.
     last: Vec<(u64, u32)>,
@@ -788,6 +824,7 @@ impl Graph {
 
         let mut procs: Vec<Box<dyn Running>> = Vec::new();
         let mut hogged = Vec::new();
+        let mut failed_outs = Vec::new();
 
         // Every ring's reader starts before its writer (and stops before it,
         // see Drop), so no ring fills up while its reader isn't there yet,
@@ -822,7 +859,7 @@ impl Graph {
                 }
                 Err((e, _)) => {
                     errs.push(format!("bus {}: {}: {e}", BUS_IDS[b], d.info.name));
-                    hogged.extend(Some(d.id).filter(|&id| ffi::hogged_by_other(id)));
+                    if ffi::hogged_by_other(d.id) { hogged.push(d.id) } else { failed_outs.push(d.id) }
                 }
             }
         }
@@ -877,7 +914,11 @@ impl Graph {
                     Err((e, state)) => {
                         // The other devices go on without it.
                         errs.push(format!("bus {}: {}: {e}", BUS_IDS[b], d.info.name));
-                        hogged.extend(Some(d.id).filter(|&id| ffi::hogged_by_other(id)));
+                        if ffi::hogged_by_other(d.id) {
+                            hogged.push(d.id)
+                        } else {
+                            failed_outs.push(d.id)
+                        }
                         let Master { mix, .. } = state;
                         Some(mix)
                     }
@@ -935,6 +976,7 @@ impl Graph {
             cables: cables.len(),
             inputs,
             hogged,
+            failed_outs,
             last: Vec::new(),
             _rates,
         })
@@ -948,5 +990,15 @@ impl Graph {
         let k = pure::stall_check(&mut self.last, self.procs.iter().map(|p| p.calls()), self.master_at)?;
         let p = &self.procs[k];
         Some(Stall { name: p.name().to_string(), uid: p.uid().to_string(), master: self.master_at == Some(k) })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_device_that_is_not_there_does_not_start() {
+        assert!(!output_starts(catypes::kAudioObjectUnknown));
     }
 }

@@ -78,9 +78,6 @@ unsafe extern "C" {
         listener: ListenerProc,
         client: *mut c_void,
     ) -> OSStatus;
-    /// `inDescription` is a `CATapDescription *` (macOS 14.2).
-    fn AudioHardwareCreateProcessTap(description: *mut c_void, out_tap: *mut AudioObjectID) -> OSStatus;
-    fn AudioHardwareDestroyProcessTap(tap: AudioObjectID) -> OSStatus;
     fn AudioHardwareCreateAggregateDevice(description: CFDictionaryRef, out_device: *mut AudioObjectID) -> OSStatus;
     fn AudioHardwareDestroyAggregateDevice(device: AudioObjectID) -> OSStatus;
 }
@@ -121,10 +118,27 @@ unsafe extern "C" {
     static AVMediaTypeAudio: *const c_void;
 }
 
-// libSystem (always linked): libproc.h.
+// libSystem (always linked): libproc.h, dlfcn.h.
 unsafe extern "C" {
     fn proc_pidpath(pid: i32, buffer: *mut c_void, buffersize: u32) -> i32;
+    fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
 }
+
+/// `RTLD_DEFAULT` (dlfcn.h): look in every image the process has loaded.
+const RTLD_DEFAULT: *mut c_void = -2isize as *mut c_void;
+
+/// A function looked up at run time, so the binary has no import of it and
+/// still launches on a macOS without it (the process taps: macOS 14.2).
+fn lookup(name: &std::ffi::CStr) -> Option<*mut c_void> {
+    // SAFETY: `name` is NUL-terminated; RTLD_DEFAULT is a valid handle.
+    let p = unsafe { dlsym(RTLD_DEFAULT, name.as_ptr()) };
+    (!p.is_null()).then_some(p)
+}
+
+/// `AudioHardwareCreateProcessTap`: `inDescription` is a `CATapDescription *`.
+type CreateProcessTap = unsafe extern "C" fn(*mut c_void, *mut AudioObjectID) -> OSStatus;
+/// `AudioHardwareDestroyProcessTap`.
+type DestroyProcessTap = unsafe extern "C" fn(AudioObjectID) -> OSStatus;
 
 /// `PROC_PIDPATHINFO_MAXSIZE` (sys/proc_info.h: 4 * MAXPATHLEN).
 const PID_PATH_MAX: usize = 4096;
@@ -562,6 +576,9 @@ fn cf_key(k: &std::ffi::CStr) -> Result<Cf, String> {
 /// objects), each of them silent on its own device while the tap is read
 /// (`CATapMutedWhenTapped`). Returns the tap's object ID.
 pub fn create_process_tap(processes: &[AudioObjectID]) -> Result<AudioObjectID, String> {
+    let create = lookup(c"AudioHardwareCreateProcessTap").ok_or(bananasplit::pure::TAP_TOO_OLD)?;
+    // SAFETY: the symbol of that name has this type (AudioHardwareTapping.h).
+    let create = unsafe { std::mem::transmute::<*mut c_void, CreateProcessTap>(create) };
     let numbers = processes.iter().map(|&p| cf_number(i64::from(p))).collect::<Result<Vec<_>, _>>()?;
     // a CFArray of CFNumbers is an NSArray of NSNumbers (toll-free bridged)
     let list = cf_array(&numbers.iter().collect::<Vec<_>>())?;
@@ -598,7 +615,7 @@ pub fn create_process_tap(processes: &[AudioObjectID]) -> Result<AudioObjectID, 
             send_bool(desc, set_private, true);
             send_int(desc, set_mute, CATapMutedWhenTapped);
             let mut tap: AudioObjectID = kAudioObjectUnknown;
-            let st = AudioHardwareCreateProcessTap(desc, &mut tap);
+            let st = create(desc, &mut tap);
             send0(desc, release);
             if st != 0 || tap == kAudioObjectUnknown {
                 Err(format!("cannot create the tap ({})", status_text(st)))
@@ -612,8 +629,12 @@ pub fn create_process_tap(processes: &[AudioObjectID]) -> Result<AudioObjectID, 
 }
 
 pub fn destroy_process_tap(tap: AudioObjectID) {
-    // SAFETY: a tap this process created; destroyed once (its owner's Drop).
-    unsafe { AudioHardwareDestroyProcessTap(tap) };
+    // (always found: a tap exists only where `create_process_tap` found its sibling)
+    if let Some(destroy) = lookup(c"AudioHardwareDestroyProcessTap") {
+        // SAFETY: the symbol of that name has this type (AudioHardwareTapping.h); a tap this
+        // process created, destroyed once (its owner's Drop).
+        unsafe { std::mem::transmute::<*mut c_void, DestroyProcessTap>(destroy)(tap) };
+    }
 }
 
 /// The tap's UID (for an aggregate device's tap list).
@@ -729,5 +750,18 @@ impl Drop for Listener {
         // SAFETY: the same object, address, function and client data it
         // was registered with; not called from inside `set_flag`.
         unsafe { AudioObjectRemovePropertyListener(self.object, &self.address, set_flag, client) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn functions_are_looked_up_at_run_time() {
+        // CI runs on macOS 15, which has the process taps
+        assert!(lookup(c"AudioHardwareCreateProcessTap").is_some());
+        assert!(lookup(c"AudioHardwareDestroyProcessTap").is_some());
+        assert!(lookup(c"AudioHardwareNoSuchFunction").is_none());
     }
 }

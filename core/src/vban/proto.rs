@@ -120,6 +120,21 @@ impl SampleFormat {
         }
     }
 
+    /// One little-endian sample (`b` is at least [`SampleFormat::bytes`]
+    /// long) in ±1; NaN and infinity give 0. (The player's WAV files too.)
+    #[inline]
+    pub(crate) fn decode(self, b: &[u8]) -> f32 {
+        let v = match self {
+            SampleFormat::U8 => (b[0] as f32 - 128.0) / 128.0,
+            SampleFormat::I16 => i16::from_le_bytes([b[0], b[1]]) as f32 / 32_768.0,
+            SampleFormat::I24 => (i32::from_le_bytes([0, b[0], b[1], b[2]]) >> 8) as f32 / 8_388_608.0,
+            SampleFormat::I32 => i32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f32 / 2_147_483_648.0,
+            SampleFormat::F32 => f32::from_le_bytes([b[0], b[1], b[2], b[3]]),
+            SampleFormat::F64 => f64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]) as f32,
+        };
+        if v.is_finite() { v } else { 0.0 }
+    }
+
     /// For people: "16-bit", "32-bit float".
     pub fn label(self) -> &'static str {
         match self {
@@ -357,22 +372,11 @@ pub fn decode_stereo(data: &[u8], channels: usize, format: SampleFormat, out: &m
     if frame == 0 {
         return;
     }
-    let get = |s: &[u8]| -> f32 {
-        match format {
-            SampleFormat::U8 => (s[0] as f32 - 128.0) / 128.0,
-            SampleFormat::I16 => i16::from_le_bytes([s[0], s[1]]) as f32 / 32_768.0,
-            SampleFormat::I24 => (i32::from_le_bytes([0, s[0], s[1], s[2]]) >> 8) as f32 / 8_388_608.0,
-            SampleFormat::I32 => (i32::from_le_bytes([s[0], s[1], s[2], s[3]]) as f64 / 2_147_483_648.0) as f32,
-            SampleFormat::F32 => f32::from_le_bytes([s[0], s[1], s[2], s[3]]),
-            SampleFormat::F64 => f64::from_le_bytes([s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]]) as f32,
-        }
-    };
     out.reserve(2 * (data.len() / frame));
     for f in data.chunks_exact(frame) {
-        let l = get(&f[..bps]);
-        let r = if channels > 1 { get(&f[bps..2 * bps]) } else { l };
-        out.push(if l.is_finite() { l } else { 0.0 });
-        out.push(if r.is_finite() { r } else { 0.0 });
+        let l = format.decode(&f[..bps]);
+        out.push(l);
+        out.push(if channels > 1 { format.decode(&f[bps..2 * bps]) } else { l });
     }
 }
 

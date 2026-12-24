@@ -20,6 +20,11 @@ pub const BLOCK: usize = 2048;
 /// not being run (see `Vst3Insert::idle`).
 const FLUSH: usize = 32;
 
+/// The longest a tail is let die out unheard, in seconds. It ends sooner
+/// once the plug-in's reported tail is over and half a second came back
+/// silent (many plug-ins report no tail at all).
+const MAX_FLUSH_S: u64 = 5;
+
 /// Values waiting to reach the processor (and coming back from it).
 const RING: usize = 1024;
 
@@ -75,10 +80,6 @@ pub struct Instance {
     active: bool,
     processing: bool,
 }
-
-// SAFETY: an Instance is made, used and dropped on the plug-in host thread;
-// it is only moved there once.
-unsafe impl Send for Instance {}
 
 fn check(r: TResult, what: &str) -> Result<(), String> {
     if r == kResultOk { Ok(()) } else { Err(format!("{what} failed (result {r})")) }
@@ -501,6 +502,14 @@ pub struct Vst3Insert {
     wet: f32,
     /// Frames processed so far (the time the plug-in is told).
     time: i64,
+    /// The tail it reports, in frames (at most [`MAX_FLUSH_S`]).
+    tail: usize,
+    /// Silence still to feed after it stopped being heard (at most
+    /// [`MAX_FLUSH_S`]), so an old tail does not play when it is heard again.
+    flush_left: usize,
+    /// Frames of that silence fed so far, and how many came back quiet in a row.
+    flushed: usize,
+    quiet: usize,
 }
 
 // SAFETY: the audio half moves to the audio thread once and is used there
@@ -599,6 +608,12 @@ impl Vst3Insert {
             // fades in over its first cycle
             wet: 0.0,
             time: 0,
+            // SAFETY: a live processor, set up (as for getLatencySamples).
+            tail: (unsafe { (vt::<IAudioProcessorVtbl>(inst.processor).getTailSamples)(inst.processor) } as u64)
+                .min(MAX_FLUSH_S * u64::from(inst.rate)) as usize,
+            flush_left: 0,
+            flushed: 0,
+            quiet: 0,
         }
     }
 }
@@ -608,8 +623,10 @@ impl Insert for Vst3Insert {
     /// (bypassed, muted, or set up for another rate), so its state (saved
     /// soon after) has them: a short block of silence whose output is
     /// dropped. (VST 3 also allows a zero-frame flush, but not every
-    /// plug-in takes parameters from one: DPF's do not.)
-    fn idle(&mut self, _rate: u32) {
+    /// plug-in takes parameters from one: DPF's do not.) Right after it
+    /// stopped being heard, the blocks are as long as the cycle until its
+    /// tail has run out.
+    fn idle(&mut self, frames: usize, _rate: u32) {
         // SAFETY: the lists, context and data are ours between calls (raw boxes).
         let inc = unsafe { &mut *self.in_changes.0 };
         inc.clear();
@@ -617,9 +634,14 @@ impl Insert for Vst3Insert {
             let Some((id, v)) = self.to_audio.pop() else { break };
             inc.set(id, v);
         }
-        if inc.len() == 0 {
+        let k = if self.flush_left > 0 {
+            self.flush_left.min(frames).clamp(1, BLOCK)
+        } else if inc.len() > 0 {
+            FLUSH
+        } else {
             return;
-        }
+        };
+        self.flush_left = self.flush_left.saturating_sub(k);
         // SAFETY: as above: `buf` holds every channel of BLOCK frames
         // (inputs first, `in_len` floats), FLUSH <= BLOCK, and the processor
         // is set up and processing while this half lives.
@@ -628,10 +650,24 @@ impl Insert for Vst3Insert {
             (*self.out_changes.0).clear();
             (*self.ctx.0).projectTimeSamples = self.time;
             (*self.ctx.0).continousTimeSamples = self.time;
-            (*self.data.0).numSamples = FLUSH as i32;
+            (*self.data.0).numSamples = k as i32;
             (self.process)(self.processor, self.data.0);
         }
-        self.time += FLUSH as i64;
+        self.time += k as i64;
+        if self.flush_left > 0 || self.flushed > 0 {
+            let o = self.main_out + if self.out_ch == 2 { BLOCK } else { 0 };
+            // SAFETY: the first output's channels inside `bufs`, k <= BLOCK (see process).
+            let loud = (0..k)
+                .any(|i| unsafe { (*self.buf.add(self.main_out + i)).abs().max((*self.buf.add(o + i)).abs()) } > 1e-5);
+            self.quiet = if loud { 0 } else { self.quiet + k };
+            self.flushed += k;
+            if self.flushed >= self.tail && self.quiet >= self.rate as usize / 2 {
+                self.flush_left = 0;
+            }
+            if self.flush_left == 0 {
+                self.flushed = 0;
+            }
+        }
         // SAFETY: back from `process`: the list is ours again.
         for (id, v) in unsafe { &*self.out_changes.0 }.last_values() {
             self.from_audio.push(id, v);
@@ -645,9 +681,10 @@ impl Insert for Vst3Insert {
             // set up for another rate (the host thread is making a new one),
             // or bypassed: the strip passes as it is
             self.wet = if rate != self.rate { 0.0 } else { target };
-            self.idle(rate);
+            self.idle(n, rate);
             return;
         }
+        (self.flush_left, self.flushed, self.quiet) = (MAX_FLUSH_S as usize * self.rate as usize, 0, 0);
         let w0 = self.wet;
         let b = self.buf;
         let mut done = 0;

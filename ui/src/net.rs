@@ -4,7 +4,8 @@
 //! it checks") are met here: the right `Host`, `X-BananaSplit: 1` on a POST,
 //! and the token in `X-BananaSplit-Token`.
 //!
-//! Plain HTTP/1.1 on a `TcpStream`: two requests, one stream, no library.
+//! Plain HTTP/1.1 on `TcpStream`s, no library: the event stream, the
+//! commands one after another, and a `GET` for each list a dialog shows.
 
 use crate::state::State;
 use std::collections::VecDeque;
@@ -94,17 +95,17 @@ impl Link {
         if !lock(&self.shared).fetching.insert(path.to_string()) {
             return;
         }
-        let (conn, shared, wake, path) = (self.conn.clone(), self.shared.clone(), self.wake.clone(), path.to_string());
+        let (conn, shared, wake, p) = (self.conn.clone(), self.shared.clone(), self.wake.clone(), path.to_string());
         let spawned = std::thread::Builder::new().name("ui-get".into()).spawn(move || {
-            let r = get(&conn, &path);
+            let r = get(&conn, &p);
             let mut g = lock(&shared);
-            g.fetching.remove(&path);
-            g.fetched.insert(path, r);
+            g.fetching.remove(&p);
+            g.fetched.insert(p, r);
             drop(g);
             wake();
         });
         if spawned.is_err() {
-            lock(&self.shared).fetching.clear();
+            lock(&self.shared).fetching.remove(path);
         }
     }
 

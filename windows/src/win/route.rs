@@ -83,7 +83,7 @@ fn splitter_device(name: &str) -> Option<u32> {
 
 /// The name of the half of channel `ch`'s Splitter cable that other apps
 /// use: "Splitter 3" for strip 3 (channel 2), "Splitter B1" for bus B1.
-/// Channels are strips 1-6, then buses V1..B2. The Splitter driver names
+/// Channels are strips 1-8, then buses V1..B3. The Splitter driver names
 /// the cables of V1..V3 "Splitter A1".."Splitter A3" (the bus names up to
 /// 2.8.24): those device names are the driver's and stay.
 pub fn splitter_name(ch: usize) -> String {

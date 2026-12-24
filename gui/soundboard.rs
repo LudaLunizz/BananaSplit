@@ -14,10 +14,11 @@ struct SbPad {
     path: String,
 }
 
-/// The Soundboard's board, `soundboard.json` next to the config (the format
-/// the separate Soundboard app up to 2.9.37 wrote, so its boards still load).
-fn sb_board_path() -> PathBuf {
-    Config::default_path().with_file_name("soundboard.json")
+/// The Soundboard's board, `soundboard.json` next to the config in use
+/// (beside the `scenes` folder, as `midi.json`; the format the separate
+/// Soundboard app up to 2.9.37 wrote, so its boards still load).
+fn sb_board_path(hub: &Hub) -> PathBuf {
+    hub.scenes.dir().parent().map_or_else(PathBuf::new, std::path::Path::to_path_buf).join("soundboard.json")
 }
 
 /// The starter sounds (name, icon, file), CC0, by STINKWIND and Freesound
@@ -60,8 +61,8 @@ fn sb_seed(board: &std::path::Path) -> std::io::Result<()> {
 }
 
 /// The 9 pads of the board (empty ones for a missing or unreadable board).
-fn sb_read() -> Vec<SbPad> {
-    sb_parse(sb_load(&sb_board_path()).ok().flatten().as_deref())
+fn sb_read(hub: &Hub) -> Vec<SbPad> {
+    sb_parse(sb_load(&sb_board_path(hub)).ok().flatten().as_deref())
 }
 
 /// The board's text (`None`: there is none), after writing the starter board
@@ -115,9 +116,9 @@ static SB_EDIT: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// Change pad `n` (1 = first) of the board with `edit` and save it (written
 /// next to it, then moved over it, so a crash never leaves half a board).
 /// A board that cannot be read is left as it is.
-fn sb_edit(n: u8, edit: impl FnOnce(&mut SbPad)) -> Result<(), String> {
+fn sb_edit(hub: &Hub, n: u8, edit: impl FnOnce(&mut SbPad)) -> Result<(), String> {
     let _one = SB_EDIT.lock().unwrap_or_else(|e| e.into_inner());
-    let path = sb_board_path();
+    let path = sb_board_path(hub);
     let text = sb_load(&path)
         .and_then(|t| sb_edited(t.as_deref(), n, edit))
         .map_err(|e| format!("{} was not changed: {e}", path.display()))?;
@@ -166,8 +167,8 @@ fn sb_edited(board: Option<&str>, n: u8, edit: impl FnOnce(&mut SbPad)) -> Resul
 
 /// `GET /api/soundboard`: the pads' names and icons, `{"pads":[{"name":"Air horn","icon":"📣"},...]}`
 /// (9 of them; an empty pad has an empty name).
-pub(super) fn soundboard_pads_json() -> String {
-    pads_json(&sb_read())
+pub(super) fn soundboard_pads_json(hub: &Hub) -> String {
+    pads_json(&sb_read(hub))
 }
 
 /// [`soundboard_pads_json`] for these pads.
@@ -189,7 +190,7 @@ fn pads_json(pads: &[SbPad]) -> String {
 pub(crate) fn soundboard_pad(hub: &Hub, n: u8, act: &cmd::SbAct) -> Result<String, String> {
     match act {
         cmd::SbAct::Play => {
-            let pad = sb_read().swap_remove(usize::from(n) - 1);
+            let pad = sb_read(hub).swap_remove(usize::from(n) - 1);
             if pad.path.is_empty() {
                 return Err(format!("pad {n} is empty: right-click it to load a sound"));
             }
@@ -208,21 +209,21 @@ pub(crate) fn soundboard_pad(hub: &Hub, n: u8, act: &cmd::SbAct) -> Result<Strin
             Ok(format!("playing {}", pad.name))
         }
         cmd::SbAct::File(f) if f.is_empty() => {
-            sb_edit(n, |p| *p = SbPad::default())?;
+            sb_edit(hub, n, |p| *p = SbPad::default())?;
             Ok(format!("pad {n} is empty now"))
         }
         cmd::SbAct::File(f) => {
             let path = std::path::Path::new(f);
             TakeInfo::of_file(path).map_err(|e| format!("{f}: {e}"))?;
             let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("sound").to_string();
-            sb_edit(n, |p| {
+            sb_edit(hub, n, |p| {
                 p.name = name.clone();
                 p.path = f.clone();
             })?;
             Ok(format!("pad {n}: {name}"))
         }
         cmd::SbAct::Icon(t) => {
-            sb_edit(n, |p| p.icon = t.clone())?;
+            sb_edit(hub, n, |p| p.icon = t.clone())?;
             Ok(format!("pad {n}'s icon set"))
         }
     }
@@ -264,6 +265,18 @@ mod tests {
         for bad in ["/pad-art/horn", "/pad-art/../gui.html", "/pad-art/nope.png", "/pad-art/.png"] {
             assert_eq!(pad_art(bad), None, "{bad}");
         }
+    }
+
+    /// The board follows `--config` (it is beside the scenes folder), as
+    /// `midi.json` does; it was always in the default config's folder.
+    #[test]
+    fn the_board_lives_next_to_the_config_in_use() {
+        let h = super::super::tests::hub();
+        let board = h.scenes.dir().parent().expect("a folder").join("soundboard.json");
+        assert_eq!(sb_board_path(&h), board);
+        sb_edit(&h, 1, |p| p.name = "here".into()).unwrap();
+        assert_eq!(sb_read(&h)[0].name, "here");
+        assert!(board.is_file());
     }
 
     #[test]

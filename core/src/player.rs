@@ -34,8 +34,9 @@
 
 use crate::engine::{MAX_FRAMES, NUM_BUSES};
 use crate::mp3;
-use crate::recorder::{NUM_SOURCES, stamp_day};
+use crate::recorder::{NUM_SOURCES, is_day_folder};
 use crate::util::{lock, ramp};
+use crate::vban::SampleFormat;
 use crate::vban::resample::{MAX_DOWN, Resampler};
 use crate::vban::ring::Ring;
 use std::collections::{HashMap, HashSet};
@@ -246,60 +247,6 @@ impl PlayRt {
 // WAV files
 // ===========================================================================
 
-/// How the samples of a WAV file are stored.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SampleKind {
-    /// Unsigned 8-bit PCM.
-    U8,
-    /// Signed 16-bit PCM.
-    I16,
-    /// Signed 24-bit PCM.
-    I24,
-    /// Signed 32-bit PCM.
-    I32,
-    /// 32-bit IEEE float.
-    F32,
-    /// 64-bit IEEE float.
-    F64,
-}
-
-impl SampleKind {
-    fn bytes(self) -> usize {
-        match self {
-            SampleKind::U8 => 1,
-            SampleKind::I16 => 2,
-            SampleKind::I24 => 3,
-            SampleKind::I32 | SampleKind::F32 => 4,
-            SampleKind::F64 => 8,
-        }
-    }
-
-    /// Short text for the sample format, such as `24-bit` or `32-bit float`.
-    pub fn label(self) -> &'static str {
-        match self {
-            SampleKind::U8 => "8-bit",
-            SampleKind::I16 => "16-bit",
-            SampleKind::I24 => "24-bit",
-            SampleKind::I32 => "32-bit",
-            SampleKind::F32 => "32-bit float",
-            SampleKind::F64 => "64-bit float",
-        }
-    }
-
-    #[inline]
-    fn decode(self, b: &[u8]) -> f32 {
-        let v = match self {
-            SampleKind::U8 => (b[0] as f32 - 128.0) / 128.0,
-            SampleKind::I16 => i16::from_le_bytes([b[0], b[1]]) as f32 / 32_768.0,
-            SampleKind::I24 => (i32::from_le_bytes([0, b[0], b[1], b[2]]) >> 8) as f32 / 8_388_608.0,
-            SampleKind::I32 => i32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f32 / 2_147_483_648.0,
-            SampleKind::F32 => f32::from_le_bytes([b[0], b[1], b[2], b[3]]),
-            SampleKind::F64 => f64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]) as f32,
-        };
-        if v.is_finite() { v } else { 0.0 }
-    }
-}
-
 /// A 5.1 frame in WAV channel order (L R C LFE Ls Rs) folded down to
 /// stereo with the ITU-R BS.775 Table 2 equations, `Lo = L + 0.7071 C +
 /// 0.7071 Ls` and `Ro` likewise. LFE is left out, as BS.775 Annex 7 says is
@@ -320,7 +267,7 @@ pub struct WavInfo {
     /// Sample rate of the file in Hz.
     pub sample_rate: u32,
     /// How each sample is stored.
-    pub kind: SampleKind,
+    pub kind: SampleFormat,
     /// Byte offset of the first audio sample from the start of the file.
     pub data_offset: u64,
     /// Length of the audio data in bytes, always a whole number of frames.
@@ -370,7 +317,7 @@ pub fn read_wav_info(path: &Path) -> Result<WavInfo, String> {
         return Err("not a WAV file".into());
     }
     let mut pos = 12u64;
-    let mut fmt: Option<(u16, SampleKind, u32)> = None;
+    let mut fmt: Option<(u16, SampleFormat, u32)> = None;
     for _ in 0..64 {
         if pos + 8 > len {
             break;
@@ -400,12 +347,12 @@ pub fn read_wav_info(path: &Path) -> Result<WavInfo, String> {
                 tag = u16le(&b, 24); // first two bytes of the sub-format GUID
             }
             let kind = match (tag, bits) {
-                (1, 8) => SampleKind::U8,
-                (1, 16) => SampleKind::I16,
-                (1, 24) => SampleKind::I24,
-                (1, 32) => SampleKind::I32,
-                (3, 32) => SampleKind::F32,
-                (3, 64) => SampleKind::F64,
+                (1, 8) => SampleFormat::U8,
+                (1, 16) => SampleFormat::I16,
+                (1, 24) => SampleFormat::I24,
+                (1, 32) => SampleFormat::I32,
+                (3, 32) => SampleFormat::F32,
+                (3, 64) => SampleFormat::F64,
                 (1 | 3, _) => return Err(format!("{bits}-bit samples are not supported")),
                 _ => return Err("compressed WAV files are not supported (only PCM and float)".into()),
             };
@@ -810,7 +757,7 @@ fn folder_sig(folder: &Path) -> Option<Vec<(PathBuf, SystemTime)>> {
     // lint-allow(swallowed-error): an unreadable folder means no cache, so a full scan runs
     for e in std::fs::read_dir(folder).ok()?.flatten() {
         let name = e.file_name();
-        let day = name.to_str().is_some_and(|n| n.len() == 10 && stamp_day(n).is_some());
+        let day = name.to_str().is_some_and(is_day_folder);
         if day && e.file_type().is_ok_and(|t| t.is_dir()) {
             // (the folder's own times: on Windows the parent's listing
             // carries a copy that NTFS updates late)
@@ -867,7 +814,7 @@ pub fn scan(folder: &Path, cache: &mut ScanCache) -> Vec<TakeInfo> {
     let mut entries = Vec::new();
     for e in dir.flatten() {
         let name = e.file_name();
-        let day = name.to_str().is_some_and(|n| n.len() == 10 && stamp_day(n).is_some());
+        let day = name.to_str().is_some_and(is_day_folder);
         if day && e.file_type().is_ok_and(|t| t.is_dir()) {
             entries.extend(std::fs::read_dir(e.path()).into_iter().flat_map(|d| d.flatten()));
         } else {
@@ -1789,7 +1736,7 @@ mod tests {
             data.extend_from_slice(&x.to_le_bytes());
         }
         raw_wav(&p, &f, &data, b"");
-        assert_eq!(read_wav_info(&p).unwrap().kind, SampleKind::F64);
+        assert_eq!(read_wav_info(&p).unwrap().kind, SampleFormat::F64);
         assert_eq!(read_all(&p), vec![0.5, -0.125, 0.0, 1.0]);
         // a data size the writer never filled in (0): the rest of the file
         let p = d.join("streamed.wav");
@@ -2095,6 +2042,18 @@ mod tests {
 
     fn tone(i: usize, rate: u32) -> f32 {
         (0.5 * (2.0 * std::f64::consts::PI * 997.0 * i as f64 / f64::from(rate)).sin()) as f32
+    }
+
+    /// An MP3 that cannot be opened (deleted since the scan) names its path once.
+    #[test]
+    fn an_mp3_that_is_gone_is_named_once() {
+        let scratch = tmpdir("mp3-gone");
+        let p = scratch.path().join("gone.mp3");
+        write_mp3(&p, 48000, 4800, |i| (tone(i, 48000), 0.0));
+        let info = FileInfo::read(&p).unwrap();
+        std::fs::remove_file(&p).unwrap();
+        let e = TrackReader::open(&[(p, info)]).open_part(0, 0).unwrap_err();
+        assert_eq!(e.matches("gone.mp3").count(), 1, "{e}");
     }
 
     /// The parts of an MP3 track read as one: every frame of each, in

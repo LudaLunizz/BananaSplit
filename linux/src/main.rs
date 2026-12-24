@@ -221,7 +221,7 @@ fn main() -> ExitCode {
     match argv.first().map(String::as_str) {
         Some(cables::REAPER_FLAG) => return cables::reaper_main(argv.get(1).map_or("", String::as_str)),
         Some(gui::WINDOW_FLAG) => return shell::main(&argv[1..]),
-        Some(f @ (vst3::SCAN_FLAG | vst3::PROBE_FLAG)) => return vst3::helper_main(f, &argv[1..]),
+        Some(f @ (vst3::SCAN_FLAG | vst3::PROBE_FLAG)) => vst3::helper_main(f, &argv[1..]),
         Some(ERROR_DIALOG_FLAG) => {
             shell::error_dialog(argv.get(1).map_or("", String::as_str));
             return ExitCode::SUCCESS;
@@ -955,7 +955,7 @@ fn rec_line(rec: &Recorder, shared: &Shared) -> tui::RecLine {
     let st = rec.status();
     let set = rec.settings();
     if st.on {
-        let t = st.seconds() as u64;
+        let t = st.secs as u64;
         let mut text = format!("{:02}:{:02}:{:02}  {}  ", t / 3600, t / 60 % 60, t % 60, st.mode.as_str());
         // the files being written (a take continues in new files every
         // hour, at 4 GB and when the server changes its sample rate)

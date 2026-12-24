@@ -30,7 +30,9 @@
 //! * its SHA-256 matches that `SHA256SUMS.txt`, and GitHub's digest of the
 //!   upload when GitHub gives one;
 //! * the new program runs here and says it is that version
-//!   (`--version`), before it takes the old one's place.
+//!   (`--version`), before it takes the old one's place. The .deb is the
+//!   exception: apt-get puts it in place first, and a program that then
+//!   fails this check is reported as installed, with a note.
 //!
 //! How it is installed:
 //! * Linux, a program in a folder of the user's (the portable package's
@@ -60,6 +62,7 @@
 //! version, how to keep descriptors from a child, the program's file, whether
 //! a process runs.
 
+use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -207,8 +210,8 @@ pub fn which(name: &str) -> Option<PathBuf> {
 pub enum Tool {
     /// curl, preferred when both are found.
     Curl(PathBuf),
-    #[cfg_attr(windows, allow(dead_code))]
     /// wget (Unix only).
+    #[cfg(unix)]
     Wget(PathBuf),
 }
 
@@ -245,7 +248,7 @@ fn curl_version(curl: &Path) -> Option<(u32, u32)> {
 }
 
 /// "curl 8.4.0 (Windows) libcurl/8.4.0 …" -> (8, 4)
-#[cfg_attr(unix, allow(dead_code))]
+#[cfg(any(windows, test))]
 fn parse_curl_version(out: &str) -> Option<(u32, u32)> {
     let v = first_line(out).strip_prefix("curl ")?.split_whitespace().next()?;
     let mut it = v.split('.');
@@ -341,11 +344,29 @@ fn curl_error(code: i32, stderr: &str) -> String {
 }
 
 /// Did a redirect in wget's `-S` output go to a plain `http:` address?
+#[cfg(unix)]
 fn redirected_to_http(headers: &str) -> bool {
     headers.lines().any(|l| {
         let l = l.trim().to_ascii_lowercase();
         l.strip_prefix("location:").is_some_and(|v| v.trim_start().starts_with("http:"))
     })
+}
+
+/// The status code of the last answer in wget's `-S` output (after any
+/// redirects): "  HTTP/1.1 403 Forbidden" -> "403".
+#[cfg(unix)]
+fn wget_status(headers: &str) -> Option<&str> {
+    headers.lines().filter_map(|l| l.trim().strip_prefix("HTTP/")?.split_whitespace().nth(1)).next_back()
+}
+
+/// What an HTTP status other than 200 means (`json`: GitHub's API).
+fn http_error(status: &str, json: bool) -> String {
+    match status {
+        "403" | "429" if json => "GitHub refused the request (too many in a short time); try again in an hour".into(),
+        "404" => "not found (404)".into(),
+        "000" | "" => "no answer from the server".into(),
+        h => format!("the server answered HTTP {h}"),
+    }
 }
 
 /// `dest` with ".part" added, byte for byte (`display()` would change a
@@ -411,6 +432,7 @@ pub fn fetch(
             c.args(["-w", "%{http_code}", "-o"]).arg(&part).arg(url);
             c
         }
+        #[cfg(unix)]
         Tool::Wget(p) => {
             let mut c = command(p);
             // -S: the server's headers on stderr, to check every redirect
@@ -442,24 +464,23 @@ pub fn fetch(
         (Tool::Curl(_), Some(0)) => {
             let http = out.trim();
             if http != "200" {
-                let why = match http {
-                    "403" | "429" if json => {
-                        "GitHub refused the request (too many in a short time); try again in an hour".to_string()
-                    }
-                    "404" => "not found (404)".to_string(),
-                    "000" | "" => "no answer from the server".to_string(),
-                    h => format!("the server answered HTTP {h}"),
-                };
-                return fail(why);
+                return fail(http_error(http, json));
             }
         }
         (Tool::Curl(_), Some(c)) => return fail(curl_error(c, &err)),
+        #[cfg(unix)]
         (Tool::Wget(_), Some(0)) => {
             if src.https && redirected_to_http(&err) {
                 return fail("a redirect left HTTPS, so the download is not used".into());
             }
         }
-        (Tool::Wget(_), Some(8)) => return fail("the server answered with an error".into()),
+        #[cfg(unix)]
+        (Tool::Wget(_), Some(8)) => {
+            return fail(
+                wget_status(&err).map_or_else(|| "the server answered with an error".into(), |h| http_error(h, json)),
+            );
+        }
+        #[cfg(unix)]
         (Tool::Wget(_), Some(c)) => {
             // wget's own message, not the server's headers (-S, indented)
             let d = err.lines().filter(|l| !l.starts_with("  ")).map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
@@ -499,7 +520,10 @@ pub fn cache_dir(sub: &str) -> Option<PathBuf> {
     base.map(|b| b.join("bananasplit").join(sub))
 }
 
-fn make_cache(sub: &str) -> Result<PathBuf, String> {
+/// The downloads folder `sub`, made if needed, and its lock: held until the
+/// returned file is dropped, so two mixers never clean away each other's
+/// download (both started together, they check at the same time).
+fn make_cache(sub: &str) -> Result<(PathBuf, File), String> {
     let d = cache_dir(sub).ok_or("no folder for downloads (no home folder)")?;
     #[cfg(unix)]
     {
@@ -512,7 +536,22 @@ fn make_cache(sub: &str) -> Result<PathBuf, String> {
     }
     #[cfg(windows)]
     std::fs::create_dir_all(&d).map_err(|e| format!("{}: {e}", d.display()))?; // lint-allow(flattened-error): the error type here is a String shown to the user
-    Ok(d)
+    let lock = lock_cache(&d)?;
+    Ok((d, lock))
+}
+
+/// The lock of the downloads folder `d`, held until the file is dropped
+/// (see [`make_cache`]).
+fn lock_cache(d: &Path) -> Result<File, String> {
+    let path = d.join("lock");
+    // (never truncated: on Windows that fails while another holds the lock)
+    let lock = File::options().create(true).truncate(false).write(true).open(&path);
+    let lock = lock.map_err(|e| format!("{}: {e}", path.display()))?; // lint-allow(flattened-error): the error type here is a String shown to the user
+    match lock.try_lock() {
+        Ok(()) => Ok(lock),
+        Err(std::fs::TryLockError::WouldBlock) => Err("another BananaSplit is updating; try again later".into()),
+        Err(std::fs::TryLockError::Error(e)) => Err(format!("{}: {e}", path.display())),
+    }
 }
 
 /// How this copy of BananaSplit can be updated.
@@ -652,7 +691,7 @@ pub fn method() -> Method {
 
 /// The newest release for this computer, if any.
 pub fn find(src: &Source, cache: &str, pkg: Package, stop: &AtomicBool) -> Result<Option<Offer>, String> {
-    let dir = make_cache(cache)?;
+    let (dir, _lock) = make_cache(cache)?;
     let file = dir.join("releases.json");
     fetch(src, &src.api, &file, MAX_LIST, /* json = */ true, stop, &mut |_| {})?;
     let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display())); // lint-allow(flattened-error): the error type here is a String shown to the user
@@ -662,23 +701,15 @@ pub fn find(src: &Source, cache: &str, pkg: Package, stop: &AtomicBool) -> Resul
 }
 
 /// Check a downloaded file against everything the release says about it.
-pub fn verify(file: &Path, offer: &Offer, sums: Option<&str>) -> Result<[u8; 32], String> {
+pub fn verify(file: &Path, offer: &Offer, sums: &str) -> Result<[u8; 32], String> {
     let name = &offer.asset.name;
     let len = std::fs::metadata(file).map_err(|e| format!("{}: {e}", file.display()))?.len(); // lint-allow(flattened-error): the error type here is a String shown to the user
     if len != offer.asset.size {
         return Err(format!("{name} has {len} bytes, the release says {}", offer.asset.size));
     }
-    let listed = match sums {
-        Some(text) => {
-            Some(sum_for(text, name).ok_or_else(|| format!("the release's SHA256SUMS.txt does not list {name}"))?)
-        }
-        None => None,
-    };
-    if offer.asset.digest.is_none() && listed.is_none() {
-        return Err(format!("the release has no checksum for {name}, so it is not installed"));
-    }
+    let listed = sum_for(sums, name).ok_or_else(|| format!("the release's SHA256SUMS.txt does not list {name}"))?;
     let got = sha256_file(file)?;
-    for (want, from) in [(offer.asset.digest, "GitHub's checksum"), (listed, "SHA256SUMS.txt")] {
+    for (want, from) in [(offer.asset.digest, "GitHub's checksum"), (Some(listed), "SHA256SUMS.txt")] {
         if want.is_some_and(|w| w != got) {
             return Err(format!(
                 "{name} does not match {from} (damaged or not the released file); nothing was changed"
@@ -712,7 +743,7 @@ pub fn download(
                 .into(),
         );
     };
-    let dir = make_cache(cache)?;
+    let (dir, _lock) = make_cache(cache)?;
     clean_cache(&dir);
     let sums = fetch_text(src, &dir, sums, MAX_SUMS, stop)?;
     let sig = fetch_text(src, &dir, sig, MAX_SIG, stop)?;
@@ -721,7 +752,7 @@ pub fn download(
     let file = dir.join(&offer.asset.name);
     fetch(src, &offer.asset.url, &file, offer.asset.size, /* json = */ false, stop, progress)
         .map_err(|e| format!("downloading {}: {e}", offer.asset.name))?; // lint-allow(flattened-error): the error type here is a String shown to the user
-    match verify(&file, offer, Some(&sums)) {
+    match verify(&file, offer, &sums) {
         Ok(hash) => Ok((file, hash)),
         Err(e) => {
             remove_file_logged(&file);
@@ -1022,7 +1053,13 @@ if [ "${1%% *}" != "$2" ]; then echo "the package changed after it was checked" 
 /// Linux: install the new .deb. From the app, the desktop asks for the
 /// password; from a terminal (`interactive`), pkexec asks in it.
 #[cfg(unix)]
-fn install_deb(deb: &Path, hash: &[u8; 32], version: &str, stop: &AtomicBool, interactive: bool) -> Result<(), String> {
+fn install_deb(
+    deb: &Path,
+    hash: &[u8; 32],
+    version: &str,
+    stop: &AtomicBool,
+    interactive: bool,
+) -> Result<Vec<String>, String> {
     let Some(pkexec) = which("pkexec") else {
         return Err(format!(
             "installing a package needs pkexec, which is not here. Install it in a terminal:  sudo apt install {}",
@@ -1043,7 +1080,7 @@ fn install_deb_with(
     version: &str,
     stop: &AtomicBool,
     interactive: bool,
-) -> Result<(), String> {
+) -> Result<Vec<String>, String> {
     let hex: String = hash.iter().map(|b| format!("{b:02x}")).collect();
     let args = |c: &mut Command| {
         c.arg("/bin/sh").arg("-c").arg(ROOT_INSTALL).arg("bananasplit-update").arg(deb).arg(&hex).arg(apt);
@@ -1084,7 +1121,12 @@ fn install_deb_with(
         }
         Err(e) => return Err(e),
     }
-    check_program(program, version)
+    // apt-get has put it in place: installed, whatever the check says
+    Ok(check_program(program, version)
+        .err()
+        .map(|e| format!("the package is installed, but {e}"))
+        .into_iter()
+        .collect())
 }
 
 /// Install a downloaded, checked release file. Returns where it went, and
@@ -1103,8 +1145,7 @@ pub fn install(
         Method::Deb => {
             #[cfg(unix)]
             {
-                install_deb(file, hash, &offer.version, stop, interactive)?;
-                Ok((DEB_PROGRAM.to_string(), Vec::new()))
+                Ok((DEB_PROGRAM.to_string(), install_deb(file, hash, &offer.version, stop, interactive)?))
             }
             #[cfg(windows)]
             Err("no packages on Windows".into())
@@ -1196,11 +1237,25 @@ pub struct Status {
     /// How this copy can be updated.
     pub method: Method,
     /// The .deb, downloaded and checked, and its SHA-256 then.
-    pub prepared: Option<PathBuf>,
-    /// SHA-256 of `prepared`, taken when it was checked.
-    pub prepared_hash: Option<[u8; 32]>,
+    pub prepared: Option<(PathBuf, [u8; 32])>,
     /// Bumped on every change but progress (the page fetches the notes).
     pub rev: u64,
+}
+
+impl Status {
+    /// The newer version "Install" would install now (by itself or not).
+    fn installable(&self) -> Option<&Offer> {
+        self.offer.as_ref().filter(|o| {
+            matches!(self.phase, Phase::Available | Phase::Prepared | Phase::Failed)
+                && newer(&o.version, self.installed.as_deref().unwrap_or(version()))
+        })
+    }
+
+    /// "Install" is offered: a newer version was found, and this copy
+    /// installs it by itself.
+    pub fn can_install(&self) -> bool {
+        self.installable().is_some() && !matches!(self.method, Method::Manual(_))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1256,7 +1311,6 @@ impl Updater {
                     installed: None,
                     method: Method::Manual(String::new()),
                     prepared: None,
-                    prepared_hash: None,
                     rev: 0,
                 },
                 job: None,
@@ -1318,16 +1372,12 @@ impl Updater {
     /// "Install": the version found by the last check.
     pub fn install(&self) -> Result<String, String> {
         let st = self.status();
-        match (&st.offer, st.phase) {
-            (Some(o), Phase::Available | Phase::Prepared | Phase::Failed)
-                if newer(&o.version, st.installed.as_deref().unwrap_or(version())) =>
-            {
-                if let Method::Manual(why) = &st.method {
-                    return Err(why.clone());
-                }
+        match (st.installable(), &st.method) {
+            (Some(_), Method::Manual(why)) => Err(why.clone()),
+            (Some(o), _) => {
                 self.queue(Job::Install { auto: false }).map(|()| format!("installing BananaSplit {}", o.version))
             }
-            (_, Phase::Ready) => Err("the update is installed: restart BananaSplit to use it".into()),
+            _ if st.phase == Phase::Ready => Err("the update is installed: restart BananaSplit to use it".into()),
             _ => Err("there is no new version to install (check for updates first)".into()),
         }
     }
@@ -1411,9 +1461,7 @@ impl Updater {
                 g.st.message = "the update stopped before it finished".into();
                 g.st.rev += 1;
             }
-            if g.job == Some(job) {
-                g.job = None;
-            }
+            g.job = None;
         }
     }
 
@@ -1451,11 +1499,10 @@ impl Updater {
                     }
                 }
                 Ok(Some(o)) if newer(&o.version, &have) => {
-                    let keep = s.prepared.as_ref().is_some_and(|p| p.is_file())
+                    let keep = s.prepared.as_ref().is_some_and(|(p, _)| p.is_file())
                         && s.offer.as_ref().is_some_and(|p| p.version == o.version && p.asset == o.asset);
                     if !keep {
                         s.prepared = None;
-                        s.prepared_hash = None;
                     }
                     s.message = match &method {
                         Method::Manual(why) => {
@@ -1496,7 +1543,6 @@ impl Updater {
                     }
                     s.offer = o;
                     s.prepared = None;
-                    s.prepared_hash = None;
                 }
             }
         }
@@ -1543,7 +1589,7 @@ impl Updater {
         }
         // The .deb that was already downloaded and checked, still unchanged.
         // lint-allow(swallowed-error): a file that cannot be read is downloaded again, whatever the cause
-        let ready = st.prepared.clone().zip(st.prepared_hash).filter(|(p, h)| sha256_file(p).ok() == Some(*h));
+        let ready = st.prepared.clone().filter(|(p, h)| sha256_file(p).ok() == Some(*h));
         let (file, hash) = match ready {
             Some(f) => f,
             None => {
@@ -1553,7 +1599,6 @@ impl Updater {
                     s.total = offer.asset.size;
                     s.message = format!("downloading BananaSplit {v}…");
                     s.prepared = None;
-                    s.prepared_hash = None;
                 });
                 let mut progress = |n: u64| lock(&self.inner).st.got = n.min(offer.asset.size);
                 match download(&self.src, GUI_CACHE, &offer, &self.stop, &mut progress) {
@@ -1565,8 +1610,7 @@ impl Updater {
         if method == Method::Deb && auto {
             let mut g = lock(&self.inner);
             g.st.phase = Phase::Prepared;
-            g.st.prepared = Some(file);
-            g.st.prepared_hash = Some(hash);
+            g.st.prepared = Some((file, hash));
             g.st.message =
                 format!("BananaSplit {v} is downloaded and checked: install it now (asks for your password).");
             g.st.rev += 1;
@@ -1585,9 +1629,11 @@ impl Updater {
         if r.is_err() && method == Method::Deb {
             // kept (checked) for another try, and for the command the message names
             let mut g = lock(&self.inner);
-            g.st.prepared = Some(file.clone());
-            g.st.prepared_hash = Some(hash);
-        } else if let Some(d) = file.parent() {
+            g.st.prepared = Some((file.clone(), hash));
+        } else if let Some(d) = file.parent()
+            && let Ok(_held) = lock_cache(d)
+        {
+            // (another mixer downloading now: its next download cleans up)
             clean_cache(d);
         }
         match r {
@@ -1596,7 +1642,6 @@ impl Updater {
                 g.st.phase = Phase::Ready;
                 g.st.installed = Some(v.clone());
                 g.st.prepared = None;
-                g.st.prepared_hash = None;
                 let extra =
                     if warnings.is_empty() { String::new() } else { format!(" Note: {}.", warnings.join("; ")) };
                 g.st.message = format!("BananaSplit {v} is installed. Restart BananaSplit to use it.{extra}");
@@ -1724,6 +1769,7 @@ pub fn cli(running: bool) -> Result<(), String> {
     let r = install(&method, &offer, &file, &hash, &never, /* interactive = */ true);
     if (r.is_ok() || method != Method::Deb)
         && let Some(d) = file.parent()
+        && let Ok(_held) = lock_cache(d)
     {
         clean_cache(d);
     }
@@ -1793,6 +1839,82 @@ mod tests {
         assert_eq!(std::fs::read_dir(&cd).unwrap().count(), 0);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn wget_gives_the_rate_limit_message_curl_gives() {
+        let dump = "  HTTP/1.1 302 Found\n  Location: https://api.github.com/x\n  HTTP/1.1 403 rate limit exceeded\n";
+        assert_eq!(wget_status(dump), Some("403"));
+        assert_eq!(wget_status("  HTTP/2 429\n"), Some("429"));
+        assert_eq!(wget_status("wget: unable to resolve host"), None);
+        assert!(http_error("403", true).contains("try again in an hour"));
+    }
+
+    #[test]
+    fn install_is_offered_only_for_a_newer_version_this_copy_installs() {
+        core_host();
+        let st = |phase, method| Status {
+            phase,
+            offer: Some(Offer {
+                version: "999.0.0".into(),
+                page: String::new(),
+                notes: String::new(),
+                asset: Asset { name: String::new(), size: 1, url: String::new(), digest: None },
+                sums: None,
+                published: None,
+                sig: None,
+            }),
+            message: String::new(),
+            got: 0,
+            total: 0,
+            checked: None,
+            installed: None,
+            method,
+            prepared: None,
+            rev: 0,
+        };
+        use Phase::*;
+        for (phase, can) in [
+            (Idle, false),
+            (Checking, false),
+            (Current, false),
+            (Available, true),
+            (Downloading, false),
+            (Prepared, true),
+            (Installing, false),
+            (Ready, false),
+            (Failed, true),
+        ] {
+            assert_eq!(st(phase, Method::Deb).can_install(), can, "{phase:?}");
+            assert!(!st(phase, Method::Manual("no".into())).can_install(), "{phase:?}: not by itself");
+        }
+        let mut s = st(Available, Method::Deb);
+        s.installed = Some("999.0.0".into());
+        assert!(!s.can_install(), "already installed");
+        s.offer = None;
+        assert!(!s.can_install());
+    }
+
+    /// Two mixers started together: the second waits, and cleans nothing.
+    #[cfg(unix)]
+    #[test]
+    fn a_second_updater_leaves_the_download_of_the_first_alone() {
+        core_host();
+        let scratch = crate::scratch::Scratch::new("update-lock");
+        let d = scratch.path();
+        let (_, held) = make_cache(d.to_str().unwrap()).unwrap();
+        std::fs::write(d.join("bananasplit-x.part"), b"half").unwrap();
+        let asset = |name: &str| Asset { name: name.into(), size: 1, url: String::new(), digest: None };
+        let mut offer = offer_for(&d.join("bananasplit-x.part"), None);
+        (offer.sums, offer.sig) = (Some(asset("SHA256SUMS.txt")), Some(asset("SHA256SUMS.txt.sig")));
+        let never = AtomicBool::new(false);
+        let e = download(&Source::github(), d.to_str().unwrap(), &offer, &never, &mut |_| {}).unwrap_err();
+        assert!(e.contains("another BananaSplit"), "{e}");
+        assert!(d.join("bananasplit-x.part").is_file(), "nothing cleaned");
+        drop(held);
+        assert!(make_cache(d.to_str().unwrap()).is_ok(), "free again");
+    }
+
+    #[cfg(unix)]
     #[test]
     fn a_wget_redirect_to_plain_http_is_seen() {
         let hop = |loc: &str| {
@@ -1811,7 +1933,6 @@ mod tests {
         let size = std::fs::metadata(file).unwrap().len();
         Offer {
             version: "9.9.9".into(),
-            tag: "v9.9.9".into(),
             page: RELEASES_PAGE.into(),
             notes: String::new(),
             asset: Asset { name: "bananasplit_9.9.9_amd64.deb".into(), size, url: String::new(), digest },
@@ -1830,16 +1951,18 @@ mod tests {
         let good = sha256(b"the package");
         let bad = sha256(b"something else");
         let sums = |h: &[u8; 32]| format!("{}  bananasplit_9.9.9_amd64.deb\n", hex(h));
-        assert!(verify(&f, &offer_for(&f, Some(good)), None).is_ok());
-        assert!(verify(&f, &offer_for(&f, None), Some(&sums(&good))).is_ok());
-        assert!(verify(&f, &offer_for(&f, Some(good)), Some(&sums(&good))).is_ok());
-        assert!(verify(&f, &offer_for(&f, Some(bad)), None).unwrap_err().contains("does not match GitHub's checksum"));
-        assert!(verify(&f, &offer_for(&f, Some(good)), Some(&sums(&bad))).unwrap_err().contains("SHA256SUMS.txt"));
-        assert!(verify(&f, &offer_for(&f, None), Some("")).unwrap_err().contains("does not list"));
-        assert!(verify(&f, &offer_for(&f, None), None).unwrap_err().contains("no checksum"));
+        assert!(verify(&f, &offer_for(&f, None), &sums(&good)).is_ok());
+        assert!(verify(&f, &offer_for(&f, Some(good)), &sums(&good)).is_ok());
+        assert!(
+            verify(&f, &offer_for(&f, Some(bad)), &sums(&good))
+                .unwrap_err()
+                .contains("does not match GitHub's checksum")
+        );
+        assert!(verify(&f, &offer_for(&f, Some(good)), &sums(&bad)).unwrap_err().contains("SHA256SUMS.txt"));
+        assert!(verify(&f, &offer_for(&f, None), "").unwrap_err().contains("does not list"));
         let mut o = offer_for(&f, Some(good));
         o.asset.size += 1;
-        assert!(verify(&f, &o, None).unwrap_err().contains("bytes"));
+        assert!(verify(&f, &o, &sums(&good)).unwrap_err().contains("bytes"));
     }
 
     #[test]
@@ -2155,13 +2278,13 @@ mod tests {
                 "{code}"
             );
         }
-        // installed, but the program is not the new version: an error
+        // installed, but the program is not the new version: installed, with a note
         script(&pkexec, "#!/bin/sh\nexit 0\n");
         script(&program, "#!/bin/sh\necho 'BananaSplit 2.7.3'\n");
+        let notes = install_deb_with(&pkexec, &apt, &program, &deb, &hash, "9.9.9", &never, false).unwrap();
         assert!(
-            install_deb_with(&pkexec, &apt, &program, &deb, &hash, "9.9.9", &never, false)
-                .unwrap_err()
-                .contains("not 9.9.9")
+            notes.len() == 1 && notes[0].contains("is installed, but") && notes[0].contains("not 9.9.9"),
+            "{notes:?}"
         );
     }
 

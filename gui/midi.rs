@@ -981,14 +981,15 @@ impl Midi {
         let mut wrote = Vec::new();
         for (k, a, v) in todo {
             match (&a, v) {
-                (Action::Value(t), Some(v)) => {
-                    if t.write(hub, v).is_ok() {
-                        wrote.push((k, *t, t.read(hub)));
-                    }
-                }
+                (Action::Value(t), Some(v)) => match t.write(hub, v) {
+                    Ok(_) => wrote.push((k, *t, t.read(hub))),
+                    Err(e) => eprintln!("bananasplit: MIDI {}: {e}", t.path()),
+                },
                 (Action::Scene(n), _) => {
                     let c = super::v1::Command::Recall { scene: n.clone() };
-                    let _ = c.run(hub);
+                    if let Err(e) = c.run(hub) {
+                        eprintln!("bananasplit: MIDI scene {n}: {e}");
+                    }
                 }
                 _ => {}
             }

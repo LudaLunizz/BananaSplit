@@ -1,4 +1,4 @@
-//! BananaSplit — a 6-strip / 5-bus virtual audio mixer for Windows.
+//! BananaSplit — an 8-strip / 8-bus virtual audio mixer for Windows.
 //!
 //! The mixer itself (engine, EQ, dynamics, recorder, release, player, MP3, VBAN,
 //! scenes, config and the terminal view) is the shared, dependency-free

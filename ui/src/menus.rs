@@ -613,11 +613,6 @@ fn sep(ui: &mut Ui) {
     ui.add_space(5.0);
 }
 
-/// A menu line: a tick box (`on`; `None`: no box), the label, a second line
-/// under it, a tag on the right.
-/// The main menu's update line. As on the page: an update found, downloaded
-/// ("prepared") or one the server can install offers itself; a downloaded
-/// one read "Check for updates…".
 /// A name the mixer takes for a scene: `core::scenes::validate_name`'s
 /// rule (this crate does not use core), 1-40 letters, digits, spaces and
 /// `-_.,()&+'!`, not starting with a dot. (A name Windows keeps for a
@@ -627,6 +622,9 @@ fn scene_name_ok(n: &str) -> bool {
     !n.is_empty() && n.chars().count() <= 40 && !n.starts_with('.') && n.chars().all(ok)
 }
 
+/// The main menu's update line. As on the page: an update found, downloaded
+/// ("prepared") or one the server can install offers itself; a downloaded
+/// one read "Check for updates…".
 fn update_label(u: &crate::state::Update) -> String {
     match u.phase.as_str() {
         "ready" => "Restart to finish the update…".into(),
@@ -637,6 +635,8 @@ fn update_label(u: &crate::state::Update) -> String {
     }
 }
 
+/// A menu line: a tick box (`on`; `None`: no box), the label, a second line
+/// under it, a tag on the right.
 fn item(ui: &mut Ui, on: Option<bool>, label: &str, sub: &str, tag: &str, warn: bool, enabled: bool) -> Response {
     let h = if sub.is_empty() { 24.0 } else { 36.0 };
     let (r, resp) =
@@ -692,13 +692,26 @@ fn item(ui: &mut Ui, on: Option<bool>, label: &str, sub: &str, tag: &str, warn: 
     resp
 }
 
-/// A field drawn over `r` to edit `text`: Enter or leaving it gives the
-/// text (`Some`), Escape gives up (`Some(None)`); `None` while editing.
-pub(crate) fn edit_field(ui: &mut Ui, r: Rect, text: &mut String, limit: usize, focus: bool) -> Option<Option<String>> {
-    let resp = ui.put(
-        r,
-        egui::TextEdit::singleline(text).char_limit(limit).font(FontId::proportional(13.0)).desired_width(r.width()),
-    );
+/// A field drawn over `r` to edit `text` (`name`: what a screen reader calls
+/// it): Enter or leaving it gives the text (`Some`), Escape gives up
+/// (`Some(None)`); `None` while editing.
+pub(crate) fn edit_field(
+    ui: &mut Ui,
+    r: Rect,
+    text: &mut String,
+    limit: usize,
+    focus: bool,
+    name: &str,
+) -> Option<Option<String>> {
+    let resp = ui
+        .put(
+            r,
+            egui::TextEdit::singleline(text)
+                .char_limit(limit)
+                .font(FontId::proportional(13.0))
+                .desired_width(r.width()),
+        )
+        .accessible_name(name);
     if focus {
         resp.request_focus();
     }

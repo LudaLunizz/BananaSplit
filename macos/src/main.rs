@@ -7,15 +7,15 @@
 //! on a thread of its own and drives the app as the other versions drive
 //! their window process.
 
+#[path = "mac/app.rs"]
+mod app;
 #[path = "../../gui/mod.rs"]
 mod gui;
 mod gui_platform;
-// The terminal UI of the Linux version: the app uses its meters and the
-// numbers it shows.
-#[path = "mac/app.rs"]
-mod app;
 #[path = "mac/mod.rs"]
 mod mac;
+// The shared terminal view's state (core's `tui`): the app uses its meters
+// and the numbers it shows.
 use bananasplit::{clock, tui};
 #[path = "update.rs"]
 mod update;
@@ -33,7 +33,7 @@ use bananasplit::recorder::{self, RecTap, Recorder};
 use bananasplit::scenes::SceneStore;
 use bananasplit::vban::{InState, OutState, Vban, VbanTap};
 use gui::Request;
-use mac::{SERVER_GONE, Session};
+use mac::Session;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -206,9 +206,6 @@ fn run_headless(ctx: &mut Ctx, cfg: &Config, notes: Vec<String>) -> Result<(), S
                 outs
             );
         }
-        if ctx.session.shutdown() {
-            return Err(SERVER_GONE.to_string());
-        }
         std::thread::sleep(Duration::from_millis(50));
     }
     Ok(())
@@ -329,9 +326,6 @@ fn run_gui(ctx: &mut Ctx, cfg: &mut Config, notes: Vec<String>, opts: &GuiOpts, 
         if sys::QUIT.load(SeqCst) {
             break Ok(());
         }
-        if ctx.session.shutdown() {
-            break Err(SERVER_GONE.to_string());
-        }
 
         let mut quit = false;
         for req in hub.take_requests() {
@@ -416,15 +410,19 @@ fn run_gui(ctx: &mut Ctx, cfg: &mut Config, notes: Vec<String>, opts: &GuiOpts, 
                 Request::Dev(_, reply) if !reply.claim() => {}
                 Request::Dev(op, reply) => {
                     let is_list = op == gui::DevOp::List;
+                    let before = cfg.clone();
                     let r = mac::chanmenu::handle(op, cfg);
                     if !is_list {
                         match &r {
                             Ok(m) => status = m.clone(),
                             Err(e) => status = e.clone(),
                         }
-                        let (_, errs) = ctx.session.connect(cfg, /* force = */ true);
-                        if !errs.is_empty() {
-                            status = errs.join(" | ");
+                        // a refused or no-op change keeps the audio running
+                        if r.is_ok() && *cfg != before {
+                            let (_, errs) = ctx.session.connect(cfg, /* force = */ true);
+                            if !errs.is_empty() {
+                                status = errs.join(" | ");
+                            }
                         }
                         dev_rev += 1;
                     }
@@ -792,11 +790,7 @@ fn main() -> ExitCode {
     player.set_routes(cfg.recorder.play_to);
 
     let no_cables = mac::first_run(args.headless, &mut notes);
-    let session =
-        match Session::open(&cfg, shared.clone(), rec_tap.clone(), vban_tap.clone(), play_tap.clone(), &mut notes) {
-            Ok(s) => s,
-            Err(e) => return fail(&e, args.headless),
-        };
+    let session = Session::open(&cfg, shared.clone(), rec_tap.clone(), vban_tap.clone(), play_tap.clone(), &mut notes);
 
     let mut ctx = Ctx { path: args.path.clone(), shared: shared.clone(), rec: recorder, vban, player, session };
     // The graph Session::open built (opening every device again would only
@@ -815,7 +809,7 @@ fn main() -> ExitCode {
     }
 
     // The app on the main thread, the mixer on its own.
-    let (event_loop, ui, tx) = app::event_loop(args.no_open);
+    let (event_loop, ui, tx) = app::event_loop();
     let done = Arc::new(AtomicBool::new(false));
     let opts = GuiOpts {
         port: args.port,

@@ -1,10 +1,7 @@
-//! Windows console: raw keyboard input, ANSI/VT output, Ctrl-C and
-//! window-close handling. The terminal UI itself (`tui.rs`) is shared with
-//! Linux; this module only makes the Windows console behave like a raw
-//! VT terminal.
+//! Windows console: Ctrl-C and window-close handling, and borrowing the
+//! console of the terminal BananaSplit was run from.
 
 use super::ffi::*;
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 
 /// Set by Ctrl-C / Ctrl-Break / closing the window (and by `q` in the UI).
@@ -47,142 +44,6 @@ pub fn stdin_is_tty() -> bool {
     unsafe {
         GetConsoleMode(handle(STD_INPUT_HANDLE), &mut m) != 0 && GetConsoleMode(handle(STD_OUTPUT_HANDLE), &mut m) != 0
     }
-}
-
-struct Saved {
-    input: u32,
-    output: u32,
-    cp: u32,
-}
-static ORIGINAL: OnceLock<Saved> = OnceLock::new();
-
-fn restore() {
-    if let Some(s) = ORIGINAL.get() {
-        // SAFETY: plain console calls with the modes `enter` saved from these same handles.
-        unsafe {
-            SetConsoleMode(handle(STD_INPUT_HANDLE), s.input);
-            SetConsoleOutputCP(s.cp);
-        }
-        print!("\x1b[0m\x1b[?25h\x1b[?1049l");
-        use std::io::Write;
-        // lint-allow(drop-call-result): best effort terminal reset while the process exits
-        let _ = std::io::stdout().flush();
-        // SAFETY: plain console call with the mode `enter` saved from this handle.
-        unsafe { SetConsoleMode(handle(STD_OUTPUT_HANDLE), s.output) };
-    }
-}
-
-/// Raw keyboard input + VT output + alternate screen; restored on drop and on panic.
-#[derive(Debug)]
-pub struct RawTerminal;
-
-impl RawTerminal {
-    /// Switch the console over; the old modes come back when this is dropped.
-    ///
-    /// # Errors
-    /// When this program is not running in a console window.
-    pub fn enter() -> Result<RawTerminal, String> {
-        let (hin, hout) = (handle(STD_INPUT_HANDLE), handle(STD_OUTPUT_HANDLE));
-        let (mut min, mut mout) = (0u32, 0u32);
-        // SAFETY: `min` is a local u32 out-pointer; a non-console handle just fails.
-        if unsafe { GetConsoleMode(hin, &mut min) } == 0
-            // SAFETY: `mout` is a local u32 out-pointer; a non-console handle just fails.
-            || unsafe { GetConsoleMode(hout, &mut mout) } == 0
-        {
-            return Err("not running in a console window (use --headless)".into());
-        }
-        let _ = ORIGINAL.set(Saved {
-            input: min,
-            output: mout,
-            // SAFETY: plain call, no arguments.
-            cp: unsafe { GetConsoleOutputCP() },
-        });
-
-        // Input: no line editing, no echo, Ctrl-C arrives as a key (byte 3),
-        // no mouse, and no QuickEdit (a stray click would freeze the UI).
-        let raw_in = (min
-            & !(ENABLE_LINE_INPUT
-                | ENABLE_ECHO_INPUT
-                | ENABLE_PROCESSED_INPUT
-                | ENABLE_MOUSE_INPUT
-                | ENABLE_QUICK_EDIT_MODE))
-            | ENABLE_EXTENDED_FLAGS;
-        // Output: interpret ANSI escape codes (Windows 10 1511+).
-        let vt_out = mout | ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING;
-        // SAFETY: plain console calls on our std handles; `title` is a NUL-terminated UTF-16 local.
-        unsafe {
-            SetConsoleMode(hin, raw_in);
-            if SetConsoleMode(hout, vt_out) == 0 {
-                SetConsoleMode(hin, min);
-                return Err("this console cannot show colours/escape codes (needs Windows 10 or newer)".into());
-            }
-            SetConsoleOutputCP(CP_UTF8);
-            let title = wide("BananaSplit mixer");
-            SetConsoleTitleW(title.as_ptr());
-        }
-        let prev = std::panic::take_hook();
-        std::panic::set_hook(Box::new(move |info| {
-            restore();
-            prev(info);
-        }));
-        print!("\x1b[?1049h\x1b[?25l\x1b[2J");
-        Ok(RawTerminal)
-    }
-}
-
-impl Drop for RawTerminal {
-    fn drop(&mut self) {
-        restore();
-    }
-}
-
-/// Translate one console key event into the bytes a VT terminal would send,
-/// so the shared key decoder (`tui::decode`) works unchanged.
-pub fn key_bytes(rec: &INPUT_RECORD, out: &mut Vec<u8>) {
-    if rec.EventType != KEY_EVENT || rec.bKeyDown == 0 {
-        return;
-    }
-    let seq: &[u8] = match rec.wVirtualKeyCode {
-        VK_UP => b"\x1b[A",
-        VK_DOWN => b"\x1b[B",
-        VK_RIGHT => b"\x1b[C",
-        VK_LEFT => b"\x1b[D",
-        _ => b"",
-    };
-    let repeat = rec.wRepeatCount.max(1);
-    for _ in 0..repeat {
-        if !seq.is_empty() {
-            out.extend_from_slice(seq);
-        } else if rec.UnicodeChar != 0
-            && let Some(c) = char::from_u32(rec.UnicodeChar as u32)
-        {
-            let mut b = [0u8; 4];
-            out.extend_from_slice(c.encode_utf8(&mut b).as_bytes());
-        }
-    }
-}
-
-/// Forward keyboard input to the UI thread as VT bytes.
-pub fn spawn_input_thread(tx: std::sync::mpsc::Sender<Vec<u8>>) {
-    let h = handle(STD_INPUT_HANDLE) as usize;
-    std::thread::spawn(move || {
-        let h = h as HANDLE;
-        let mut recs = [INPUT_RECORD::default(); 32];
-        loop {
-            let mut n = 0u32;
-            // SAFETY: `recs` and its length are passed together; `n` is a local out-pointer (at most the length).
-            if unsafe { ReadConsoleInputW(h, recs.as_mut_ptr(), recs.len() as u32, &mut n) } == 0 {
-                break;
-            }
-            let mut bytes = Vec::new();
-            for r in &recs[..n as usize] {
-                key_bytes(r, &mut bytes);
-            }
-            if !bytes.is_empty() && tx.send(bytes).is_err() {
-                break;
-            }
-        }
-    });
 }
 
 /// Is this the only process in its console? Then Windows opened that
@@ -266,38 +127,4 @@ pub fn attach_parent() -> bool {
 /// stops it is shown in a dialog.
 pub fn has_output() -> bool {
     ATTACHED.load(SeqCst) || usable(STD_ERROR_HANDLE)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::tui::{Key, decode};
-
-    fn key(vk: u16, ch: u16) -> INPUT_RECORD {
-        INPUT_RECORD {
-            EventType: KEY_EVENT,
-            bKeyDown: 1,
-            wRepeatCount: 1,
-            wVirtualKeyCode: vk,
-            UnicodeChar: ch,
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn console_keys_decode_like_a_vt_terminal() {
-        let mut b = Vec::new();
-        for r in [key(VK_UP, 0), key(VK_LEFT, 0), key(0x51, b'q' as u16), key(0x43, 3), key(0xBE, b'.' as u16)] {
-            key_bytes(&r, &mut b);
-        }
-        // key-up events and non-key events are ignored
-        key_bytes(&INPUT_RECORD { bKeyDown: 0, ..key(VK_DOWN, 0) }, &mut b);
-        key_bytes(&INPUT_RECORD { EventType: 2, ..key(VK_DOWN, 0) }, &mut b);
-        // shift/ctrl alone produce no character
-        key_bytes(&key(0x10, 0), &mut b);
-        assert_eq!(decode(&mut b), vec![Key::Up, Key::Left, Key::Char(b'q'), Key::Char(3), Key::Char(b'.')]);
-        let mut rep = Vec::new();
-        key_bytes(&INPUT_RECORD { wRepeatCount: 3, ..key(VK_RIGHT, 0) }, &mut rep);
-        assert_eq!(decode(&mut rep), vec![Key::Right; 3]);
-    }
 }

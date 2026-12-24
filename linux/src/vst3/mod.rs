@@ -34,11 +34,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering::{self, Relaxed};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 /// The plug-in host, once [`start`] has run.
-static HOST: OnceLock<Mutex<Sender<Job>>> = OnceLock::new();
+static HOST: OnceLock<Sender<Job>> = OnceLock::new();
 
 /// What the plug-in host thread is asked to do; each answers on its sender.
 enum Job {
@@ -55,7 +55,7 @@ const ANSWER_TIME: Duration = Duration::from_secs(120);
 /// `dir`) and hands it to the engine through `tap`.
 pub fn start(tap: Arc<InsertTap>, shared: Arc<Shared>, dir: PathBuf) {
     let (tx, rx) = channel();
-    if HOST.set(Mutex::new(tx)).is_err() {
+    if HOST.set(tx).is_err() {
         return;
     }
     let spawned = std::thread::Builder::new().name("vst3-host".into()).spawn(move || {
@@ -76,7 +76,7 @@ static QUITTING: AtomicBool = AtomicBool::new(false);
 fn ask(make: impl FnOnce(Sender<Result<String, String>>) -> Job) -> Result<String, String> {
     let tx = HOST.get().ok_or("plug-ins are not running in this mode")?;
     let (atx, arx) = channel();
-    tx.lock().unwrap_or_else(|e| e.into_inner()).send(make(atx)).map_err(|_| "the plug-in host stopped")?;
+    tx.send(make(atx)).map_err(|_| "the plug-in host stopped")?;
     arx.recv_timeout(ANSWER_TIME).map_err(|_| "the plug-in host did not answer".to_string())?
 }
 
@@ -100,7 +100,7 @@ pub fn shutdown() {
     let Some(tx) = HOST.get() else { return };
     QUITTING.store(true, Relaxed); // a start still loading plug-ins stops at the next strip
     let (atx, arx) = channel();
-    if tx.lock().unwrap_or_else(|e| e.into_inner()).send(Job::Shutdown(atx)).is_ok() {
+    if tx.send(Job::Shutdown(atx)).is_ok() {
         let _ = arx.recv_timeout(Duration::from_secs(10)); // lint-allow(drop-call-result): shutdown goes on when the host stays silent
     }
 }
@@ -456,10 +456,14 @@ impl Host {
             }
         }
         self.save();
+        // an engine that stopped (the audio server died) gives nothing back:
+        // waiting for it on every strip took longer than quitting may
+        let c0 = self.shared.cycles.load(Relaxed);
+        let running = wait_for(Duration::from_millis(500), || self.shared.cycles.load(Relaxed) != c0);
         for s in 0..NUM_STRIPS {
             // (a change whose old plug-in the engine has not given back yet
             // counts as failed: it may still be running it)
-            let off = self.strips[s].live.is_none() || self.change(s, None).is_ok();
+            let off = self.strips[s].live.is_none() || (running && self.change(s, None).is_ok());
             self.collect(s);
             if !off || !self.strips[s].leaving.is_empty() {
                 // the engine stopped, or has not let go: it may still hold
