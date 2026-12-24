@@ -14,7 +14,8 @@
 //!   a DAC, an MP3 or an Opus stream rebuild and which can be 3 dB over the
 //!   largest sample. It sees them [`LOOKAHEAD_MS`] early and turns the gain
 //!   down smoothly before they come, so a limit of -1 dB means -1 dBTP. The
-//!   price is that delay on the bus while its limiter is on (about 1.2 ms;
+//!   price is that delay on the bus while its limiter is on (about 1.2 ms,
+//!   also on its sends to other buses, the recorder and VBAN;
 //!   switching it on or off crossfades, so the jump in time never clicks).
 //! * **A hard ceiling.** One gain for left and right (stereo linked); the
 //!   clip guard's peak detector jumps up at once (no attack time, no
@@ -108,7 +109,7 @@ impl LimitParams {
     }
 }
 
-/// The audio thread's half of one bus limiter.
+/// The audio thread's half of one clip guard (a strip's sample-peak limiter).
 #[derive(Debug)]
 pub struct LimitRt {
     sr: f32,
@@ -139,6 +140,7 @@ impl LimitRt {
 
     /// Limit one cycle of a stereo bus in place. The samples must be finite
     /// (the engine sanitizes them first).
+    #[cfg(test)]
     pub fn process(&mut self, p: &LimitParams, l: &mut [f32], r: &mut [f32]) {
         let shown = self.process_to(p.ceiling(), l, r);
         p.gr.store(shown);
@@ -243,7 +245,7 @@ const HIST: usize = 512;
 const MASK: usize = HIST - 1;
 const _: () = assert!(2 * MAX_AHEAD + 2 * TP_HALF + 1 < HIST);
 
-/// The fixed-size history of a [`TruePeakRt`] (boxed: about 9 KB).
+/// The fixed-size history of a [`TruePeakRt`] (boxed: about 12 KB).
 #[derive(Debug)]
 struct Hist {
     /// Input frames, by sample number.

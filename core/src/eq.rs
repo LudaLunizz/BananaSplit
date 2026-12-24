@@ -597,7 +597,7 @@ impl EqRt {
         let on = p.on.load(Relaxed);
         for (k, b) in self.b.iter_mut().enumerate() {
             let t = p.bands[k].load().sanitized(&DEFAULT_BANDS[k]);
-            if (b.kind, b.freq, b.gain_db, b.q) != (t.kind, t.freq, t.gain_db, t.q) || b.c == Coefs::default() {
+            if (b.kind, b.freq, b.gain_db, b.q) != (t.kind, t.freq, t.gain_db, t.q) {
                 (b.kind, b.freq, b.gain_db, b.q) = (t.kind, t.freq, t.gain_db, t.q);
                 b.c = coefs(b.kind, b.freq, b.gain_db, b.q, self.sr);
             }
@@ -689,6 +689,7 @@ impl EqRt {
     }
 
     /// True if any band is (or is fading) in the signal path.
+    #[cfg(test)]
     pub fn active(&self) -> bool {
         self.b.iter().any(|b| b.wet > 0.0)
     }

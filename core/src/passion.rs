@@ -199,11 +199,15 @@ impl PassionRt {
         self.tone.set_sample_rate(sample_rate);
         self.len = ((ECHO_MS * 0.001 * sr) as usize).clamp(1, LINE);
         self.damp = 1.0 - (-2.0 * std::f32::consts::PI * ECHO_DAMP_HZ / sr).exp();
-        self.clear();
+        self.clear(LINE);
     }
 
-    fn clear(&mut self) {
-        self.line.fill(0.0);
+    /// Empty the first `upto` samples of each side's line (all a delay of
+    /// `len` uses; the whole line after a rate change).
+    fn clear(&mut self, upto: usize) {
+        let (ll, rl) = self.line.split_at_mut(LINE);
+        ll[..upto].fill(0.0);
+        rl[..upto].fill(0.0);
         self.lp = [0.0; 2];
         self.pos = 0;
         self.dirty = false;
@@ -215,7 +219,7 @@ impl PassionRt {
         self.tone.reset(&p.tone);
         self.wet = target(p);
         if self.dirty {
-            self.clear();
+            self.clear(self.len); // (the line is sized for 192 kHz: at 48 kHz a quarter is used)
         }
     }
 
@@ -225,7 +229,7 @@ impl PassionRt {
         let t = target(p);
         if t == 0.0 && self.wet == 0.0 {
             if self.dirty {
-                self.clear();
+                self.clear(self.len);
             }
             return;
         }

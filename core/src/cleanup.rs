@@ -463,6 +463,7 @@ impl CleanRt {
     }
 
     /// True if either stage is (or is fading) in the signal path.
+    #[cfg(test)]
     pub fn active(&self) -> bool {
         !self.idle()
     }

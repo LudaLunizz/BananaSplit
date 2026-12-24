@@ -16,7 +16,7 @@
 //!
 //! This runs on the network thread, never in the audio callback.
 
-use crate::ring::{BETA, BW, RES, ZEROS, bessel_i0};
+use crate::ring::{BW, ZEROS, sinc_at, sinc_table};
 
 /// Highest input/output rate ratio supported (192 kHz into 48 kHz).
 pub const MAX_DOWN: f64 = 4.0;
@@ -24,7 +24,7 @@ pub const MAX_DOWN: f64 = 4.0;
 /// A stereo resampler from one fixed pair of rates, with a ratio that can be
 /// nudged per call (see [`Resampler::process`]).
 pub struct Resampler {
-    table: Vec<f32>,
+    table: Box<[f32]>,
     /// Input samples -> zero crossings.
     scale: f64,
     /// Kernel half-width in input samples.
@@ -46,19 +46,7 @@ impl Resampler {
     pub fn new(fs_in: u32, fs_out: u32) -> Resampler {
         let ratio = fs_out as f64 / fs_in.max(1) as f64;
         let fc = BW * ratio.min(1.0); // cycles per input sample
-        let i0b = bessel_i0(BETA);
-        let n = ZEROS * RES + 2;
-        let table = (0..n)
-            .map(|i| {
-                let u = i as f64 / RES as f64;
-                if u >= ZEROS as f64 {
-                    return 0.0;
-                }
-                let sinc = if u == 0.0 { 1.0 } else { (std::f64::consts::PI * u).sin() / (std::f64::consts::PI * u) };
-                let x = u / ZEROS as f64;
-                (sinc * bessel_i0(BETA * (1.0 - x * x).sqrt()) / i0b) as f32
-            })
-            .collect();
+        let table = sinc_table();
         let half = ZEROS as f64 / (2.0 * fc);
         let lead = half.ceil() as usize + 1;
         Resampler {
@@ -97,17 +85,6 @@ impl Resampler {
         self.frac = 0.0;
     }
 
-    #[inline]
-    fn kernel(&self, u: f64) -> f64 {
-        let x = u * RES as f64;
-        let i = x as usize;
-        if i >= ZEROS * RES {
-            return 0.0;
-        }
-        let f = x - i as f64;
-        self.table[i] as f64 * (1.0 - f) + self.table[i + 1] as f64 * f
-    }
-
     /// Append stereo `input` frames and append every output frame that can
     /// now be computed to `out`, advancing `step` input frames per output
     /// frame (`nominal_step()`, give or take the drift correction).
@@ -132,7 +109,7 @@ impl Resampler {
             for j in first..=last {
                 // distance from the position, computed from small numbers only
                 let d = (j as f64 - self.ipos as f64 - self.frac).abs();
-                let w = self.kernel(d * self.scale);
+                let w = sinc_at(&self.table, d * self.scale);
                 l += self.hist[2 * j] as f64 * w;
                 r += self.hist[2 * j + 1] as f64 * w;
                 wsum += w;

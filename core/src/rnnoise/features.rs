@@ -228,7 +228,7 @@ impl DenoiseFeatures {
     /// Inverse transform, window and overlap-add one frame into `out`.
     pub(crate) fn frame_synthesis(&mut self, out: &mut [f32]) {
         self.fft.inverse(&self.x, &mut self.window_buf);
-        // Kept from nnnoiseless ("not too sure why this scaling factor is introduced").
+        // Undoes the doubled forward scale (wnorm, see transform_input).
         for x in &mut self.window_buf {
             *x /= 2.0;
         }
@@ -261,8 +261,11 @@ fn transform_input(
     apply_window(window_buf, input);
     fft.forward(window_buf, x);
 
-    // RNNoise normalises the forward transform and not the inverse; ours, like rustfft,
-    // normalises neither, so scale here.
+    // RNNoise scales its forward transform by 1/WINDOW_SIZE (1/960). This is
+    // wnorm = 1/sum(w^2) = 1/480, twice that, as nnnoiseless 0.5.2 does; the /2 in
+    // frame_synthesis undoes it on the way out. So the band energies the network
+    // sees are 4x (+6 dB) RNNoise's. Kept as nnnoiseless ships it: changing it is a
+    // listening decision.
     let norm = common().wnorm;
     for b in x.iter_mut() {
         b.re *= norm;

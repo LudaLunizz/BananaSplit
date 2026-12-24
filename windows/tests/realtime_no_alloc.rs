@@ -54,6 +54,10 @@ fn process_never_allocates() {
     let mut eng = Engine::new(sh.clone());
     let input = vec![0.25f32; 4096];
     let mut outs_store = vec![vec![0.0f32; 4096]; NUM_BUSES * 2];
+    // Soundboard pads on every bus, topped up as the loop goes (and running dry in between)
+    let pad = vec![0.1f32; 2 * 8192];
+    sh.pads.routes.store(0xFF, SeqCst);
+    sh.pads.test_run(true, false);
 
     ARMED.set(true);
     for cycle in 0..5000usize {
@@ -82,6 +86,17 @@ fn process_never_allocates() {
         d.comp[1].store(1.0 + (cycle % 19) as f32);
         d.comp[5].store((cycle % 12) as f32);
         let _ = (d.gate_gr.load(), d.comp_gr.load());
+        // ducker (keyed by another strip, or by itself) and clip guard
+        d.duck_on.store(cycle % 5 != 2, SeqCst);
+        d.duck[0].store(((cycle / 3) % NUM_STRIPS + 1) as f32);
+        d.duck[1].store(-((cycle % 80) as f32));
+        d.duck[4].store((cycle % 4) as f32 * 10.0);
+        d.guard_on.store(cycle % 3 != 1, SeqCst);
+        d.guard[0].store(-((cycle % 25) as f32));
+        let _ = (d.duck_gr.load(), d.guard_gr.load());
+        if cycle % 40 == 0 {
+            let _ = sh.pads.test_push(&pad);
+        }
         for st in 0..NUM_STRIPS {
             eng.load_input(st, 0, &input[..n]);
             eng.clear_input(st, 1, n);
@@ -100,5 +115,6 @@ fn process_never_allocates() {
         );
     }
     ARMED.set(false);
+    assert!(sh.pads.test_played() > 0, "the pads played");
     assert_eq!(EVENTS.load(SeqCst), 0, "heap was touched in the real-time path");
 }

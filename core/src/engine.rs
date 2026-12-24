@@ -3,10 +3,10 @@
 //! Signal flow (Voicemeeter Banana's topology, with up to 8 input strips and 8 buses):
 //!
 //! ```text
-//!  strip input (L,R) + VBAN in ─► sanitize ─► [mono] ─► hum ─► denoise ─► gate ─► comp ─► EQ ─► [insert] ─► gain × fader × pan, mute/solo ─► ducker ─► clip guard ─► meter ─┬─► route V1 ─┐
-//!                                                                                                                                                             ├─► route V2  │
-//!                                                                                                                                                             ├─► ...       ├─► bus sum ─►
-//!                                                                                                                                                             └─► route B2 ─┘
+//!  strip input (L,R) + VBAN in ─► sanitize ─► [mono] ─► hum ─► denoise ─► gate ─► comp ─► EQ ─► passion ─► [insert] ─► gain × fader × pan, mute/solo ─► ducker ─► clip guard ─► meter ─┬─► route V1 ─┐
+//!                                                                                                                                                                                      ├─► route V2  │
+//!                                                                                                                                                                                      ├─► ...       ├─► bus sum ─►
+//!                                                                                                                                                                                      └─► route B2 ─┘
 //!  (+ player, on the buses it is routed to)
 //!  (+ other buses routed here) ─► [mono] ─► EQ ─► gain × fader × balance, mute ─► limiter ─► meter ─┬─► out
 //!                                                                                                  └─► other buses (sends)
@@ -15,7 +15,11 @@
 //! A bus can feed other buses ("sends", e.g. B1 into V1 to hear the stream
 //! mix): after its fader, like a strip. Buses are finished in an order where
 //! every bus comes after the buses feeding it, so a send adds no latency
-//! either; a send that would close a loop is never made.
+//! of its own; a send that would close a loop is never made. A bus with its
+//! limiter on is late by the limiter's look-ahead (about 1.2 ms, see
+//! [`crate::limiter`]), and so is everything it sends: a strip that reaches
+//! a bus both straight and through a limited bus is heard twice, that far
+//! apart.
 //!
 //! The input gain ("trim", the GAIN knob) and the pan / balance are applied
 //! together with the fader as one ramped gain per side. The EQ is linear,
@@ -64,10 +68,10 @@
 //!   buses 960 samples (20 ms) late.
 //! * **Insert.** With inserts attached ([`Engine::attach_inserts`]), a
 //!   strip can run one effect (a plug-in, see [`crate::insert`]) after its
-//!   EQ. Such a strip applies its input gain just before the effect instead
-//!   of with the fader; the effect's own latency is its own (the engine adds
-//!   none and does not delay the other strips to match). A strip without
-//!   one is bit for bit unchanged.
+//!   EQ and Passion Fruit pad. Such a strip applies its input gain just
+//!   before the effect instead of with the fader; the effect's own latency
+//!   is its own (the engine adds none and does not delay the other strips
+//!   to match). A strip without one is bit for bit unchanged.
 //! * **VBAN.** With VBAN attached ([`Engine::attach_vban`]), incoming network
 //!   streams are added to their strips' inputs at the start of `process`
 //!   and outgoing streams are fed at the end, through preallocated
@@ -238,8 +242,8 @@ impl PeakMeter {
         f32::from_bits(self.0.swap(0, Relaxed))
     }
 
-    #[doc(hidden)]
-    pub fn push_for_test(&self, v: f32) {
+    #[cfg(test)]
+    pub(crate) fn push_for_test(&self, v: f32) {
         self.push(v);
     }
 }
@@ -690,7 +694,7 @@ pub struct Engine {
     bus_gain: [[f32; 2]; NUM_BUSES],
     /// Bus-to-bus sends of the last cycle: [from][to].
     send_gain: [[f32; NUM_BUSES]; NUM_BUSES],
-    /// Strips 0..5, then buses.
+    /// Strips first, then buses.
     eq: [EqRt; NUM_STRIPS + NUM_BUSES],
     dynamics: [DynRt; NUM_STRIPS],
     /// Hum remover and noise suppressor, before the dynamics.
@@ -973,7 +977,12 @@ impl Engine {
                 // (see the ducker loop), so unmuting under speech comes back ducked.
                 self.guards[s].forget();
                 p.dynamics.guard_gr.store(0.0);
-                self.clean[s].listen(&p.dynamics, &l[..n], &r[..n], mono);
+                if off & (1 << s) == 0 {
+                    self.clean[s].listen(&p.dynamics, &l[..n], &r[..n], mono);
+                } else {
+                    // hidden by the layout: no unmute to be ready for, so no suppressor running for nothing
+                    self.clean[s].reset(&p.dynamics);
+                }
                 if let Some(ins) = self.insert_rt[s].as_mut() {
                     ins.idle(self.rate);
                 }
@@ -1066,7 +1075,7 @@ impl Engine {
                 .load(Relaxed)
                 .then(|| db_to_gain(GUARD[CG_CEILING].clamp(p.dynamics.guard[CG_CEILING].load())));
             if ceiling.is_some() || self.guards[s].engaged() {
-                // (the limiter needs finite samples; a strip EQ can push one past f32::MAX)
+                // (keeps the limiter's input within MAX_SAMPLE, like the rest of the strip)
                 for i in 0..n {
                     l[i] = sanitize(l[i]);
                     r[i] = sanitize(r[i]);
@@ -1139,9 +1148,9 @@ impl Engine {
             let mono = p.mono.load(Relaxed);
             {
                 let [bl, br] = &mut out[b];
-                // The sum is sanitized again: a huge but finite strip sample
-                // that a strip EQ pushed past f32::MAX (or two that add up
-                // past it) must not reach the bus EQ, its sends or the device.
+                // The sum is sanitized again: loud strips can add up past
+                // MAX_SAMPLE, and the bus EQ, its sends and the device get
+                // only bounded samples.
                 let (mut in_l, mut in_r) = (0.0f32, 0.0f32);
                 if mono {
                     for i in 0..n {
