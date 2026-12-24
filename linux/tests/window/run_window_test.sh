@@ -38,7 +38,7 @@ chmod +x "$T/fakebin/chromium"
 # its own runtime folder too: the port note and token there would replace a running BananaSplit's
 export HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config" XDG_DATA_HOME="$T/home/.local/share" XDG_CACHE_HOME="$T/home/.cache" XDG_RUNTIME_DIR="$T/run"
 export MOCKJACK_REPORT="$T/report.txt" MOCKJACK_REALTIME=1 MOCKJACK_CYCLES=100000000 NO_AT_BRIDGE=1 GDK_BACKEND=x11
-export MOCKWEBKIT_LOG="$T/webkit.log" MOCKWEBKIT_FIRE=context-menu,load-failed PATH="$T/fakebin:$PATH"
+export MOCKWEBKIT_LOG="$T/webkit.log" MOCKWEBKIT_FIRE=context-menu,load-failed,decide-policy PATH="$T/fakebin:$PATH"
 unset WAYLAND_DISPLAY XDG_ACTIVATION_TOKEN DESKTOP_STARTUP_ID
 PORT=18960; URL="http://127.0.0.1:$PORT"
 WITH_WEBKIT="$T/webkit:$ROOT/tests/e2e"
@@ -90,6 +90,9 @@ tr '\0' ' ' < "/proc/$WP/cmdline" | grep -q "#t=" && fail "the API token is on t
 grep -q "^background" "$T/webkit.log" || fail "no dark background before the page paints"
 waitfor 'grep -q "^emit context-menu -> 1" "$T/webkit.log"' "the browser's context menu is not suppressed outside text fields"
 waitfor 'grep -q "^emit load-failed -> 1" "$T/webkit.log"' "load-failed not handled"
+waitfor 'grep -q "^emit decide-policy file:///etc/passwd -> 1$" "$T/webkit.log"' "a navigation away from the mixer page is not refused"
+grep -q "^ignore file:///etc/passwd$" "$T/webkit.log" || fail "the refused navigation is not ignored"
+grep -q "^emit decide-policy $URL/#t=[0-9a-f]\{64\} -> 0$" "$T/webkit.log" || fail "the mixer page itself is refused"
 waitfor 'grep -q "^reload" "$T/webkit.log"' "a failed load is not retried" 30
 waitfor 'grep -q "^registered org.kde.StatusNotifierItem-$WP-1" "$T/tray.log"' "the tray icon did not register"
 waitfor 'grep -q "^props " "$T/tray.log"' "the tray could not read the icon"

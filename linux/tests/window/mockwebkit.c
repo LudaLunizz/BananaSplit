@@ -1,5 +1,5 @@
-/* A stand-in for libwebkit2gtk-4.1.so.0 with the five functions and three
- * signals BananaSplit's window uses (see src/shell.rs), and what WebKitGTK
+/* A stand-in for libwebkit2gtk-4.1.so.0 with the functions and signals
+ * BananaSplit's window uses (see src/shell.rs), and what WebKitGTK
  * watches for the page's prefers-color-scheme (GTK's prefer-dark setting). The "web view" is a
  * GtkLabel showing the URL it was asked to load, so the window process can
  * be tested with real GTK on a machine without WebKitGTK. Every call is
@@ -27,7 +27,17 @@ static void class_init(gpointer klass, gpointer data) {
   g_signal_new("context-menu", t, G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_BOOLEAN, 3, G_TYPE_POINTER, G_TYPE_POINTER, G_TYPE_POINTER);
   g_signal_new("web-process-terminated", t, G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_INT);
   g_signal_new("load-failed", t, G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_BOOLEAN, 3, G_TYPE_INT, G_TYPE_STRING, G_TYPE_POINTER);
+  g_signal_new("decide-policy", t, G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_BOOLEAN, 2, G_TYPE_POINTER, G_TYPE_INT);
 }
+
+/* A policy decision is its URI here: the decision, its action and its
+ * request are all that string. */
+void *webkit_navigation_policy_decision_get_navigation_action(void *d) { return d; }
+void *webkit_navigation_action_get_request(void *a) { return a; }
+const char *webkit_uri_request_get_uri(void *r) { return r; }
+void webkit_policy_decision_ignore(void *d) { logf_("ignore", d); }
+
+static char first_uri[512];
 
 /* What WebKitGTK turns into prefers-color-scheme: GTK's "prefer dark". */
 static void dark_changed(GObject *settings, GParamSpec *p, gpointer d) {
@@ -49,7 +59,7 @@ void *webkit_web_view_new(void) {
   return g_object_new(view_type, NULL);
 }
 
-/* MOCKWEBKIT_FIRE=context-menu,load-failed,web-process-terminated: emit
+/* MOCKWEBKIT_FIRE=context-menu,load-failed,web-process-terminated,decide-policy: emit
  * those signals once, shortly after the first page load, and log what the
  * handlers returned. */
 static gboolean fire(gpointer view) {
@@ -60,6 +70,17 @@ static gboolean fire(gpointer view) {
     if (g_str_equal(*s, "context-menu")) g_signal_emit_by_name(view, "context-menu", NULL, NULL, NULL, &ret);
     else if (g_str_equal(*s, "web-process-terminated")) g_signal_emit_by_name(view, "web-process-terminated", 1);
     else if (g_str_equal(*s, "load-failed")) g_signal_emit_by_name(view, "load-failed", 0, "x", NULL, &ret);
+    else if (g_str_equal(*s, "decide-policy")) {
+      /* a navigation to the page itself, then away from it */
+      const char *to[] = {first_uri, "file:///etc/passwd"};
+      for (int i = 0; i < 2; i++) {
+        char b[600];
+        g_signal_emit_by_name(view, "decide-policy", (gpointer)to[i], 0, &ret);
+        snprintf(b, sizeof b, "decide-policy %s -> %d", to[i], ret);
+        logf_("emit", b);
+      }
+      continue;
+    }
     char b[96];
     snprintf(b, sizeof b, "%s -> %d", *s, ret);
     logf_("emit", b);
@@ -74,6 +95,7 @@ void webkit_web_view_load_uri(void *v, const char *uri) {
   snprintf(b, sizeof b, "MOCK WEBVIEW %s", uri);
   gtk_label_set_text(v, b);
   logf_("load_uri", uri);
+  if (loads == 0) g_strlcpy(first_uri, uri, sizeof first_uri);
   if (loads++ == 0 && getenv("MOCKWEBKIT_FIRE")) g_timeout_add(300, fire, v);
 }
 
