@@ -33,7 +33,7 @@ pub struct TxStats {
     pub packets: u64,
     /// Packets the socket refused to send.
     pub errors: u64,
-    /// Text of the latest send error.
+    /// Text of the latest send error, until a packet goes out again.
     pub last_error: Option<String>,
     /// Frames dropped because sending fell behind.
     pub dropped: u64,
@@ -123,7 +123,10 @@ impl TxStream {
                 &mut self.packet[proto::HEADER_LEN..],
             );
             match sock.send_to(&self.packet[..proto::HEADER_LEN + len], p.to) {
-                Ok(_) => self.stats.packets += 1,
+                Ok(_) => {
+                    self.stats.packets += 1;
+                    self.stats.last_error = None;
+                }
                 Err(e) => {
                     self.stats.errors += 1;
                     self.stats.last_error = Some(e.to_string());

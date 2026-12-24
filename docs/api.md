@@ -14,8 +14,9 @@ is named next to it. There are two ways to change things:
   anything that would change what it does gets a new version (`/api/v2/`). **New features are added
   here.**
 * **`POST /api/cmd`** is the form-encoded API the page and the touch deck are written against. It is
-  kept for them, and so for scripts that already use it, but it **gets no new ops**: everything new
-  comes to API v1 only. There is no promise that it never changes; a change is named in the release
+  kept for them, and so for scripts that already use it. **New mixer features come to API v1**;
+  ops added here since 2.9.0 are either the page's own (layout, Soundboard, the sky) or have a v1
+  path as well. There is no promise that it never changes; a change is named in the release
   notes. No date is set for retiring it (the page and the deck still use it), and none for how long
   v1 stays once a v2 exists; both would be written here.
 
@@ -175,13 +176,14 @@ Anything else under a known method is a 404; other methods are 405 (`Allow: GET,
 
 ## `POST /api/cmd`: the commands
 
-Kept for the page and the touch deck; it gets no new ops (new features go to [API v1](#api-v1)).
+Kept for the page and the touch deck; new mixer features go to [API v1](#api-v1), and ops added here since 2.9.0 are the page's own or have a v1 path too.
 v1 covers what a script usually changes: levels, routing, the EQ bands, gate and compressor, the hum
 remover and the noise suppressor, VBAN, the player, recording on and off, and recalling a scene.
 These ops have **no v1 path**, so a script that needs them uses this API: `recset` (the recorder's
 mode, format, bitrate and folder), `name`, `scene` with `act=save` or `act=delete`, `eqreset` and
 `dynreset`, `cable`, `dev`, `devdefault`, `devpattern`, `devnone` and `stream` (what a channel is
-connected to), `openfolder`, `deck`, `source`, `theme`, `look`, `zoom`, `listen`, `closetray`,
+connected to), `openfolder`, `deck`, `source`, `soundboard`, `layout`, `theme`, `look`, `zoom`, `listen`,
+`devlevels`, `skypause`, `skyauto`, `skyseen`, `closetray`,
 `autostart`, `autoupdate`, `update`, `install`, `show`, `save`, `reconnect`, `quit`, and the MIDI
 setup (`midiport`, `midi`, `midibind`, `midiunbind`).
 
@@ -209,7 +211,7 @@ number.
 | `gain` | `ch`, `v` dB | The channel's fader, -60 to +12 dB (clamped), to 0.1. | `-3.5 dB` |
 | `trim` | `ch`, `v` dB | Input gain, -24 to +24 dB (clamped), to 0.1. | `gain +6.0 dB` |
 | `pan` | `ch`, `v` | Pan (balance on a bus), -1 to 1 (clamped), to 0.01. | `L25`, `C`, `R100` |
-| `limit` | `ch` (a bus), `v` dB or `off` | The bus's brickwall limiter (from 2.8.27; true peak with 1 ms look-ahead since the next release, about 1.2 ms of delay while on): nothing leaves the bus louder than this, -40 to +12 dBFS (clamped; in true peak, dBTP), to 0.1; +12 or `off` = off. Strips have none. Not part of a scene. | `limit -6.0 dB`, `limit off` |
+| `limit` | `ch` (a bus), `v` dB or `off` | The bus's brickwall limiter (from 2.8.27; true peak with 1 ms look-ahead from 2.9.35, about 1.2 ms of delay while on): nothing leaves the bus louder than this, -40 to +12 dBFS (clamped; in true peak, dBTP), to 0.1; +12 or `off` = off. Strips have none. Not part of a scene. | `limit -6.0 dB`, `limit off` |
 | `mute`, `mono` | `ch`, `v` flag | | `ok` |
 | `solo` | `ch` (a strip), `v` flag | Buses have no solo. | `ok` |
 | `route` | `ch`, `bus`, `v` flag | A strip or bus feeds a bus. A bus cannot feed itself or make a loop of sends. | `ok` |
@@ -286,7 +288,7 @@ number.
 | `skypause` | `v` flag | From 2.9.17: the Milky Way look's sky stands still (1) or moves again (0); 0 during an automatic pause also keeps that pause away for 5 minutes. Not saved. | `ok` |
 | `skyauto` | `v` flag | From 2.9.17: the sky pauses by itself while the graphics card is 60 % busy or more (default on; saved as `sky_autopause`). | `ok` |
 | `devlevels` | `v` flag | From 2.9.38 (Linux): each bus keeps its fader and limiter per set of output devices it plays on and puts them back when that set comes back; only real devices count (ports JACK flags as physical, not an app's virtual sink), and a new set is used once it has held for a second (default on; saved as `device_levels`; the levels in `device-levels` next to the config). Off: they move only by hand. | `ok` |
-| `skyseen` | | Next version: the page has the Milky Way sky on screen; it sends this every 2 s while it does. Only then is the graphics card's load read for the automatic pause (for 5 s after the last one). Not saved. | `ok` |
+| `skyseen` | | From 2.9.18: the page has the Milky Way sky on screen; it sends this every 2 s while it does. Only then is the graphics card's load read for the automatic pause (for 5 s after the last one). Not saved. | `ok` |
 | `autostart` | `v` flag | Start with the system. | what it did |
 | `install` | | Add BananaSplit to the application menu. | what it did |
 | `autoupdate` | `v` flag | Automatic updates on or off. | `ok` |

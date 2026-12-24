@@ -46,7 +46,7 @@ use update::VERSION;
 const HELP: &str = concat!(
     "BananaSplit ",
     env!("CARGO_PKG_VERSION"),
-    " - 6-strip, 5-bus low-latency virtual audio mixer (macOS Core Audio)
+    " - low-latency virtual audio mixer, up to 8 strips and 8 buses (macOS Core Audio)
 
 USAGE:
     bananasplit [--config FILE] [--gui] [--headless] [--no-open]
@@ -380,7 +380,7 @@ fn run_gui(ctx: &mut Ctx, cfg: &mut Config, notes: Vec<String>, opts: &GuiOpts, 
                     cfg.gui.sky_autopause = on;
                     hub.set_look(&cfg.gui);
                 }
-                // levels per output device: Linux only for now (the setting is kept)
+                // levels per output device exist on Linux only; the setting is kept so a shared config keeps it
                 Request::DeviceLevels(on) => cfg.gui.device_levels = on,
                 Request::Zoom(z) => {
                     cfg.gui.zoom = z;

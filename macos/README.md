@@ -9,7 +9,7 @@ The mixer core is shared with the [Linux app](../linux/README.md) and the [Windo
 
 ## Requirements
 
-- macOS 11 (Big Sur) or newer, on Apple silicon or Intel, with Safari 15.4 or newer: the app's window is drawn by Safari. macOS 12.3 and newer come with it; on older versions, Software Update installs it.
+- macOS 11 (Big Sur) or newer, on Apple silicon or Intel.
 - Optional, for per-channel virtual cables: [BlackHole](https://github.com/ExistentialAudio/BlackHole) (free), or VB-Audio's VB-Cable, Rogue Amoeba's Loopback
 
 ## Installing
@@ -30,7 +30,7 @@ BananaSplit opens in its own window, with a Dock icon and a menu bar while the w
 - **Quitting.** **Quit BananaSplit** in the icon's menu or the app menu (Cmd+Q), the power button in the app, the Dock's Quit, or `bananasplit --quit`. Turn off **Menu ▸ Closing the window keeps it running** if you want closing the window to quit instead.
 - **Opening it again** (from Finder, Launchpad or the Dock) brings up the running mixer's window rather than starting a second one.
 - **Settings are saved** when you quit, every two minutes, and when you log out, restart or shut down.
-- **Copy and paste** work in the app's text fields (Edit menu, Cmd+C/Cmd+V).
+- **Copy and paste** work in the app's text fields (Cmd+C/Cmd+V).
 
 ## Devices
 

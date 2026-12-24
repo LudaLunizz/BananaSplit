@@ -832,10 +832,10 @@ async function until(pred, what, ms = 4000) {
     r.fulfill({ json: m ? fxList.strips[Number(m[1])] || {} : fxList });
   });
   await page.evaluate(() => openFx(0));
-  await untilPage(() => page.locator("#fxsel").evaluate((e) => e.value === "0"), "FX of strip 1 shows its own plug-in");
+  await untilPage(() => page.locator("#fxsel").evaluate((e) => e.value === "/t/reverb.vst3\nr"), "FX of strip 1 shows its own plug-in");
   await page.locator("#fxclose").click();
   await page.evaluate(() => openFx(2));
-  await untilPage(() => page.locator("#fxsel").evaluate((e) => e.value === "1"),
+  await untilPage(() => page.locator("#fxsel").evaluate((e) => e.value === "/t/comp.vst3\nc"),
     "FX of strip 3, opened after strip 1, shows strip 3's plug-in (Load would put strip 1's on it)");
   await page.locator("#fxclose").click();
   await page.unroute(fxRoute);

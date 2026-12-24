@@ -98,7 +98,7 @@ static HOST: std::sync::OnceLock<Host> = std::sync::OnceLock::new();
 
 /// Hand over the app's [`Host`]. The first call counts; a later one is ignored.
 pub fn init(host: Host) {
-    // lint-allow(drop-call-result): a second call finds it set already
+    // a second call finds it set already
     let _ = HOST.set(host);
 }
 
@@ -107,24 +107,8 @@ pub fn version() -> &'static str {
     host().version
 }
 
-#[cfg(not(test))]
 fn host() -> &'static Host {
     HOST.get().expect("update::init was not called before the updater was used")
-}
-
-/// Tests: a host for core's own version, unless a test set one.
-#[cfg(test)]
-fn host() -> &'static Host {
-    HOST.get_or_init(|| Host {
-        version: env!("CARGO_PKG_VERSION"),
-        before_spawn: || {},
-        program_path: || None,
-        process_alive: |_| false,
-        stdin_is_tty: || false,
-        is_flatpak: || false,
-        is_system_path: |_| false,
-        installed_program: || None,
-    })
 }
 
 /// The program file that runs (on Linux after an update replaced it: the
@@ -221,7 +205,7 @@ pub fn which(name: &str) -> Option<PathBuf> {
 #[derive(Debug, Clone, PartialEq)]
 /// The program that downloads.
 pub enum Tool {
-    /// curl.
+    /// curl, preferred when both are found.
     Curl(PathBuf),
     #[cfg_attr(windows, allow(dead_code))]
     /// wget (Unix only).
@@ -1162,7 +1146,7 @@ pub enum Phase {
     Downloading,
     /// The .deb is downloaded and checked; installing it needs a click.
     Prepared,
-    /// Installing it.
+    /// An install was asked for and runs now (a .deb asks for the password).
     Installing,
     /// Installed: restart BananaSplit to use it.
     Ready,
@@ -1205,6 +1189,7 @@ pub struct Status {
     /// Bytes the download will be.
     pub total: u64,
     /// When the last check ended.
+    // lint-allow(write-only-field): read by the shared gui/updater.rs, outside this crate
     pub checked: Option<Instant>,
     /// The version this session installed (it runs after a restart).
     pub installed: Option<String>,
@@ -1557,6 +1542,7 @@ impl Updater {
             return fail("a package is installed only from GitHub, not from a test server".into());
         }
         // The .deb that was already downloaded and checked, still unchanged.
+        // lint-allow(swallowed-error): a file that cannot be read is downloaded again, whatever the cause
         let ready = st.prepared.clone().zip(st.prepared_hash).filter(|(p, h)| sha256_file(p).ok() == Some(*h));
         let (file, hash) = match ready {
             Some(f) => f,
@@ -1756,8 +1742,23 @@ pub fn cli(running: bool) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    /// A host for core's own version, as the apps' `init` would give.
+    fn core_host() {
+        init(Host {
+            version: env!("CARGO_PKG_VERSION"),
+            before_spawn: || {},
+            program_path: || None,
+            process_alive: |_| false,
+            stdin_is_tty: || false,
+            is_flatpak: || false,
+            is_system_path: |_| false,
+            installed_program: || None,
+        });
+    }
+
     #[test]
     fn this_version_is_a_version() {
+        core_host();
         assert!(newer(version(), "0.0.1") && parse_version(version()).is_some());
     }
 
@@ -1963,6 +1964,7 @@ mod tests {
 
     #[test]
     fn downloads_go_through_curl_and_fail_cleanly() {
+        core_host();
         if find_tool().is_none() {
             eprintln!("no curl/wget here: skipped");
             return;
@@ -2018,6 +2020,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_program_is_replaced_only_by_one_that_runs_and_has_the_version() {
+        core_host();
         use std::os::unix::fs::PermissionsExt;
         let scratch = crate::scratch::Scratch::new("update-replace");
         let d = scratch.path();
@@ -2060,6 +2063,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_copy_that_cannot_be_replaced_after_the_running_one_is_a_warning() {
+        core_host();
         use std::os::unix::fs::PermissionsExt;
         let scratch = crate::scratch::Scratch::new("update-partial");
         let d = scratch.path();
@@ -2092,6 +2096,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_package_goes_through_pkexec_apt_get() {
+        core_host();
         assert!(
             which("sha256sum").is_some() && which("mktemp").is_some(),
             "this test needs sha256sum and mktemp (coreutils)"
@@ -2175,6 +2180,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_package_unpacks_to_its_program_only() {
+        core_host();
         assert!(which("tar").is_some() && which("gzip").is_some(), "this test needs tar and gzip");
         let scratch = crate::scratch::Scratch::new("update-unpack");
         let d = scratch.path();
@@ -2200,6 +2206,7 @@ mod tests {
 
     #[test]
     fn the_updater_is_idle_until_asked() {
+        core_host();
         let u = Updater::start();
         // no automatic check while it is off, however long it runs
         for _ in 0..3 {

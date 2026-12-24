@@ -101,8 +101,8 @@ There are no measured latency figures for Windows yet; the measured figures in t
 
 From the app menu:
 
-- **Install to Start Menu** creates a shortcut.
-- **Start with Windows** registers BananaSplit under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. At login it then starts quietly in the tray; click the icon (or start BananaSplit) to open the window.
+- **Add BananaSplit to the app menu** creates a Start Menu shortcut.
+- **Start with the system** registers BananaSplit under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. At login it then starts quietly in the tray; click the icon (or start BananaSplit) to open the window.
 
 ## Virtual cables
 

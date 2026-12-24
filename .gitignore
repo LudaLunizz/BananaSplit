@@ -2,7 +2,6 @@ target/
 dist/
 
 linux/tests/e2e/libjack.so.0
-windows/tests/e2e/libjack.so.0
 
 node_modules/
 
@@ -11,3 +10,4 @@ Thumbs.db
 Desktop.ini
 build/
 .flatpak-builder/
+__pycache__/

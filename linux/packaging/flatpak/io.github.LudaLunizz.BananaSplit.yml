@@ -58,6 +58,7 @@ modules:
           - .git
           - windows
           - macos
+          - ui
           - core/target
           - linux/target
           - linux/dist

@@ -55,6 +55,11 @@ A target is a path of [API v1](api.md), or a scene:
 | `.../eq/B/gain_db` | A band's gain, −24 to +24 dB |
 | `/strips/N/gate/threshold_db`, `range_db`, `attack_ms`, `hold_ms`, `release_ms` | The gate's settings |
 | `/strips/N/comp/threshold_db`, `ratio`, `knee_db`, `attack_ms`, `release_ms`, `makeup_db` | The compressor's settings |
+| `/strips/N/hum` | The hum remover: off, 50 or 60 Hz |
+| `/strips/N/denoise`, `/strips/N/denoise/amount_pct` | On or off: the noise suppressor; how much of it is used, 0 to 100 % |
+| `/strips/N/duck`, `/strips/N/duck/key`, `threshold_db`, `depth_db`, `attack_ms`, `hold_ms`, `release_ms` | The ducker: on or off, its key strip and settings |
+| `/strips/N/clipguard`, `/strips/N/clipguard/ceiling_db` | On or off: the clip guard; its ceiling, −24 to 0 dBFS |
+| `/strips/N/passion`, `/strips/N/passion/x`, `y` | On or off: the Passion Fruit pad; its point, −1 to 1 on each axis |
 | `/recorder/recording` | On or off: recording |
 | `/player/playing` | On or off: play or pause the player |
 | `/player/sends/BUS` | On or off: the player plays into that bus |

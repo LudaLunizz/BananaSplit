@@ -1175,7 +1175,6 @@ pub struct Asset {
     /// The file name.
     pub name: String,
     /// The size in bytes, as GitHub states it ([`asset_of`] never gives 0).
-    // lint-allow(write-only-field): read by the updaters of the linux, windows and macos crates
     pub size: u64,
     /// The download link; [`asset_of`] only gives one that passed
     /// [`clean_url`] against the source's download prefix and ends with `/`

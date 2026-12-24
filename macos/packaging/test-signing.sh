@@ -27,13 +27,14 @@ check() { # name, expected, got
     fi
 }
 
-# run_case SIGNING_IDENTITY NOTARY_PROFILE: the mode (or "exit 1: reason"),
+# run_case SIGNING_IDENTITY NOTARY_PROFILE [NOTARY_KEYCHAIN]: the mode (or "exit 1: reason"),
 # then the commands signing and (if notarized) notarizing would run.
 run_case() {
     (
         unset SIGNING_IDENTITY NOTARY_PROFILE NOTARY_KEYCHAIN
         [ -n "$1" ] && export SIGNING_IDENTITY="$1"
         [ -n "$2" ] && export NOTARY_PROFILE="$2"
+        [ -n "${3:-}" ] && export NOTARY_KEYCHAIN="$3"
         if ! mode=$(signing_mode 2>"$stubs/err"); then
             echo "exit 1: $(cat "$stubs/err")"
             exit 0
@@ -62,5 +63,8 @@ check "profile only: exit 1, naming SIGNING_IDENTITY" \
 check "both: sign, notarize, staple, re-zip, assess" \
     "notarize${nl}codesign --force --sign Developer ID Application: X (TEAM1) --options runtime --timestamp --entitlements packaging/entitlements.plist dist/BananaSplit.app${nl}xcrun notarytool submit dist/b.zip --keychain-profile bs-notary --wait${nl}xcrun stapler staple dist/BananaSplit.app${nl}ditto -c -k --keepParent dist/BananaSplit.app dist/b.zip${nl}spctl --assess --type execute -vv dist/BananaSplit.app" \
     "$(run_case "Developer ID Application: X (TEAM1)" "bs-notary")"
+check "both and a keychain (as release.yml): the profile is read from that keychain" \
+    "notarize${nl}codesign --force --sign Developer ID Application: X (TEAM1) --options runtime --timestamp --entitlements packaging/entitlements.plist dist/BananaSplit.app${nl}xcrun notarytool submit dist/b.zip --keychain-profile bs-notary --keychain /tmp/k.keychain-db --wait${nl}xcrun stapler staple dist/BananaSplit.app${nl}ditto -c -k --keepParent dist/BananaSplit.app dist/b.zip${nl}spctl --assess --type execute -vv dist/BananaSplit.app" \
+    "$(run_case "Developer ID Application: X (TEAM1)" "bs-notary" /tmp/k.keychain-db)"
 
 exit $failed

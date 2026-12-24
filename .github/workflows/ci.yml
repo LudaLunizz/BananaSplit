@@ -11,17 +11,21 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # only a pull request's older run: every commit on main keeps its own (a release needs it green)
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
 
+# Every job has timeout-minutes: a stuck test (a refused quit, a mixer that
+# hangs) fails then instead of after GitHub's 6 hours.
 jobs:
   # The rules that keep BananaSplit small: core has no dependencies, each
   # app only its allowed ones, every app has its gui_platform.rs.
   structure:
     name: Structure
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -31,11 +35,15 @@ jobs:
       - name: Check that releases are signed only for a build of the tag's commit
         run: sh linux/packaging/test-sign-release.sh
 
+      - name: Check the macOS signing and notarizing commands (stubbed tools)
+        run: sh macos/packaging/test-signing.sh
+
   # Themes come from anyone: every file in gui/themes/ must be plain CSS
   # that loads nothing (gui/theme_check.rs; each app's build checks it too).
   themes:
     name: Theme check
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -51,6 +59,7 @@ jobs:
       matrix:
         os: [ubuntu-24.04, windows-latest, macos-15]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: core
@@ -84,6 +93,7 @@ jobs:
       matrix:
         os: [ubuntu-24.04, windows-latest, macos-15]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: ui
@@ -138,6 +148,7 @@ jobs:
           - { crate: ui, target: aarch64-apple-darwin }
           - { crate: ui, target: x86_64-apple-darwin }
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -156,6 +167,7 @@ jobs:
   msrv:
     name: MSRV
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -188,6 +200,7 @@ jobs:
   linux:
     name: Linux
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: linux
@@ -233,6 +246,7 @@ jobs:
   linux-window:
     name: Linux window and tray
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: linux
@@ -262,6 +276,7 @@ jobs:
   linux-gui:
     name: Linux GUI (Playwright)
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: linux
@@ -299,6 +314,9 @@ jobs:
       - name: GUI tests
         run: node tests/gui/ui_check.js
 
+      - name: GUI fixes tests
+        run: node tests/gui/fixes_check.js
+
       # The native window (ui/, the window on Windows and macOS) against this
       # build: the state over the real event stream, clicks, the token, the
       # device list (ui/tests/live.rs).
@@ -312,6 +330,7 @@ jobs:
   macos:
     name: macOS
     runs-on: macos-15
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: macos
@@ -357,6 +376,7 @@ jobs:
   windows:
     name: Windows
     runs-on: windows-latest
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: windows
@@ -398,6 +418,7 @@ jobs:
     name: Windows launch
     needs: windows
     runs-on: windows-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

@@ -53,12 +53,13 @@ static A: Counting = Counting;
 #[test]
 fn gain_pan_and_player_never_allocate() {
     let sh = Shared::new();
+    sh.off.store(0); // every channel in use: strips 7-8, V4, V5 and B3 too
     let tap = PlayTap::new();
     let mut eng = Engine::new(sh.clone());
     eng.set_sample_rate(48_000);
     eng.attach_player(tap.clone());
     for s in 0..NUM_STRIPS {
-        sh.strips[s].routes.store(0b11111, SeqCst);
+        sh.strips[s].routes.store(0xFF, SeqCst);
     }
     let input = vec![0.25f32; 4096];
     let take: Vec<f32> = (0..2 * 3000).map(|i| ((i % 89) as f32 / 89.0) - 0.5).collect();
@@ -79,7 +80,7 @@ fn gain_pan_and_player_never_allocate() {
         if cycle % 3 != 0 {
             tap.test_push(&take[..2 * [300, 1000, 3000][cycle % 3]]);
         }
-        tap.routes.store((cycle / 7 % 32) as u8, SeqCst);
+        tap.routes.store((cycle / 7 % 256) as u8, SeqCst);
         tap.test_run(cycle % 400 < 330, cycle % 1000 > 900);
         if cycle % 250 == 125 {
             tap.test_flush();

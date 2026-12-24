@@ -457,6 +457,11 @@ impl RxStream {
             if (1..=MAX_GAP).contains(&d) {
                 self.stats.lost += d as u64;
                 gap = d as usize * h.samples;
+                // a long hole is a restart: filling it would resample seconds of silence the ring then drops
+                if gap as u128 * 1000 > IDLE.as_millis() * u128::from(self.sample_rate) {
+                    gap = 0;
+                    restart = true;
+                }
             } else if (-MAX_GAP..0).contains(&d) {
                 self.stats.late += 1;
                 self.late_run += 1;
@@ -932,6 +937,25 @@ mod tests {
         let slot = &s.tap.ins[0];
         s.rx.stop(slot);
         assert_eq!(s.rx.stats.dropouts, 0);
+    }
+
+    #[test]
+    fn a_long_hole_in_the_numbers_is_a_restart_and_a_short_one_is_filled() {
+        // 64 packets of 256 frames at 6 kHz: 2.7 s of silence the ring would drop
+        let mut s = Sim::new(6_000, 0.0, 256, 1);
+        s.run(2.0);
+        s.frame = s.frame.wrapping_add(64);
+        let now = s.base + Duration::from_secs_f64(s.now());
+        s.send_packet(now);
+        assert_eq!(s.rx.stats.restarts, 1);
+        assert!(s.rx.in_buf.len() <= 2 * 256, "decoded only the packet: {}", s.rx.in_buf.len());
+        // two lost packets at 48 kHz: 5 ms, filled with silence
+        let mut s = Sim::new(48_000, 0.0, 128, 1);
+        s.run(2.0);
+        s.frame = s.frame.wrapping_add(2);
+        let now = s.base + Duration::from_secs_f64(s.now());
+        s.send_packet(now);
+        assert_eq!((s.rx.stats.restarts, s.rx.stats.lost), (0, 2));
     }
 
     #[test]

@@ -31,7 +31,7 @@ const RASTER: [&str; 4] =
 pub struct ThemeFile {
     /// The file name without `.css`: the word in the config file and the API.
     pub id: String,
-    /// Shown on its button in MENU ▸ Theme.
+    /// Shown in the theme list of MENU ▸ Theme.
     pub name: String,
     /// GitHub user name of its maker.
     pub author: String,

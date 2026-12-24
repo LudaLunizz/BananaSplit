@@ -194,7 +194,7 @@ pub enum Cmd {
         ch: usize,
         pan: f32,
     },
-    /// A bus's limiter, dBFS (`LIMIT_OFF_DB` = off); `bus` is 0..4.
+    /// A bus's limiter, dBFS (`LIMIT_OFF_DB` = off); `bus` is 0..7.
     Limit {
         bus: usize,
         db: f32,

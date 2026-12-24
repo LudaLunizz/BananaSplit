@@ -235,7 +235,7 @@ pub enum PlayerParam {
 /// A value the API can read and change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target {
-    /// `ch` 0..5 = strips 1..6, 6..10 = buses V1..B2.
+    /// `ch` 0..7 = strips 1..8, 8..15 = buses V1..B3.
     Chan {
         ch: usize,
         p: Param,
@@ -769,7 +769,7 @@ impl Target {
             Param::Mute => flag(either!(x => x.mute.load(SeqCst))),
             Param::Mono => flag(either!(x => x.mono.load(SeqCst))),
             Param::Solo => flag(strip.is_some_and(|s| s.solo.load(SeqCst))),
-            Param::Record => flag(sh.rec_links.load(SeqCst) & (1 << ch) != 0),
+            Param::Record => flag(sh.rec_links_in_use() & (1 << ch) != 0), // a hidden channel is not armed
             Param::Eq => flag(sh.eq(ch).on.load(SeqCst)),
             Param::Band { band, f } => {
                 let b = sh.eq(ch).bands[band].load();
@@ -1267,7 +1267,7 @@ pub fn state(rev: u64, json: &str) -> String {
 }
 
 /// `GET /api/v1/paths`: every path, its kind, range and value now, and a label
-/// with the channel's name (`names`: the 11 channel names, may be empty).
+/// with the channel's name (`names`: the 16 channel names, may be empty).
 pub fn paths_json(hub: &Hub, names: &[String]) -> String {
     let mut o = format!("{{\"api\":{VERSION},\"paths\":[");
     for (i, t) in Target::all().iter().enumerate() {

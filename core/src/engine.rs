@@ -1,6 +1,6 @@
 //! Real-time mixing engine.
 //!
-//! Signal flow (identical topology to Voicemeeter Banana, but 6 input strips):
+//! Signal flow (Voicemeeter Banana's topology, with up to 8 input strips and 8 buses):
 //!
 //! ```text
 //!  strip input (L,R) + VBAN in ─► sanitize ─► [mono] ─► hum ─► denoise ─► gate ─► comp ─► EQ ─► [insert] ─► gain × fader × pan, mute/solo ─► ducker ─► clip guard ─► meter ─┬─► route V1 ─┐
@@ -886,8 +886,8 @@ impl Engine {
     }
 
     /// Mix one cycle. Call `load_input`/`clear_input` for both sides of
-    /// all 6 strips first (12 mono inputs). All 10 output slices (both sides
-    /// of the 5 buses) must have the same length `n`, which must equal the
+    /// all [`NUM_STRIPS`] strips first. All output slices (both sides of
+    /// the [`NUM_BUSES`] buses) must have the same length `n`, which must equal the
     /// length passed to the loaders.
     pub fn process(&mut self, out: &mut [[&mut [f32]; 2]; NUM_BUSES]) {
         self.shared.cycles.fetch_add(1, Relaxed);
@@ -1489,9 +1489,10 @@ mod tests {
     }
 
     #[test]
-    fn a_huge_finite_sample_pushed_over_by_eq_stays_off_the_buses() {
-        // sanitize() lets a huge but finite sample through; a +24 dB shelf
-        // then pushes it past f32::MAX (issue #67)
+    fn the_loudest_input_through_two_full_shelves_stays_finite() {
+        // issue #67 (a huge sample pushed past f32::MAX by the EQ) cannot
+        // happen since sanitize() clamps to MAX_SAMPLE; this keeps the
+        // loudest input through strip and bus EQ at +24 dB in check
         let (mut rig, sh) = Rig::new();
         sh.strips[0].routes.store(1, Relaxed); // V1
         sh.buses[0].routes.store(1 << B1, Relaxed); // V1 sends to B1
@@ -1503,7 +1504,7 @@ mod tests {
         }
         rig.run(N, |_, _, _| 0.0);
         for cycle in 0..8 {
-            rig.run(N, |s, _, _| if s == 0 { 3e37 } else { 0.0 });
+            rig.run(N, |s, _, _| if s == 0 { MAX_SAMPLE } else { 0.0 });
             for b in 0..NUM_BUSES {
                 for ch in 0..2 {
                     assert!(rig.bus(b, ch).iter().all(|x| x.is_finite()), "cycle {cycle} bus {b} ch {ch}");

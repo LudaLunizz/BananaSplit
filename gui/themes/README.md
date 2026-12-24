@@ -23,8 +23,8 @@ the config file and the API use (`look = <id>`). It starts with this header:
 .strip { border-radius: 0; }
 ```
 
-- `name`: the text on its button, 1-24 letters, digits, spaces and `. - _ ! +`.
-- `author`: your GitHub user name. The button's tooltip and the README credit it.
+- `name`: its entry in the theme list, 1-24 letters, digits, spaces and `. - _ ! +`.
+- `author`: your GitHub user name. The tooltip of its entry in the theme list and the README credit it.
 - `base`: the built-in look yours is drawn over, `classic` or `console`. Your CSS
   comes after it, so you only write what you change.
 

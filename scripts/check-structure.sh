@@ -1,9 +1,9 @@
 #!/bin/sh
 # Checks the rules that keep BananaSplit small (CI job "Structure"):
 #   - core/ (the shared mixer) has no dependencies at all;
-#   - each app crate depends only on what its list
-#     below allows (the path dependency on core, plus its window and menu
-#     bar crates);
+#   - each app crate, and ui/ (the native window they share), depends only
+#     on what its list below allows (the path dependencies on core and ui,
+#     plus its window and menu bar crates), under the crates' own names;
 #   - each app has its gui_platform.rs (the contract in gui/README.md).
 # Prints one line per broken rule and exits 1 if there is any.
 #
@@ -77,12 +77,18 @@ check_app() { # crate, allowed names (space-separated)
                 continue
                 ;;
         esac
-        if [ "$name" = bananasplit-core ]; then
-            case "$text" in
-                *'path = "../core"'*) ;;
-                *) echo "structure: $1/Cargo.toml:$line: bananasplit-core must be the path dependency on ../core" ;;
-            esac
-        fi
+        case "$text" in
+            # a renamed crate would pass the list under an allowed name
+            *'package ='*) echo "structure: $1/Cargo.toml:$line: \"$name\" is another crate under this name (package =)" ;;
+        esac
+        case "$name" in
+            bananasplit-core | bananasplit-ui)
+                case "$text" in
+                    *"path = \"../${name#bananasplit-}\""*) ;;
+                    *) echo "structure: $1/Cargo.toml:$line: $name must be the path dependency on ../${name#bananasplit-}" ;;
+                esac
+                ;;
+        esac
     done)
     if [ -n "$out" ]; then
         echo "$out"
@@ -92,6 +98,7 @@ check_app() { # crate, allowed names (space-separated)
 check_app linux "bananasplit-core"
 check_app windows "bananasplit-core bananasplit-ui"
 check_app macos "bananasplit-core bananasplit-ui objc2 objc2-app-kit tray-icon"
+check_app ui "serde serde_json raw-window-handle eframe winit egui_kittest image"
 
 # (c) every app has its side of the GUI contract
 for app in macos linux windows; do
@@ -100,6 +107,6 @@ for app in macos linux windows; do
 done
 
 if [ "$fail" -eq 0 ]; then
-    echo "structure: ok (core has no dependencies; linux, windows and macos only their allowed ones; every gui_platform.rs is there)"
+    echo "structure: ok (core has no dependencies; linux, windows, macos and ui only their allowed ones; every gui_platform.rs is there)"
 fi
 exit "$fail"

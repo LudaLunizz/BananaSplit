@@ -120,7 +120,7 @@ pub fn plan(
     p
 }
 
-/// Parse `app-strips`: lines "<strip 1-6> <app>"; `#` starts a comment line.
+/// Parse `app-strips`: lines "<strip 1-8> <app>"; `#` starts a comment line.
 pub fn parse(text: &str) -> BTreeMap<String, usize> {
     let mut m = BTreeMap::new();
     // (a byte order mark, which Windows PowerShell and Notepad put first: its
@@ -170,7 +170,7 @@ pub fn render(m: &BTreeMap<String, usize>) -> String {
     let mut o = String::from(
         "# Apps BananaSplit puts on their strip whenever they start playing (strip number, app).\r\n\
          # Putting an app on a strip's cable in Windows' Volume mixer adds it; putting it on a device of the computer removes it.\r\n\
-         # You can edit this file: one \"<strip 1-6> <app>\" per line, e.g. \"2 Discord\" (the program's name without .exe).\r\n",
+         # You can edit this file: one \"<strip 1-8> <app>\" per line, e.g. \"2 Discord\" (the program's name without .exe).\r\n",
     );
     for (app, k) in m {
         o.push_str(&format!("{} {app}\r\n", k + 1));

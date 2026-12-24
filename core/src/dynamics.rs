@@ -469,8 +469,6 @@ impl DynRt {
         self.sr = sample_rate.max(8000) as f32;
     }
 
-    /// Settled with both off: the signal passes untouched.
-    #[inline]
     /// The gate's detector and open state back to a new one's (the gate is off).
     fn forget_gate(&mut self) {
         self.gate_open = false;
@@ -478,6 +476,8 @@ impl DynRt {
         self.hold_left = 0;
     }
 
+    /// Settled with both off: the signal passes untouched.
+    #[inline]
     fn idle(&self) -> bool {
         self.gate_g == 1.0 && self.comp_db == 0.0 && self.makeup == 0.0
     }

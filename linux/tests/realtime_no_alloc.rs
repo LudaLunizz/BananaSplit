@@ -51,6 +51,7 @@ static A: Counting = Counting;
 #[test]
 fn process_never_allocates() {
     let sh = Shared::new();
+    sh.off.store(0); // every channel in use: strips 7-8, V4, V5 and B3 too
     let mut eng = Engine::new(sh.clone());
     let input = vec![0.25f32; 4096];
     let mut outs_store = vec![vec![0.0f32; 4096]; NUM_BUSES * 2];
@@ -67,11 +68,11 @@ fn process_never_allocates() {
         // the Passion Fruit pad: on and off, its echo fading in and out
         let y = [1.0, 0.0, -0.6, 0.4][cycle % 4];
         sh.strips[s].passion.apply(&bananasplit::passion::PassionSettings { on: cycle % 9 != 0, x: 0.5 - y, y });
-        sh.strips[s].routes.store((cycle % 32) as u8, SeqCst);
+        sh.strips[s].routes.store((cycle % 256) as u8, SeqCst);
         sh.buses[cycle % NUM_BUSES].mute.store(cycle % 5 == 0, SeqCst);
         // bus sends, loops included (the engine must keep them open), and
         // the server changing its sample rate under the EQs
-        sh.buses[cycle % NUM_BUSES].routes.store((cycle.wrapping_mul(13) % 32) as u8, SeqCst);
+        sh.buses[cycle % NUM_BUSES].routes.store((cycle.wrapping_mul(13) % 256) as u8, SeqCst);
         // bus limiters switching on, off and moving
         sh.buses[cycle % NUM_BUSES].limit.store([-6.0, -30.0, 12.0, 0.0, -0.5][cycle % 5]);
         if cycle % 250 == 0 {
@@ -123,6 +124,7 @@ impl bananasplit::insert::Insert for Scale {
 fn inserts_come_and_go_without_the_audio_thread_allocating() {
     use bananasplit::insert::InsertTap;
     let sh = Shared::new();
+    sh.off.store(0); // every channel in use: strips 7-8, V4, V5 and B3 too
     let tap = InsertTap::new();
     let mut eng = Engine::new(sh.clone());
     eng.attach_inserts(tap.clone());

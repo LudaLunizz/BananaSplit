@@ -30,7 +30,7 @@ of the three apps, so check all that use what you changed.
 
 On Linux the build needs only Rust: JACK, GTK and WebKitGTK are opened at run
 time (`linux/src/dl.rs`), so none of them is a build dependency. The end-to-end
-test also needs `gcc` (it builds a mock JACK) and `python3`; the MP3 test uses
+test also needs `gcc` (it builds a mock JACK), `curl` and `python3`; the MP3 test uses
 libmpg123 when it is installed and is skipped with a note when it is not. The
 window test's packages are listed in the "Linux window and tray" job in
 `.github/workflows/ci.yml`.

@@ -2,8 +2,7 @@
 //!
 //! The whole mixer runs inside ONE JACK process callback. JACK (and
 //! PipeWire's JACK layer) call it once per period for every port at once, so
-//! all 6 strips and 5 buses (12 input and 10 output ports, a stereo pair
-//! each) are processed for the same frames in the same cycle: inherently
+//! all strips and buses (a stereo pair of ports each) are processed for the same frames in the same cycle: inherently
 //! sample-synchronous, with no extra buffering.
 
 use crate::cables::{CableSet, Cables};

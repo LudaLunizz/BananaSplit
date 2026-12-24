@@ -249,9 +249,12 @@ cargo test                          # the mixer's unit tests (also run on Window
 ```sh
 cd linux
 cargo test                          # app unit tests and no-allocation tests
+cargo build --locked --release --features test-update-source
+                                    # the build the tests below run (its updater can be pointed at a test server)
 sh tests/e2e/run_e2e.sh             # real binary against a mock libjack (gcc, curl, python3)
 sh tests/window/run_window_test.sh  # app window and tray on Xvfb (GTK 3, dbus-python, PyGObject)
 node tests/gui/ui_check.js          # every GUI control in Chromium (Node.js, Playwright)
+node tests/gui/fixes_check.js       # page fixes that need their own start (status lines, tooltips, REC title)
 sh packaging/build-packages.sh      # builds and verifies the .deb and portable package
 sh packaging/build-flatpak.sh       # builds and verifies the Flatpak (flatpak-builder)
 ```
@@ -267,7 +270,8 @@ sh packaging/bundle.sh && sh tests/launch/smoke.sh dist/BananaSplit.app
 cd windows
 cargo test                          # unit tests
 pwsh tests/launch/smoke.ps1 -Exe target\release\bananasplit.exe
-                                    # starts the app on the desktop: window, second start, close, quit
+                                    # CI only: window, second start, close, quit; it also quits every
+                                    # BananaSplit, restarts Explorer and adds a Windows user
 ```
 
 All of these run in CI on every push and pull request, except `build-flatpak.sh`, which runs only when a release is built (a broken Flatpak manifest or metainfo shows up then).
