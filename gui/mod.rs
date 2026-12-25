@@ -2617,6 +2617,14 @@ mod tests {
         let post = |path: &str, body: &str| send("POST", path, body, &key);
         let cmd = |body: &str| post("/api/v1/command", body);
         let sh = &h.shared;
+        // polls: a fixed sleep can overrun a short fade on a busy CI machine
+        let wait = |what: &str, done: &dyn Fn() -> bool| {
+            let end = Instant::now() + Duration::from_secs(4);
+            while !done() {
+                assert!(Instant::now() < end, "timed out: {what}");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
 
         let (code, st) = send("GET", "/api/v1/state", "", "");
         assert_eq!(code, 200);
@@ -2700,12 +2708,11 @@ mod tests {
 
         // a fade moves on its own and ends exactly on its value; a set stops it
         assert_eq!(cmd(r#"{"cmd":"set","path":"/strips/4/gain_db","value":0}"#).0, 200);
+        assert_eq!(cmd(r#"{"cmd":"fade","path":"/strips/4/gain_db","to":-20,"ms":5000}"#).0, 200);
+        wait("gain on its way", &|| (-19.9..-0.1).contains(&sh.strips[3].gain_db.load()));
         assert_eq!(cmd(r#"{"cmd":"fade","path":"/strips/4/gain_db","to":-20,"ms":200}"#).0, 200);
-        std::thread::sleep(Duration::from_millis(80));
-        let mid = sh.strips[3].gain_db.load();
-        assert!(mid < 0.0 && mid > -20.0, "{mid}");
-        std::thread::sleep(Duration::from_millis(400));
-        assert_eq!((sh.strips[3].gain_db.load(), h.fades.running()), (-20.0, 0));
+        wait("gain fade done", &|| h.fades.running() == 0);
+        assert_eq!(sh.strips[3].gain_db.load(), -20.0);
         assert_eq!(cmd(r#"{"cmd":"fade","path":"/strips/4/gain_db","to":0,"ms":5000}"#).0, 200);
         assert_eq!(cmd(r#"{"cmd":"set","path":"/strips/4/gain_db","value":-30}"#).0, 200);
         assert_eq!(h.fades.running(), 0);
@@ -2730,12 +2737,11 @@ mod tests {
         assert_eq!(sh.strips[1].dynamics.comp[1].load(), 20.0);
         // a fade on a new number: the gate's threshold moves on its own and lands exactly
         assert_eq!(cmd(r#"{"cmd":"set","path":"/strips/2/gate/threshold_db","value":-60}"#).0, 200);
+        assert_eq!(cmd(r#"{"cmd":"fade","path":"/strips/2/gate/threshold_db","to":-20,"ms":5000}"#).0, 200);
+        wait("threshold on its way", &|| (-59.9..-20.1).contains(&sh.strips[1].dynamics.gate[0].load()));
         assert_eq!(cmd(r#"{"cmd":"fade","path":"/strips/2/gate/threshold_db","to":-20,"ms":200}"#).0, 200);
-        std::thread::sleep(Duration::from_millis(80));
-        let mid = sh.strips[1].dynamics.gate[0].load();
-        assert!(mid > -60.0 && mid < -20.0, "{mid}");
-        std::thread::sleep(Duration::from_millis(400));
-        assert_eq!((sh.strips[1].dynamics.gate[0].load(), h.fades.running()), (-20.0, 0));
+        wait("threshold fade done", &|| h.fades.running() == 0);
+        assert_eq!(sh.strips[1].dynamics.gate[0].load(), -20.0);
         // VBAN, text values included
         assert_eq!(
             cmd(r#"{"cmd":"set","path":"/vban/in/2/from","value":"192.168.1.20"}"#).1,
