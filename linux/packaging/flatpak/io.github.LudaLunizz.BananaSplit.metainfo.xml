@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.56" date="2026-12-25">
+      <description>
+        <p>Fixes from a full review: VST 3 effects keep their settings, a muted effect no longer plays its old tail, a scene can no longer save a loop between buses, and Wine, Electron, Java, Python and Node apps each get their own strip.</p>
+      </description>
+    </release>
     <release version="2.9.55" date="2026-12-23">
       <description>
         <p>The Windows and macOS window sets the bus limiter and wraps its routing buttons into two rows with many channels; the noise suppressor is named in the feature lists and the DYN tooltip.</p>

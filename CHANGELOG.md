@@ -12,6 +12,23 @@ the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
 ## [Unreleased]
 
+## [2.9.56] - 2026-12-25
+
+Fixes from a full review of every part of BananaSplit ([#459](https://github.com/LudaLunizz/BananaSplit/issues/459)).
+
+* **VST 3 effects keep their settings (Linux).** Saved settings that cannot be read are kept beside the new ones as `strip<N>.state.bak` instead of being overwritten by the plug-in's defaults, loading the same plug-in again keeps its settings, and Retry clears "blocked".
+* **A muted or bypassed VST 3 effect no longer plays its old tail** when the strip comes back.
+* **A device another app holds is tried again (Windows ASIO drivers, macOS outputs)** after 2, 4, 8 and 16 seconds and then every 30, and reconnected when it starts. macOS also reconnects after its audio service restarts.
+* **Loading a scene can no longer save a loop between buses.**
+* **MIDI: a wrongly guessed encoder mode can no longer make a value jump.** Relative steps over 15 are ignored.
+* **Wine, Electron, Java, Python and Node apps each get their own strip (Linux)**, by the application's name.
+* **The Windows and macOS window works from the keyboard and with screen readers.** Arrows, PgUp/PgDn and Home/End move faders, knobs and the limiter; faders, text fields and VBAN buttons have names; labels shrink to fit. A nudge no longer turns off a limiter set above 0 dB.
+* **Updates.** Two updaters no longer disturb each other's download, and a .deb that was installed but whose check failed shows as ready with a note, not as failed.
+* **The app window shows only BananaSplit's own page (Linux);** web links open in your browser.
+* **"Start with the system" is set per settings file (Windows, macOS)**, and `soundboard.json` is kept beside the settings file in use.
+* **VBAN and MP3.** A receiver that is not listening no longer disturbs a VBAN stream, a long gap restarts the stream, and MP3 read errors are reported.
+* **Smaller fixes.** `--hidden` no longer minimizes a window you opened. The terminal UI fits 8 strips and 8 buses in 80x24. Quitting after the audio server died is fast. Page keys are not taken inside menus.
+
 ## [2.9.55] - 2026-12-23
 
 * **The native window sets the bus limiter** (Windows, macOS, [#455](https://github.com/LudaLunizz/BananaSplit/issues/455)): drag a bus's LIM box down its meter for a level, double-click it for off, as on the page. It could only be set from the page, MIDI or the API.
