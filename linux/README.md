@@ -660,6 +660,17 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### What's new in 2.9.56
+
+Fixes from a full review of every part (#459):
+
+* **VST 3 effects keep their settings:** settings that cannot be read are kept as `strip<N>.state.bak`, and a muted effect no longer plays its old tail when it comes back.
+* **A device another app holds is tried again** and reconnected (Windows ASIO drivers, macOS outputs).
+* **Safer controls:** a scene can no longer save a loop between buses, and a wrongly guessed MIDI encoder mode can no longer make a value jump.
+* **Wine, Electron, Java, Python and Node apps each get their own strip.**
+* **The Windows and macOS window works from the keyboard and with screen readers.**
+* **Smaller fixes** in the updater, VBAN, MP3, the terminal UI and the app window (web links open in your browser).
+
 ### What's new in 2.9.55
 
 * **The Windows and macOS window sets the bus limiter (#455):** drag a bus's LIM box, double-click it for off, as on the page.
