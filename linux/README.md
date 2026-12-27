@@ -85,6 +85,8 @@ bananasplit --low-latency               # optional but recommended for < 10 ms (
 
 ## Using it
 
+The first start opens a short tour of the mixer. It sets up your output, microphone and apps as it goes, or all at once with **Set it up without the tour**. MENU ▸ Tutorial… opens it again. By hand:
+
 1. Start BananaSplit from the app menu (or `bananasplit --gui`; `bananasplit` alone runs it in the terminal). Eight devices appear in your sound settings: `BananaSplit-In1-Mic` … `BananaSplit-In6-Aux` (outputs) and `BananaSplit-Out-B1`, `BananaSplit-Out-B2` (microphones). Strip 1 takes your default microphone and B2, the system out, plays on your default output (`@default`); the other strips go to B2 and the mic to B1, the mic out. Each channel's menu (the button under its name) shows what else you can connect; so does `bananasplit --list-ports`.
 2. Point applications at a strip: pick the app in the strip's menu, or set the app's output device (pavucontrol, GNOME/KDE settings, or the app itself), for example Discord to `BananaSplit-In2-Discord`. To send the whole desktop through BananaSplit, make `BananaSplit-In3-Desktop` the default output.
 3. Choose where each strip goes with its V1 V2 V3 B1 B2 chips (keys `1`–`5` in the terminal UI). Buses have the same chips, to feed other buses.

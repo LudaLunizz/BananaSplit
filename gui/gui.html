@@ -1409,6 +1409,44 @@ html.sky-none[data-look="milkyway"] {
 #audiodlg .audio-facts dd { margin: 0; text-align: right; }
 #audio-status { margin: 0; min-height: 1.4em; }
 </style>
+<!-- The guide (Linux): the first start and MENU, Tutorial. -->
+<style id="guide-css">
+#guide { position: fixed; inset: 0; z-index: 60; pointer-events: none; }
+#guide[hidden] { display: none; }
+#ghole { position: fixed; border-radius: 16px; box-shadow: 0 0 0 200vmax var(--overlay); opacity: .92; transition: left .42s cubic-bezier(.22, 1, .36, 1), top .42s cubic-bezier(.22, 1, .36, 1), width .42s cubic-bezier(.22, 1, .36, 1), height .42s cubic-bezier(.22, 1, .36, 1); }
+#ghole::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 0 2px var(--listen); }
+#gflow { position: fixed; inset: 0; width: 100%; height: 100%; }
+#gflow path { fill: none; stroke: var(--teal); stroke-width: 3; stroke-linecap: round; stroke-dasharray: .1 14; animation: gflow .7s linear infinite; }
+#gflow path.rail { stroke-width: 1.5; stroke-dasharray: none; opacity: .35; animation: none; }
+#gflow .oth { stroke: var(--text); }
+@keyframes gflow { to { stroke-dashoffset: -14.1; } }
+#gcursor { position: fixed; left: 0; top: 0; width: 28px; height: 28px; opacity: 0; transition: opacity .2s; will-change: transform; }
+#gcursor.on { opacity: 1; }
+#gcursor svg { display: block; width: 28px; height: 28px; filter: drop-shadow(0 2px 5px rgba(0, 0, 0, .5)); transition: transform .12s; transform-origin: 4px 3px; }
+#gcursor.down svg { transform: scale(.84); }
+#gcursor i { position: absolute; left: -15px; top: -16px; width: 38px; height: 38px; border-radius: 50%; border: 2px solid var(--listen); opacity: 0; }
+#gcursor.tap i { animation: gtap .45s ease-out; }
+@keyframes gtap { from { opacity: .9; transform: scale(.3); } to { opacity: 0; transform: scale(1.15); } }
+#gcard { position: fixed; width: min(340px, calc(100vw - 24px)); padding: 20px; border: 1px solid var(--card-edge); border-radius: 16px; background: var(--card); color: var(--text); box-shadow: 0 16px 48px rgba(0, 0, 0, .38); pointer-events: auto; font-size: 14px; line-height: 21px; transition: left .42s cubic-bezier(.22, 1, .36, 1), top .42s cubic-bezier(.22, 1, .36, 1); }
+#gcard h3 { margin: 0 0 4px; font-size: 18px; line-height: 24px; font-weight: 600; }
+#gcard p { margin: 0; }
+#gx { margin-top: 12px; } #gx:empty { display: none; }
+#gx .grow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border-radius: 10px; background: var(--row); }
+#gx .grow + .grow { margin-top: 4px; }
+#gx .grow span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #gx .grow small { color: var(--muted); font-size: 12px; white-space: nowrap; }
+#gx code { user-select: all; font-size: 13px; }
+#gx label { display: flex; align-items: center; gap: 10px; cursor: pointer; } #gx input { width: 16px; height: 16px; margin: 0; accent-color: var(--teal); }
+#gtry { margin-top: 12px !important; font-weight: 600; } #gtry:empty { display: none; }
+#gtry.ok { color: #3fb27f; } #gtry.bad { color: var(--red); }
+#gcard .gf { display: flex; align-items: center; gap: 8px; margin-top: 20px; }
+#gdots { display: flex; gap: 5px; margin-right: auto; } #gdots i { width: 6px; height: 6px; border-radius: 50%; background: var(--dim); } #gdots i.on { background: var(--teal); }
+#gcard .gf button { height: 34px; padding: 0 14px; border-radius: 9px; border: 0; background: none; color: var(--muted); font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+#gcard .gf button:hover { color: var(--text); background: var(--raised); }
+#gcard .gf #gnext { background: var(--raised); color: var(--text); } #gcard .gf #gnext.go { background: var(--teal); color: #0b1015; }
+#gcard .gf button[hidden] { display: none; }
+.gchip { position: fixed; left: 0; top: 0; padding: 8px 14px; border-radius: 10px; background: var(--teal); color: #0b1015; font-size: 13px; font-weight: 600; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { #ghole, #gcard { transition: none; } #gflow path { animation: none; } #gcursor.tap i { animation: none; } }
+</style>
 <style id="crowd-css">
 /* 7 or 8 buses (setLayout): a strip's "To" keys and a bus's FROM keys share the
    strip's width with smaller text and 1px gaps, instead of running out of it */
@@ -1487,6 +1525,7 @@ useLook(document.documentElement.dataset.look || "classic");
         <button class="mi" role="menuitemcheckbox" id="m-skyauto" aria-checked="true"><span class="chk"></span>Auto-pause the sky at 60% GPU</button>
         <button class="mi" role="menuitem" id="m-install" hidden><span class="chk"></span>Add BananaSplit to the app menu</button>
         <button class="mi" role="menuitem" id="m-listen"><span class="chk"></span>Listening on…<span class="kb" id="m-listenkb"></span></button>
+        <button class="mi" role="menuitem" id="m-tutorial" data-only="linux"><span class="chk"></span>Tutorial…</button>
         <button class="mi" role="menuitem" id="m-midi"><span class="chk"></span>MIDI controllers…<span class="kb" id="m-midikb"></span></button>
         <button class="mi" role="menuitem" id="m-cables" data-only="windows macos"><span class="chk"></span>Virtual cables…</button>
         <button class="mi" role="menuitem" id="m-update"><span class="chk"></span><span id="m-updtxt">Check for updates…</span><span class="kb" id="m-updkb"></span></button>
@@ -1836,6 +1875,16 @@ useLook(document.documentElement.dataset.look || "classic");
     </div>
   </div>
 </dialog>
+
+<div id="guide" hidden data-only="linux">
+  <div id="ghole"></div>
+  <svg id="gflow" aria-hidden="true"></svg>
+  <div id="gcard" role="dialog" aria-labelledby="gh" aria-describedby="gp">
+    <h3 id="gh"></h3><p id="gp"></p><div id="gx"></div><p id="gtry" role="status"></p>
+    <div class="gf"><span id="gdots" aria-hidden="true"></span><button type="button" id="gskip">Skip</button><button type="button" id="gback">Back</button><button type="button" id="gnext">Next</button></div>
+  </div>
+  <div id="gcursor" aria-hidden="true"><i></i><svg viewBox="0 0 28 28"><path d="M4 3l6.2 18.2 3.5-7.2 7.3-3.4z" fill="#fff" stroke="#141415" stroke-width="1.6" stroke-linejoin="round"/></svg></div>
+</div>
 
 <div id="overlay" role="alertdialog" aria-labelledby="ov-h" aria-describedby="ov-p">
   <div><h3 id="ov-h">Lost connection to BananaSplit</h3><p id="ov-p">Trying again. If BananaSplit stopped, start it from the app menu or with bananasplit --gui.</p></div>
@@ -3911,6 +3960,321 @@ $("m-listen").addEventListener("click", () => openListen(false));
 $("lsok").addEventListener("click", () => { const r = $("lslist").querySelector("input:checked"); setListen(r ? r.value : ""); });
 $("lsnone").addEventListener("click", () => setListen(""));
 $("lslater").addEventListener("click", () => $("listendlg").close());
+
+// ---- the guide (Linux) ----------------------------------------------------------------
+// The first start (nobody answered yet which output they listen on) and MENU ▸ Tutorial.
+// It works on the mixer itself: a pointer shows each control on the real thing, sets the
+// recommended choice, and then it is the user's turn. Nothing is blocked meanwhile.
+const G_MIC = 0, G_B1 = IDS.indexOf("B1"), G_B2 = IDS.indexOf("B2");
+// Which strip an app belongs in, by its name; anything else goes to Desktop (3).
+const G_GUESS = [
+  [1, /discord|vesktop|webcord|teamspeak|mumble|zoom|teams|slack|telegram|signal|skype/i],
+  [4, /spotify|music|rhythmbox|strawberry|elisa|amarok|tidal|clementine|audacious|lollypop/i],
+  [3, /steam|game|wine|proton|lutris|heroic|minecraft|\.exe$/i],
+];
+let guide = null;
+const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+async function gLoad() {
+  const rev = last ? last.devRev : 0;
+  try {
+    const r = await fetch("/api/devices", { headers: { "Accept": "application/json" } });
+    if (r.ok && guide) { guide.D = await r.json(); guide.rev = rev; }
+  } catch (e) { /* the steps say that there is nothing to choose from */ }
+}
+const gDevs = (ch) => (guide.D ? (ch < NUM_STRIPS ? guide.D.strip : guide.D.bus).filter((d) => d.kind === "device") : []);
+// what the channel uses now, else the system's default, else the first one
+function gPick(ch) {
+  const devs = gDevs(ch), conn = guide.D ? guide.D.ch[ch].conn : [];
+  return { d: devs.find((x) => conn.includes(x.client)) || devs.find((x) => x.default) || devs[0], on: devs.some((x) => conn.includes(x.client)) };
+}
+function gGuess(app) {
+  const g = G_GUESS.find(([, re]) => re.test(app)), ch = g ? g[0] : 2;
+  return inUse(ch) ? ch : inUse(1) ? 1 : -1;
+}
+async function gDo(params) {
+  if (!await send(params, true)) throw new Error($("status").textContent || "BananaSplit is not answering");
+}
+async function gConnect(ch) {
+  const p = gPick(ch);
+  if (p.d && !p.on) { await gDo(p.d.default ? { op: "devdefault", ch, v: 1 } : { op: "dev", ch, client: p.d.client, v: 1 }); await gLoad(); }
+  return p.d;
+}
+// The microphone's clean-up: the noise suppressor, the hum remover and a low cut.
+const gCleanKey = () => ui[G_MIC].dyn;
+const gOutside = () => (guide.D && guide.D.pulse && guide.D.cables.ok ? guide.D.play.filter((x) => x.ch < 0) : []);
+
+// -- the pointer. Every wait checks that its step is still the one shown.
+class GuideMoved extends Error {}
+function gWait(ms, run) {
+  return new Promise((ok, no) => setTimeout(() => (guide && guide.run === run ? ok() : no(new GuideMoved())), calm() ? Math.min(ms, 60) : ms));
+}
+const gMid = (e, fx = .5, fy = .5) => { const r = e.getBoundingClientRect(); return [r.left + r.width * fx, r.top + r.height * fy]; };
+async function gMove([x, y], run, ms = 700) {
+  const c = $("gcursor"), from = guide.at || [innerWidth / 2, innerHeight / 2];
+  guide.at = [x, y];
+  c.classList.add("on");
+  const t = (p) => `translate(${(p[0] - 4).toFixed(1)}px, ${(p[1] - 3).toFixed(1)}px)`;
+  c.style.transform = t([x, y]);
+  if (!calm()) c.animate([{ transform: t(from) }, { transform: t([x, y]) }], { duration: ms, easing: "cubic-bezier(.22, 1, .36, 1)" });
+  await gWait(ms, run);
+}
+async function gTap(run) {
+  const c = $("gcursor");
+  c.classList.remove("tap"); void c.offsetWidth;
+  c.classList.add("tap", "down");
+  await gWait(150, run);
+  c.classList.remove("down");
+}
+const gHide = () => $("gcursor").classList.remove("on", "tap", "down");
+async function gOpenMenu(ch, run) {
+  await gMove(gMid(ui[ch].dev), run);
+  await gTap(run);
+  if (menuCh !== ch) toggleChanMenu(ch);
+  await gWait(500, run);
+  const d = gPick(ch).d, on = d && [...$("cmenu").querySelectorAll(".ci")].find((x) => x.querySelector("b").textContent === (d.label || d.client));
+  if (on) { await gMove(gMid(on, .12), run, 500); await gWait(900, run); }
+  gHide();
+}
+const gRow = (a, b) => { const r = el("div", "grow"); r.append(typeof a === "string" ? el("span", null, a) : a, typeof b === "string" ? el("small", null, b) : b); return r; };
+function gTry(text, cls) { setText($("gtry"), text); $("gtry").className = cls || ""; if (cls === "ok") $("gnext").classList.add("go"); }
+const gButton = (text, act) => { const b = el("button", "tool", text); b.type = "button"; b.addEventListener("click", act); return b; };
+const gMenuArea = (ch) => (menuCh === ch ? [ui[ch].root, $("cmenu")] : [ui[ch].root]);
+
+// An app flies from the guide into its strip, and is moved there.
+async function gFly(row, x, run) {
+  const ch = gGuess(x.app);
+  if (ch < 0) return;
+  const a = row.getBoundingClientRect(), chip = el("div", "gchip", x.app);
+  $("guide").append(chip);
+  try {
+    const [tx, ty] = gMid(ui[ch].name), w = chip.offsetWidth / 2;
+    const p = (l, t, s) => `translate(${l.toFixed(1)}px, ${t.toFixed(1)}px) scale(${s})`;
+    chip.style.transform = p(tx - w, ty - 16, .8);
+    if (!calm()) chip.animate([{ transform: p(a.left, a.top, 1) }, { transform: p((a.left + tx - w) / 2, Math.min(a.top, ty) - 60, 1.05), offset: .5 }, { transform: p(tx - w, ty - 16, .8) }], { duration: 850, easing: "cubic-bezier(.45, 0, .2, 1)" });
+    await gWait(850, run);
+    await gDo({ op: "stream", kind: "play", id: x.id, ch });
+    x.ch = ch;
+    row.replaceChildren(...gRow(x.app, "in " + last.ch[ch].name).childNodes);
+  } finally { chip.remove(); }
+}
+async function gSortApps(run) {
+  for (const x of gOutside()) { const row = guide.rows.get(x.id); if (row) await gFly(row, x, run); }
+  gTry("Done. BananaSplit remembers this for next time.", "ok");
+}
+function gFlow() {
+  const svg = $("gflow"), NS = svg.namespaceURI, out = [];
+  ui.forEach((u) => {
+    if (u.ch >= NUM_STRIPS || !inUse(u.ch)) return;
+    for (const [bus, cls] of [[G_B1, "oth"], [G_B2, ""]]) {
+      const k = u.routes[bus - NUM_STRIPS];
+      if (k.getAttribute("aria-pressed") !== "true") continue;
+      const [x1, y1] = gMid(k, .5, 0), [x2, y2] = gMid(ui[bus].fader, .5, .55), up = Math.min(y1, y2) - 90 - Math.abs(x2 - x1) * .12;
+      const d = `M${x1} ${y1} C${x1} ${up} ${x2 - 40} ${up} ${x2} ${y2}`;
+      for (const c of ["rail", ""]) { const p = document.createElementNS(NS, "path"); p.setAttribute("d", d); p.setAttribute("class", (c + " " + cls).trim()); out.push(p); }
+    }
+  });
+  svg.replaceChildren(...out);
+}
+const gFaderStrip = () => ui[inUse(4) ? 4 : inUse(1) ? 1 : 0];
+
+// Each step: what is lit (`at`), its text, `run` (the pointer's part), `frame` (called
+// with every state: the user's part) and `leave` (before the next step).
+const GUIDE = [
+  { title: "Let's set up your sound", text: "Give it a minute. BananaSplit shows you each part and sets what we recommend, then you try it.", next: "Start", at: () => [],
+    more: () => [gButton("Set it up without the tour", () => gQuick())] },
+  { title: "This is what you hear", text: "Every sound you listen to leaves here. Tick your headphones or speakers in this list.", at: () => gMenuArea(G_B2),
+    async run(run) { await gConnect(G_B2); await gOpenMenu(G_B2, run); },
+    async leave() {
+      closeChanMenu(); await gLoad();
+      const p = gPick(G_B2);
+      if (p.d && p.on) { await gDo({ op: "listen", v: p.d.client }); last.app.listen = p.d.client; hold("listen", 1500); }
+    } },
+  { title: "This is your microphone", text: "The first strip is you. Tick the microphone you talk into.", at: () => gMenuArea(G_MIC),
+    async run(run) { await gConnect(G_MIC); await gOpenMenu(G_MIC, run); }, leave() { closeChanMenu(); } },
+  { title: "Say something", text: "Watch the bars. They show the sound coming in.", at: () => [ui[G_MIC].root],
+    run() { gTry("Your turn: talk for a second."); },
+    frame(S) {
+      guide.loud = Math.max(...S.ch[G_MIC].mi) > -42 ? guide.loud + 1 : 0;
+      if (guide.loud > 6 && !guide.ok) { guide.ok = true; gTry("We can hear you.", "ok"); }
+    } },
+  { title: "Clean up your voice", text: "This removes fans, keyboard noise and hum. We recommend it, so it's on now. Its settings are behind this button.",
+    at: () => [gCleanKey()],
+    async run(run) {
+      select(G_MIC);
+      await gMove(gMid(gCleanKey(), .8), run);
+      if (!last.ch[G_MIC].dyn.dn) { await gTap(run); if (!await voicePreset(G_MIC)) throw new Error($("status").textContent); }
+      await gWait(700, run); gHide(); gTry("Voice clean-up is on.", "ok");
+    } },
+  { title: "Every app gets a strip", text: "Then you can turn down a game without turning down your friends.", at: () => ui.filter((u) => u.ch > 0 && u.ch < NUM_STRIPS && inUse(u.ch)).map((u) => u.root).concat(menuCh === 1 ? [$("cmenu")] : []),
+    more() {
+      guide.rows = new Map();
+      return gOutside().slice(0, 6).map((x) => { const r = gRow(x.app, "not in a strip yet"); guide.rows.set(x.id, r); return r; });
+    },
+    async run(run) {
+      if (guide.rows.size && guide.fresh) { await gWait(1300, run); await gSortApps(run); return; }
+      if (guide.rows.size) { $("gx").append(gButton("Sort them for me", (e) => { e.target.remove(); gRun(() => gSortApps(guide.run)); })); return; }
+      await gOpenMenu(1, run);
+      gTry("When an app plays sound, tick it in this list.");
+    }, leave() { closeChanMenu(); } },
+  { title: "Turn things up and down", text: "Drag a fader to set how loud that app is. Double-click it to go back to normal.", at: () => [gFaderStrip().root],
+    async run(run) {
+      const u = gFaderStrip(), was = u.gain, y = () => gMid(u.cap);
+      const slide = async (to, ms) => {
+        const from = u.gain, t0 = performance.now();
+        for (let t = 0; t < 1;) {
+          if (u.dragging) return;
+          t = Math.min(1, (performance.now() - t0) / ms);
+          hold("gain" + u.ch, 400);
+          showGain(u, from + (to - from) * (t < .5 ? 2 * t * t : 1 - (2 - 2 * t) ** 2 / 2));
+          guide.at = y();
+          $("gcursor").style.transform = `translate(${guide.at[0] - 4}px, ${guide.at[1] - 3}px)`;
+          await gWait(16, run);
+        }
+      };
+      guide.undo = () => { if (!u.dragging) showGain(u, was); };
+      await gMove(y(), run); await gTap(run); $("gcursor").classList.add("down");
+      await slide(-22, 850); await slide(3, 900); await slide(was, 600);
+      guide.undo = null; gHide();
+      gTry("Your turn: drag any fader.");
+    },
+    frame() { if (!guide.ok && !guide.undo && ui.some((u) => u.dragging)) { guide.ok = true; gTry("That's all a mixer is.", "ok"); } } },
+  { title: "Who hears what", text: "Your voice goes to other people. Everything else goes to your headphones. The buttons at the bottom of each strip switch that.", at: () => ui.filter((u) => inUse(u.ch) && u.root.offsetWidth).map((u) => u.root), flow: true },
+  { title: "Let others hear you", text: "In Discord, OBS or your call app, choose this as the microphone:", at: () => [ui[G_B1].root],
+    more() {
+      const c = guide.D && guide.D.ch[G_B1].cable;
+      if (!c || !c.on) return [gRow("The virtual microphone is off", "turn it on in B1's menu")];
+      const code = el("code", null, c.name), copy = gButton("Copy", async () => { if (await copyText(c.name)) copy.textContent = "Copied"; });
+      return [gRow(code, copy), ...guide.D.rec.map((x) => (x.ch === G_B1 ? gRow(x.app, "uses it already")
+        : gRow(x.app, gButton("Switch it for me", () => gRun(async () => { await gDo({ op: "stream", kind: "rec", id: x.id, ch: G_B1 }); await gLoad(); gPaint(); })))))];
+    },
+    run() { if (last.ch[G_MIC].dyn.dn) gTry("Turn off Krisp in Discord. Your voice is already clean."); } },
+  { title: "You're ready", text: "This tour is in the menu whenever you want it back.", next: "Finish", at: () => [$("menubtn")],
+    more() {
+      const l = el("label"), i = el("input");
+      i.type = "checkbox"; i.checked = guide.auto; i.addEventListener("change", () => { guide.auto = i.checked; });
+      l.append(i, "Start with the system (recommended)");
+      return [l];
+    } },
+];
+// Runs work for the step shown; an error is said on the card.
+async function gRun(work) {
+  try { await work(); return true; } catch (e) {
+    if (!(e instanceof GuideMoved) && guide) gTry(e.message, "bad");
+    return false;
+  }
+}
+function gPaint() {
+  const s = GUIDE[guide.i];
+  setText($("gh"), s.title);
+  setText($("gp"), s.text);
+  $("gx").replaceChildren(...(s.more ? s.more() : []));
+  gPlace();
+}
+async function gShow(i) {
+  const s = GUIDE[i];
+  guide.i = i; guide.run++; guide.ok = false; guide.loud = 0;
+  gHide(); gTry("");
+  $("gflow").replaceChildren();
+  $("gback").hidden = !i; $("gskip").hidden = i === GUIDE.length - 1;
+  setText($("gnext"), s.next || "Next");
+  $("gnext").classList.toggle("go", !s.frame);
+  $("gdots").replaceChildren(...GUIDE.map((_, k) => el("i", k === i ? "on" : null)));
+  const run = guide.run;
+  if (i) await gLoad();
+  if (!guide || guide.run !== run) return;
+  const at = s.at()[0]; // (a small window scrolls sideways)
+  if (at) at.scrollIntoView({ block: "nearest", inline: "nearest" });
+  gPaint();
+  $("gnext").focus({ preventScroll: true });
+  if (s.run) gRun(() => s.run(run));
+}
+// The light follows what it shows (a menu that opens, a window resized), the card stays beside it.
+function gPlace() {
+  if (!guide) return;
+  const s = GUIDE[guide.i], W = innerWidth, H = innerHeight;
+  const rs = s.at().map((e) => e.getBoundingClientRect()).filter((r) => r.width);
+  let l = W / 2, t = H / 2, r = W / 2, b = H / 2;
+  if (rs.length) {
+    l = Math.max(4, Math.min(...rs.map((x) => x.left)) - 8); t = Math.max(4, Math.min(...rs.map((x) => x.top)) - 8);
+    r = Math.min(W - 4, Math.max(...rs.map((x) => x.right)) + 8); b = Math.min(H - 4, Math.max(...rs.map((x) => x.bottom)) + 8);
+  }
+  const c = $("gcard"), w = c.offsetWidth, h = c.offsetHeight, gap = 16;
+  let x = (l + r - w) / 2, y = (t + b - h) / 2;
+  if (rs.length) {
+    if (r + gap + w <= W) { x = r + gap; y = t; } else if (l - gap - w >= 0) { x = l - gap - w; y = t; } else if (b + gap + h <= H) y = b + gap; else if (t - gap - h >= 0) y = t - gap - h; else { x = W - w - 12; y = 12; }
+  }
+  x = clamp(x, 12, Math.max(12, W - w - 12)); y = clamp(y, 12, Math.max(12, H - h - 12));
+  const key = [l, t, r, b, x, y].map(Math.round).join();
+  if (key === guide.key) return;
+  guide.key = key;
+  Object.assign($("ghole").style, { left: l + "px", top: t + "px", width: r - l + "px", height: b - t + "px" });
+  $("ghole").style.visibility = rs.length ? "" : "visible";
+  Object.assign(c.style, { left: x + "px", top: y + "px" });
+  if (s.flow) gFlow();
+}
+function guideFrame(S) {
+  if (!guide || guide.quick) return;
+  const s = GUIDE[guide.i];
+  if (s.frame) s.frame(S);
+  if (s.flow) { const k = S.ch.map((c) => c.routes).join(); if (k !== guide.routes) { guide.routes = k; setTimeout(() => { if (guide && GUIDE[guide.i].flow) gFlow(); }, 150); } }
+  gPlace();
+}
+function openGuide() {
+  closeMenus(); closeChanMenu();
+  if (guide || !last || document.querySelector("dialog[open]")) return;
+  const fresh = last.app.listen === null;
+  guide = { i: 0, run: 0, D: null, rev: -1, fresh, auto: fresh || last.app.autostart, rows: new Map(), key: "" };
+  $("guide").hidden = false;
+  gShow(0);
+}
+function gClose() {
+  if (guide && guide.undo) guide.undo();
+  guide = null;
+  $("guide").hidden = true;
+  $("gflow").replaceChildren();
+  gHide(); closeChanMenu();
+  // skipped before the first answer: "none", so it does not come back at the next start
+  if (last.app.listen === null) setListen("");
+}
+async function gLeave() {
+  const s = GUIDE[guide.i];
+  if (guide.undo) { guide.undo(); guide.undo = null; }
+  guide.run++;
+  return s.leave ? gRun(() => s.leave()) : true;
+}
+async function gFinish() {
+  if (await gRun(async () => {
+    if (guide.auto !== last.app.autostart) await gDo({ op: "autostart", v: guide.auto ? 1 : 0 });
+    await gDo({ op: "save" });
+  })) gClose();
+}
+// The recommended choices in one go, and straight to the one thing left: the other apps' microphone.
+async function gQuick() {
+  guide.quick = true;
+  const ok = await gRun(async () => {
+    await gLoad();
+    const out = await gConnect(G_B2);
+    await gConnect(G_MIC);
+    if (!last.ch[G_MIC].dyn.dn && !await voicePreset(G_MIC)) throw new Error($("status").textContent);
+    for (const x of gOutside()) { const ch = gGuess(x.app); if (ch >= 0) await gDo({ op: "stream", kind: "play", id: x.id, ch }); }
+    if (out) { await gDo({ op: "listen", v: out.client }); last.app.listen = out.client; hold("listen", 1500); }
+  });
+  guide.quick = false;
+  if (ok) gShow(GUIDE.findIndex((s) => s.title === "Let others hear you"));
+}
+$("gnext").addEventListener("click", async () => {
+  if (guide.busy) return;
+  guide.busy = true;
+  if (guide.i === GUIDE.length - 1) await gFinish();
+  else if (await gLeave()) gShow(guide.i + 1);
+  if (guide) guide.busy = false;
+});
+$("gback").addEventListener("click", async () => { if (guide.i) { await gLeave(); gShow(guide.i - 1); } });
+$("gskip").addEventListener("click", gClose);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && guide && menuCh < 0 && !document.querySelector("dialog[open]")) gClose(); });
+window.addEventListener("resize", () => gPlace());
+window.addEventListener("scroll", () => gPlace(), true);
+$("m-tutorial").addEventListener("click", openGuide);
 $("updclose").addEventListener("click", () => $("upddlg").close());
 // disabled until the state says what happened (no double click)
 $("upd-check").addEventListener("click", () => { $("upd-check").disabled = true; send({ op: "update", a: "check" }, true); });
@@ -4090,7 +4454,8 @@ function render(S) {
   }
   // the first start: the "Virtual cables" window opens by itself, once
   if (S.app.welcome && !welcomed) { welcomed = true; $("cab-welcome").hidden = false; openCables(); }
-  if (S.app.listen === null && !listenAsked && !held("listen") && !document.querySelector("dialog[open]")) { listenAsked = true; openListen(true); }
+  if (S.app.listen === null && !listenAsked && !held("listen") && !document.querySelector("dialog[open]")) { listenAsked = true; if (PLATFORM === "linux") openGuide(); else openListen(true); }
+  guideFrame(S);
   setText($("m-listenkb"), S.app.listen ? S.app.listen.replace(/ (Analog|Digital) Stereo.*$/, "").slice(0, 22) : S.app.listen === "" ? "none" : "");
 
   // the channels in use
@@ -5049,11 +5414,9 @@ for (const hz of [0, 50, 60]) {
     send({ op: "hum", ch: dynCh, v: hz ? String(hz) : "off" }, true);
   });
 }
-$("voicepreset").addEventListener("click", () => {
-  if (dynCh < 0) return;
-  const ch = dynCh;
+function voicePreset(ch) {
   for (const k of [...holds.keys()]) if (k.startsWith("dyn" + ch) || k === "hum" + ch || k === "dnon" + ch) holds.delete(k);
-  Promise.all([
+  return Promise.all([
     send({ op: "hum", ch, v: "50" }, true),
     send({ op: "denoise", ch, v: 1 }, true),
     send({ op: "dynset", ch, key: "denoise_amount", v: 100 }, true),
@@ -5061,10 +5424,12 @@ $("voicepreset").addEventListener("click", () => {
     send({ op: "band", ch, band: 5, on: 1, type: "highcut", f: 16000, q: 0.71 }, true),
     send({ op: "eq", ch, v: 1 }, true),
   ]).then((oks) => {
-    if (oks.every(Boolean)) toast("Voice preset: hum remover 50 Hz, noise suppressor on, low cut 100 Hz, high cut 16 kHz", false);
-    renderDyn(last, true);
+    const ok = oks.every(Boolean);
+    if (ok) toast("Voice preset: hum remover 50 Hz, noise suppressor on, low cut 100 Hz, high cut 16 kHz", false);
+    return ok;
   });
-});
+}
+$("voicepreset").addEventListener("click", () => { if (dynCh >= 0) voicePreset(dynCh).then(() => renderDyn(last, true)); });
 $("dynreset").addEventListener("click", () => {
   if (dynCh < 0) return;
   for (const k of [...holds.keys()]) if (k.startsWith("dyn" + dynCh)) holds.delete(k);
@@ -5143,13 +5508,16 @@ function vDot(V) {
 }
 const virtualIf = (n) => /^(docker|br-|veth|virbr|vmnet|vboxnet|lxc|lxd|podman|cni|flannel|tun|tap|wg|tailscale|zt|ham)/.test(n);
 async function copyText(t) {
-  try { await navigator.clipboard.writeText(t); toast("Copied " + t, false); return; } catch (e) { /* older engines */ }
+  try { await navigator.clipboard.writeText(t); toast("Copied " + t, false); return true; } catch (e) { /* older engines */ }
   const i = el("input");
   i.value = t;
   document.body.append(i);
   i.select();
-  try { document.execCommand("copy"); toast("Copied " + t, false); } catch (e) { toast("Select it and copy it yourself: " + t, true); }
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch (e) { /* said below */ }
   i.remove();
+  if (ok) toast("Copied " + t, false); else toast("Select it and copy it yourself: " + t, true);
+  return ok;
 }
 function renderVbanIps(V) {
   const lan = V.ips.filter((a) => !virtualIf(a.if));
