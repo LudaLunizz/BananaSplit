@@ -243,7 +243,7 @@ target/release/bananasplit
 
 ```sh
 cd core
-cargo test                          # the mixer's unit tests (also run on Windows and macOS in CI)
+cargo test                          # the mixer's unit tests (also run on Windows in CI, on macOS weekly)
 ```
 
 ```sh
@@ -274,12 +274,12 @@ pwsh tests/launch/smoke.ps1 -Exe target\release\bananasplit.exe
                                     # BananaSplit, restarts Explorer and adds a Windows user
 ```
 
-All of these run in CI on every push and pull request, except `build-flatpak.sh`, which runs only when a release is built (a broken Flatpak manifest or metainfo shows up then).
+All of these run in CI on every push and pull request, except the macOS ones, which run weekly or by hand (`.github/workflows/macos.yml`), and `build-flatpak.sh`, which runs only when a release is built (a broken Flatpak manifest or metainfo shows up then).
 
 ## Releasing
 
 1. Bump `version` in `linux/Cargo.toml`, `windows/Cargo.toml` and `macos/Cargo.toml` (`core/` is never published and keeps its own version) and in their `Cargo.lock` files (every build is `--locked`), add the release to `linux/packaging/flatpak/io.github.LudaLunizz.BananaSplit.metainfo.xml` (`build-flatpak.sh` fails without it), write the "What's new" section in `linux/README.md`, and turn `## [Unreleased]` in `CHANGELOG.md` into `## [<version>] - <date>` (the release workflow fails without that section).
-2. Tag the commit with the same version and push the tag:
+2. Run the macOS tests on that commit (`gh workflow run macos.yml`; they are not part of CI on `main`) and wait for them to pass. Then tag the commit with the same version and push the tag:
 
    ```sh
    git tag v<version>

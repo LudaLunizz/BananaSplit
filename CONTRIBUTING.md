@@ -46,8 +46,8 @@ cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 ```
 
-Run `cargo fmt` in **every** project you touched (CI checks all five, and
-`macos/`, `windows/` and `ui/` are easy to forget). Dependencies are audited with
+Run `cargo fmt` in **every** project you touched (CI checks all five,
+`macos/` only in the weekly macOS run; `macos/`, `windows/` and `ui/` are easy to forget). Dependencies are audited with
 `cargo deny --config ../deny.toml check` from each project directory.
 
 ### Linux
@@ -73,8 +73,9 @@ The browser tests (`tests/gui/ui_check.js`) need Node and Playwright; the CI job
 
 ### Windows and macOS code from another system
 
-CI runs both natively. To check that your change still compiles and passes
-clippy when you are on Linux:
+CI runs Windows natively on every pull request; macOS runs weekly, or when the
+maintainer starts it (`.github/workflows/macos.yml`). To check that your change
+still compiles and passes clippy when you are on Linux:
 
 ```sh
 # Windows (needs: rustup target add x86_64-pc-windows-gnu)
