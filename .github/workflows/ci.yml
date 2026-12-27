@@ -318,6 +318,9 @@ jobs:
       - name: GUI fixes tests
         run: node tests/gui/fixes_check.js
 
+      - name: Tutorial tests
+        run: node tests/gui/tutorial_check.js
+
       # The native window (ui/, the window on Windows and macOS) against this
       # build: the state over the real event stream, clicks, the token, the
       # device list (ui/tests/live.rs).

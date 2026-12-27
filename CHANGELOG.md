@@ -12,6 +12,8 @@ the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
 ## [Unreleased]
 
+* **A tour of the mixer at the first start (Linux).** Instead of only asking which output you listen on, BananaSplit walks you through the mixer itself: a pointer opens the real menus and moves a real fader, and you try each part as it comes up. On the way it sets your output and microphone, switches on noise removal and the hum filter, puts the apps that are playing on their strips, and shows which microphone to choose in Discord or OBS. **Set it up without the tour** does all of that at once, and Skip leaves everything as it was. MENU ▸ Tutorial… opens it again. Windows and macOS keep their own first questions.
+
 ## [2.9.56] - 2026-12-25
 
 Fixes from a full review of every part of BananaSplit ([#459](https://github.com/LudaLunizz/BananaSplit/issues/459)).
