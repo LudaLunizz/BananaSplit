@@ -147,7 +147,9 @@ integration tests (`tests/`).
 
 `.github/workflows/ci.yml` runs, per app and for `core`: `cargo test --locked`,
 `cargo fmt --check` and `cargo clippy --locked --all-targets -- -D warnings`, on the
-system the app is for (macOS on both Apple targets). On top of that: an
+system the app is for. The jobs that need a Mac (both Apple targets, the app build
+and its launch test) are in `.github/workflows/macos.yml`, which runs weekly and by
+hand, not per pull request. On top of that: an
 MSRV check (the `rust-version` of all five manifests), `cargo deny` per crate and
 target, the Linux end-to-end tests (`linux/tests/e2e/`, against a mock JACK), the
 Linux window and tray test (`linux/tests/window/`), the GUI tests in a browser

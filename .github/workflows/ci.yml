@@ -17,6 +17,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
 
+# The jobs that need a Mac are in macos.yml (weekly).
 # Every job has timeout-minutes: a stuck test (a refused quit, a mixer that
 # hangs) fails then instead of after GitHub's 6 hours.
 jobs:
@@ -50,14 +51,14 @@ jobs:
       - name: Check every theme file against the rules
         run: rustc --edition 2024 --test gui/theme_check.rs -o "$RUNNER_TEMP/theme-check" && "$RUNNER_TEMP/theme-check"
 
-  # The shared mixer core, on every system it ships on: config and recorder
+  # The shared mixer core, on Linux and Windows (macOS: macos.yml): config and recorder
   # have per-OS branches (config folder, `~` expansion, connect hints).
   core:
     name: Core (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025, macos-15]
+        os: [ubuntu-24.04, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -83,15 +84,15 @@ jobs:
       - name: Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
 
-  # The native window (ui/, in progress): its tests on every system it is
-  # for, and on Linux the window drawn off screen (wgpu on lavapipe: the
+  # The native window (ui/, in progress): its tests on Linux and Windows
+  # (macOS: macos.yml), and on Linux the window drawn off screen (wgpu on lavapipe: the
   # runners have no GPU) and clicked.
   ui:
     name: Native window (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025, macos-15]
+        os: [ubuntu-24.04, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -326,52 +327,6 @@ jobs:
       - name: The native window against a running mixer
         working-directory: ui
         run: sh tests/live.sh ../linux/target/release/bananasplit
-
-  macos:
-    name: macOS
-    runs-on: macos-15
-    timeout-minutes: 60
-    defaults:
-      run:
-        working-directory: macos
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch, toolchain stable
-        with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
-          components: clippy, rustfmt
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: macos
-
-      - name: Unit tests
-        run: cargo test --locked
-
-      # Lint settings are in Cargo.toml ([lints]); every unsafe block needs
-      # a `// SAFETY:` note. Intel too: the runner is Apple silicon.
-      - name: Format
-        run: cargo fmt --check
-
-      - name: Clippy
-        run: |
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --all-targets --target x86_64-apple-darwin -- -D warnings
-
-      - name: Build the app (Apple silicon and Intel)
-        run: sh packaging/bundle.sh
-
-      - name: Start, ask, start again and quit the app
-        run: sh tests/launch/smoke.sh dist/BananaSplit.app
-
-      - name: Upload the app
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: bananasplit-macos
-          path: macos/dist/bananasplit-*-macos.zip
-          if-no-files-found: error
-          retention-days: 14
 
   windows:
     name: Windows
