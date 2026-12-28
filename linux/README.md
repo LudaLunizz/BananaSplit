@@ -300,7 +300,7 @@ someone's headphones, where one loud moment is worse than a slightly squashed on
 * **Setting it:** the yellow-edged **LIM box** on a bus meter (drag it up and down, or scroll over the
   meter; the top of the meter is *off*), or `limit_db` in a `[bus.X]` section (-40 to +12 dBFS; +12 or
   `off` is off, and is not written to the file), or `op=limit` / `/buses/{bus}/limit_db` in the API.
-  Hold Ctrl while dragging or scrolling to move all five limiters together. Scenes leave the limit alone.
+  Hold Ctrl while dragging or scrolling to move the limiters of all buses in use together. Scenes leave the limit alone.
 * **What it does:** it limits the *true peak*: the waveform a DAC, an MP3 or an Opus stream rebuilds
   between the samples, which can be up to 3 dB over the largest sample (it reads 8 points per sample
   gap; ITU-R BS.1770 meters read 4). It sees each peak 1 ms early and turns the gain down smoothly before
@@ -389,6 +389,11 @@ buffer_size = 128
 # true = jack_set_buffer_size() (JACK2: changes it for every client)
 force_buffer_size = false
 create_cables = true
+# how many are in use (each written only when not the default):
+# strips 1-8 (default 6), V buses 1-5 (default 3), B buses 2-3 (default 2)
+strips = 8
+v_buses = 5
+b_buses = 3
 
 [gui]
 # dark | light | auto (follows the desktop)
@@ -408,6 +413,9 @@ auto_update = false
 # the Milky Way look's sky pauses while the graphics card is 60 % busy or more
 # (default true; written only when false)
 sky_autopause = true
+# each bus keeps its fader and limiter per output device
+# (default true; written only when false)
+device_levels = true
 
 [strip1]
 name = Mic
@@ -418,7 +426,7 @@ trim_db = 0.0
 # -1 (left) .. 1 (right); on a bus, the balance
 pan = 0.0
 mono = true
-# any of V1,V2,V3,B1,B2 or none
+# any of V1-V5, B1-B3 (such as V1,B1), or none
 routes = B1
 # the default microphone; may be repeated
 connect = @default
@@ -431,7 +439,7 @@ connect = ^Firefox:output_F[LR]$
 name = Speakers
 # the default output device
 connect = @default
-# also a virtual microphone, BananaSplit-Out-V1 (V1-V3: default off)
+# also a virtual microphone, BananaSplit-Out-V1 (V1-V5: default off)
 cable = on
 [bus.V2]
 # from `bananasplit --list-ports`
@@ -441,7 +449,7 @@ connect = ^Yeti Stereo Microphone Analog Stereo-63:
 routes = V2
 
 [strip6]
-# no virtual cable for this strip (strips, B1, B2: default on)
+# no virtual cable for this strip (strips, B1-B3: default on)
 cable = off
 
 [strip3]
@@ -493,7 +501,7 @@ on = true
 name = Stream1
 # the sender's IPv4 address, or any
 from = 192.168.1.20
-# added to this strip's input (1-6)
+# added to this strip's input (1-8)
 strip = 6
 # reserve for late packets (0-200; raised by itself after dropouts)
 buffer_ms = 10

@@ -42,7 +42,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 const HELP: &str = "\
-BananaSplit — 6-strip, 5-bus low-latency virtual audio mixer (JACK / PipeWire),
+BananaSplit — low-latency virtual audio mixer, up to 8 strips and 8 buses (JACK / PipeWire),
 with an EQ on every strip and bus and VBAN network audio (Voicemeeter)
 
 USAGE:

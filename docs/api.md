@@ -4,7 +4,7 @@ The mixer's window, the touch deck (`/deck`) and `bananasplit --quit` all talk t
 server that every BananaSplit (Linux, Windows, macOS) runs on the same computer. Anything on that
 computer, run by the same user, can use it the same way: set a fader, read the meters, recall a
 scene. What reaches beyond the mixer (quitting, updates, recording, opening folders, sending audio
-over the network) also needs a [token](#the-token) from a file only you can read (from 2.9.2).
+over the network) also needs a [token](#the-token) from a file only you can read (from 2.9.3).
 
 This describes the API of the BananaSplit it ships with; where a part came later, its first version
 is named next to it. There are two ways to change things:
@@ -60,7 +60,7 @@ Every request has to pass these, or it is refused with a 403 before anything is 
   (*"forbidden"*). Programs (curl, scripts) send neither header and pass.
 * **`POST` also needs `X-BananaSplit: 1`** (*"forbidden"* without it). A custom header makes a
   browser ask first, which the server never allows, so other pages cannot press buttons.
-* **The protected operations also need the token** (from 2.9.2): the `X-BananaSplit-Token` header
+* **The protected operations also need the token** (from 2.9.3): the `X-BananaSplit-Token` header
   with the contents of the token file. See [The token](#the-token).
 
 ### Who can do what
@@ -239,7 +239,7 @@ number.
 | `name` | `ch`, `v` | Rename a channel: 1 to 32 characters, no control characters. | `ok` |
 | `layout` | any of `strips` (1 to 8), `v` (1 to 5), `b` (2 to 3) | How many channels are in use (the + and − buttons): strips 1 to `strips`, V1 to V`v`, B1 to B`b`. What is not given stays. A channel taken out of use goes silent, its routes and sends to it stop, and on Linux its cable is removed; its settings are kept. Saved in the config (only when it is not 6, 3, 2). Not in API v1 yet. | `8 strips, 5 V buses, 3 B buses` |
 | `openfolder` | | Open the recorder's folder in the file manager. | `opened <folder>` |
-| `deck` | | Open the touch deck in the browser, with the token (from 2.9.2). | `opening the touch deck in your browser` |
+| `deck` | | Open the touch deck in the browser, with the token (from 2.9.3). | `opening the touch deck in your browser` |
 | `source` | | Open the page about the source and credits (the repository's `NOTICE`) in the browser (from 2.9.6). | `opening the source and credits page in your browser` |
 
 **EQ, gate and compressor**

@@ -55,7 +55,6 @@ A target is a path of [API v1](api.md), or a scene:
 | `.../eq/B/gain_db` | A band's gain, −24 to +24 dB |
 | `/strips/N/gate/threshold_db`, `range_db`, `attack_ms`, `hold_ms`, `release_ms` | The gate's settings |
 | `/strips/N/comp/threshold_db`, `ratio`, `knee_db`, `attack_ms`, `release_ms`, `makeup_db` | The compressor's settings |
-| `/strips/N/hum` | The hum remover: off, 50 or 60 Hz |
 | `/strips/N/denoise`, `/strips/N/denoise/amount_pct` | On or off: the noise suppressor; how much of it is used, 0 to 100 % |
 | `/strips/N/duck`, `/strips/N/duck/key`, `threshold_db`, `depth_db`, `attack_ms`, `hold_ms`, `release_ms` | The ducker: on or off, its key strip and settings |
 | `/strips/N/clipguard`, `/strips/N/clipguard/ceiling_db` | On or off: the clip guard; its ceiling, −24 to 0 dBFS |
@@ -68,7 +67,7 @@ A target is a path of [API v1](api.md), or a scene:
 
 Strips are numbered 1 to 8; buses go by name, `V1` to `V5` and `B1` to `B3` (the old names `A1` to `A3` are read too). `GET /api/v1/paths` lists every path; [`api.md`](api.md) gives each one's range.
 
-Paths whose value is text or a choice from a list (a band's type, a stream's name or address, the player's take or state), and numbers that only jump rather than glide (VBAN ports, a stream's strip and buffer, the player's position), cannot be bound to a MIDI control: binding one is refused with "cannot be driven by a MIDI control: set it through the API". A binding drives a value exactly as the window and the API do, through the same commands, with the same click-free ramps.
+Paths whose value is text or a choice from a list (a band's type, the hum remover, a stream's name or address, the player's take or state), and numbers that only jump rather than glide (VBAN ports, a stream's strip and buffer, the player's position), cannot be bound to a MIDI control: binding one is refused with "cannot be driven by a MIDI control: set it through the API". A binding drives a value exactly as the window and the API do, through the same commands, with the same click-free ramps.
 
 A fader bound to `gain_db` follows the window's fader scale, which gives more travel around 0 dB: the bottom is −60 dB, a quarter of the way about −28 dB, halfway about −14 dB, 80 % is 0 dB and the top +12 dB. A band's frequency and Q are spread on a log scale; the other numbers are spread evenly over the travel. The middle of a 7-bit knob (value 64) is exactly the middle of the range, so a pan knob stops at the centre and a trim at 0 dB.
 
