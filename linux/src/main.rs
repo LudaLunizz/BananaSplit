@@ -1,4 +1,4 @@
-//! BananaSplit — 6-strip / 5-bus virtual audio mixer for Linux (JACK / PipeWire).
+//! BananaSplit — 8-strip / 8-bus virtual audio mixer for Linux (JACK / PipeWire).
 
 mod apphome;
 mod apprec;
