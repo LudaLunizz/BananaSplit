@@ -29,6 +29,11 @@
     <category>Audio</category>
   </categories>
   <releases>
+    <release version="2.9.57" date="2026-12-30">
+      <description>
+        <p>A tour of the mixer at the first start: it shows each part on the real mixer and sets up your output, microphone and apps as it goes, or all at once. MENU, Tutorial opens it again.</p>
+      </description>
+    </release>
     <release version="2.9.56" date="2026-12-25">
       <description>
         <p>Fixes from a full review: VST 3 effects keep their settings, a muted effect no longer plays its old tail, a scene can no longer save a loop between buses, and Wine, Electron, Java, Python and Node apps each get their own strip.</p>

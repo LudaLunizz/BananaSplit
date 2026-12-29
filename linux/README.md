@@ -670,6 +670,11 @@ New in 2.6:
 
 The changes in each version, newest first.
 
+### What's new in 2.9.57
+
+* **A tour of the mixer at the first start** (by @Agapenordev, #466): a pointer opens the real menus and moves a real fader, and you try each part as it comes up. On the way it sets your output and microphone, switches on noise removal and the hum filter, puts the apps that are playing on their strips, and shows which microphone to choose in Discord or OBS. **Set it up without the tour** does it all at once; Skip leaves everything as it was. MENU ▸ Tutorial… opens it again.
+* **Docs and `--help` say up to 8 strips and 8 buses** (#468).
+
 ### What's new in 2.9.56
 
 Fixes from a full review of every part (#459):
