@@ -12,7 +12,13 @@ the [releases page](https://github.com/LudaLunizz/BananaSplit/releases).
 
 ## [Unreleased]
 
+## [2.9.57] - 2026-12-30
+
+A tour of the mixer at the first start, by [@Agapenordev](https://github.com/Agapenordev) ([#466](https://github.com/LudaLunizz/BananaSplit/issues/466)).
+
 * **A tour of the mixer at the first start (Linux).** Instead of only asking which output you listen on, BananaSplit walks you through the mixer itself: a pointer opens the real menus and moves a real fader, and you try each part as it comes up. On the way it sets your output and microphone, switches on noise removal and the hum filter, puts the apps that are playing on their strips, and shows which microphone to choose in Discord or OBS. **Set it up without the tour** does all of that at once, and Skip leaves everything as it was. MENU ▸ Tutorial… opens it again. Windows and macOS keep their own first questions.
+* **Docs and `--help` say up to 8 strips and 8 buses** instead of 6 and 5, and give the current token details ([#468](https://github.com/LudaLunizz/BananaSplit/issues/468)).
+* **A contact email for security reports** in the README and SECURITY.md: hello@ludalunizz.com.
 
 ## [2.9.56] - 2026-12-25
 
