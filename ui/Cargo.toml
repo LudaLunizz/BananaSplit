@@ -30,7 +30,7 @@ winit = { version = "0.30", default-features = false }
 eframe = { version = "0.37", default-features = false, features = ["system_fonts", "wgpu", "glow", "x11", "wayland"] }
 
 [dev-dependencies]
-egui_kittest = { version = "0.37", features = ["wgpu", "snapshot", "eframe"] }
+egui_kittest = { version = "0.38", features = ["wgpu", "snapshot", "eframe"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 
 [lib]
