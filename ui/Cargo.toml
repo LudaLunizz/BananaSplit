@@ -19,7 +19,7 @@ raw-window-handle = "0.6"
 # Linux its AT-SPI bridge pulls in zbus crates that RustSec lists as
 # unmaintained; the Linux build is for trying and testing the window.
 [target.'cfg(not(target_os = "linux"))'.dependencies]
-eframe = { version = "0.37", default-features = false, features = ["accesskit", "system_fonts", "wgpu", "glow"] }
+eframe = { version = "0.38", default-features = false, features = ["accesskit", "system_fonts", "wgpu", "glow"] }
 
 # macOS: the app's start in the background (no Dock icon) and its own menu
 # bar, set on the event loop eframe makes (the same winit as eframe's).
